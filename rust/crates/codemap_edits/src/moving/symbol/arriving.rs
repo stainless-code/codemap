@@ -11,7 +11,7 @@ use codemap_text::{count, js};
 use super::super::answer::LeftAlone;
 use super::super::mentions::is_code;
 use super::super::plan::refuse;
-use super::code::Code;
+use super::code::{Code, Use};
 use super::edits::{Edits, range};
 use super::links::{
     Link, Name, Open, Style, Taken, Wanted, Way, extend, insert_behind, line_end_of, links_of,
@@ -140,17 +140,13 @@ impl Arriving {
         leaving: &Leaving,
     ) -> Result<(), Problem> {
         let code = leaving.code;
-        let mut known: Vec<SymbolId> = Vec::new();
-        for it in leaving.uses() {
-            let Some(symbol) = it.symbol.filter(|symbol| {
-                !code.is_import(*symbol)
-                    && !leaving.symbols.contains(symbol)
-                    && !known.contains(symbol)
-            }) else {
-                continue;
-            };
-            known.push(symbol);
-        }
+        let mut known: Vec<SymbolId> = leaving
+            .uses()
+            .filter_map(|it| it.symbol)
+            .filter(|symbol| !code.is_import(*symbol) && !leaving.symbols.contains(symbol))
+            .collect();
+        known.sort_unstable();
+        known.dedup();
         if known.is_empty() {
             return Ok(());
         }
@@ -303,7 +299,17 @@ impl Arriving {
         }
         check_settings(leaving, code, plan)?;
         let only_types = leave_out_known(names, plan, leaving, target, &mut wanted)?;
-        check_free_names(leaving, target, &wanted)?;
+        let mut arriving = Vec::new();
+        for link in &target.links {
+            arriving.push(names_that_arrive(names, plan, leaving, target, link)?);
+        }
+        let symbols: Vec<SymbolId> = target
+            .links
+            .iter()
+            .zip(&arriving)
+            .flat_map(|(link, gone)| gone.iter().filter_map(|at| link.names[*at].symbol))
+            .collect();
+        check_free_names(leaving, target, &symbols, &wanted)?;
         let style = Style::of(code, &target.links)
             .or_else(|| Style::of(leaving.code, &leaving.links))
             .unwrap_or_else(|| Style::of_text(leaving.code.text()));
@@ -314,8 +320,7 @@ impl Arriving {
         let named: Vec<Wanted> = wanted.iter().map(without_note).collect();
         let added = style.statements(&named);
         let mut links = Vec::new();
-        for link in &target.links {
-            let mut gone = names_that_arrive(names, plan, leaving, target, link)?;
+        for (link, mut gone) in target.links.iter().zip(arriving) {
             gone.extend(
                 link.places(|name| name.symbol.is_some_and(|symbol| only_types.contains(&symbol))),
             );
@@ -329,7 +334,7 @@ impl Arriving {
 
         let moved = self.text(leaving, style);
         let end = style.line_end;
-        if let Some(statement) = first_reader(leaving, target, names, plan) {
+        if let Some(statement) = first_reader(code, &symbols) {
             let place = pieces_of(code, &[statement])[0].place.start;
             edits.insert(place, format!("{moved}{end}{end}"));
         } else {
@@ -395,15 +400,17 @@ fn leave_out_known(
     Ok(only_types)
 }
 
-fn check_free_names(leaving: &Leaving, target: &Target, wanted: &[Wanted]) -> Result<(), Problem> {
+/// `arriving` are the imports of the moved symbols, which go.
+fn check_free_names(
+    leaving: &Leaving,
+    target: &Target,
+    arriving: &[SymbolId],
+    wanted: &[Wanted],
+) -> Result<(), Problem> {
     let (old, new) = (leaving.code, target.code);
     for &symbol in &leaving.symbols {
         let name = old.name(symbol);
-        let is_import_of_it = |own: SymbolId| {
-            let mut names = target.links.iter().flat_map(|link| &link.names);
-            names.any(|it| it.symbol == Some(own)) && new.is_import(own)
-        };
-        if let Some(own) = new.find(name).filter(|own| !is_import_of_it(*own)) {
+        if let Some(own) = new.find(name).filter(|own| !arriving.contains(own)) {
             let line = new.line(new.statements[new.statements_of(own)[0]].start);
             return refuse(format!("{}:{line} has a {name} of its own.", new.path));
         }
@@ -452,10 +459,21 @@ fn names_that_arrive(
     target: &Target,
     link: &Link,
 ) -> Result<Vec<usize>, Problem> {
-    if link.is_star || names.led_by(&plan.to, link).as_ref() != Some(&plan.from) {
+    let Some(module) = names.led_by(&plan.to, link).filter(|_| !link.is_star) else {
         return Ok(Vec::new());
+    };
+    let mut arrive = leaving.places_in(link);
+    if module != plan.from {
+        // Through a file that hands it on.
+        arrive.retain(|at| match &link.names[*at].taken {
+            Taken::Name(name) => names.ask.has(
+                "SELECT 1 FROM re_export_chains
+                 WHERE from_file = ?1 AND from_name = ?2 AND to_file = ?3 AND to_name = ?2",
+                [&module, name, &plan.from],
+            ),
+            _ => false,
+        });
     }
-    let arrive = leaving.places_in(link);
     let mut own = arrive.iter().map(|at| &link.names[*at]);
     if let Some(name) = own.find(|name| name.taken != Taken::Name(name.own.clone())) {
         let line = target.code.line(count(link.place.start));
@@ -478,19 +496,12 @@ fn remove_own_exports(leaving: &Leaving, target: &Target, edits: &mut Edits) {
     }
 }
 
-/// The first statement that needs the moved code while the file loads.
-fn first_reader(leaving: &Leaving, target: &Target, names: &Names, plan: &Plan) -> Option<usize> {
-    let own = target.links.iter().filter(|link| {
-        link.way == Way::Import && names.led_by(&plan.to, link).as_ref() == Some(&plan.from)
-    });
-    let symbols: Vec<SymbolId> = own
-        .flat_map(|link| leaving.places_in(link).into_iter().filter_map(|at| link.names[at].symbol))
-        .collect();
-    let mut uses = target.code.uses.iter();
-    uses.find(|it| {
+/// The first statement that needs one of these while the file loads.
+fn first_reader(code: &Code, symbols: &[SymbolId]) -> Option<usize> {
+    let reads = |it: &&Use| {
         it.is_while_loading && !it.is_type && it.symbol.is_some_and(|own| symbols.contains(&own))
-    })
-    .map(|it| it.statement)
+    };
+    code.uses.iter().find(reads).map(|it| it.statement)
 }
 
 /// New imports, behind those that are there. Gives their place.

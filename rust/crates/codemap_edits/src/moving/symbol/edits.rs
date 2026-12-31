@@ -44,7 +44,9 @@ impl Edits {
             let before = gone.clone();
             for claim in gone.iter_mut().filter(|claim| !is_new_text_in(&claim.place)) {
                 let wider = with_empty_lines(text, claim.place.clone());
-                if !is_new_text_in(&wider) {
+                let is_inside =
+                    |it: &Claim| wider.start < it.place.end && it.place.start < wider.end;
+                if !rest.iter().any(is_inside) {
                     claim.place = wider;
                 }
             }
@@ -128,6 +130,16 @@ mod tests {
         }
         edits.close_gaps(&text);
         edits.text(&text)
+    }
+
+    #[test]
+    fn new_text_behind_a_gap_comes_up_to_it() {
+        let text = "a\n\nb\n";
+        let mut edits = Edits::default();
+        edits.remove(0..2);
+        edits.insert(3, "new\n\n");
+        edits.close_gaps(text);
+        assert_eq!(edits.text(text), "new\n\nb\n");
     }
 
     #[test]

@@ -344,6 +344,23 @@ fn whoever_imports_it_follows() {
 }
 
 #[test]
+fn an_import_of_the_same_name_is_not_always_the_same_thing() {
+    let files = [
+        ("src/a.ts", "export const one = 1;\n"),
+        ("src/other.ts", "export const one = 2;\n"),
+        ("src/index.ts", "export * from \"./a\";\n"),
+        ("src/new.ts", "import { one } from \"./other\";\n\nexport const all = one;\n"),
+        ("src/through.ts", "import { one } from \"./index\";\n\nexport const all = one;\n"),
+    ];
+    assert_eq!(
+        project(&files).refuses(&["src/a.ts#one", "src/new.ts"]),
+        "src/new.ts:1 has a one of its own."
+    );
+    let done = project(&files).check_symbol(&["src/a.ts#one", "src/through.ts"]).project;
+    assert_eq!(done.read("src/through.ts"), "export const one = 1;\n\nexport const all = one;\n");
+}
+
+#[test]
 fn a_type_that_a_decorator_reads_is_a_value() {
     let files = [
         ("src/tools.ts", "export const injectable = (it: unknown): void => void it;\n"),
