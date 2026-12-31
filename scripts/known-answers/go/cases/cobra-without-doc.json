@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind IN ('function', 'method') AND s.is_exported = 1 AND s.doc_comment IS NULL AND s.scope_local_id = 0 AND s.file_path NOT LIKE '%_test.go'"
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind IN ('function', 'method') AND s.is_exported = 1 AND s.doc_comment IS NULL AND s.scope_local_id = 0 AND s.file_path NOT GLOB '*_test.go'"
     ]
   },
   "unit": "functions",

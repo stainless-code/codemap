@@ -8,7 +8,7 @@
       "--json",
       "--text",
       "http.StatusBadRequest",
-      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path NOT LIKE '%_test.go' AND file_path LIKE '%.go'"
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path NOT GLOB '*_test.go' AND file_path LIKE '%.go' AND symbol_name IS NOT NULL"
     ]
   },
   "unit": "functions",
@@ -17,5 +17,8 @@
     "context.go#Context.MustBindWith",
     "logger.go#LogFormatterParams.StatusCodeColor"
   ],
-  "found": "the text of the files, with the functions of go/ast"
+  "found": "the text of the files, with the functions of go/ast",
+  "changed": [
+    "2026-12-31, after codemap had answered: one line is in a comment above a function, so in none. The command leaves it out now."
+  ]
 }

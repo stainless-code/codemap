@@ -6,28 +6,26 @@ mod complexity;
 mod copied;
 mod depth;
 mod docs;
-mod facts;
 mod fixtures;
 mod imports;
 mod names;
 mod offers;
 mod outline;
-mod rows;
 mod search_path;
 mod symbols;
 mod tests;
 mod walk;
 
 use codemap_db::rows::{Cell, Rows};
-use codemap_text::{CloneTokens, Lines, Marker};
+use codemap_facts::{Extracted, Facts, ParseError};
+use codemap_text::{Lines, Tags};
 use ruff_python_ast::PySourceType;
 use ruff_python_ast::token::{Token, TokenKind};
 use ruff_text_size::{Ranged, TextRange};
 
-use facts::{Facts, ParseError};
 pub use imports::{Modules, NoModules};
 pub use offers::names_of_module;
-pub use outline::{Declared, outline};
+pub use outline::outline;
 use walk::Walk;
 
 /// In `files.language`.
@@ -48,17 +46,6 @@ pub fn is_python(path: &str, first_line: &str) -> bool {
     }
 }
 
-/// What one file holds, apart from its rows.
-#[derive(Debug)]
-pub struct Extracted {
-    /// The first syntax error.
-    pub failure: Option<String>,
-    /// If they were asked for.
-    pub clone_tokens: Option<CloneTokens>,
-    /// Notes such as `TODO:` in comments and docstrings, not in other strings.
-    pub markers: Vec<Marker>,
-}
-
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
 pub fn extract(
     source: &str,
@@ -73,8 +60,8 @@ pub fn extract(
             let message = "nested too deeply to parse".to_owned();
             let error = ParseError { line: 1, column: 0, message };
             let facts = Facts { errors: vec![error], ..Facts::default() };
-            rows::add(rows, place, &facts);
-            Extracted { failure: failure_of(&facts), clone_tokens: None, markers: Vec::new() }
+            facts.add_to(rows, place);
+            Extracted { failure: facts.failure(), clone_tokens: None, markers: Vec::new() }
         })
 }
 
@@ -91,35 +78,34 @@ fn read(
     let lines = Lines::of(source);
     let mut walk = Walk::new(source, path, &lines, modules);
     walk.module(parsed.suite());
-    let mut facts = walk.finish();
+    let (mut facts, docstrings) = walk.finish();
     let errors = parsed.errors().iter().take(MOST_ERRORS).map(|error| {
         let at = lines.position(error.location.start().to_u32());
         ParseError { line: at.line, column: at.column, message: error.error.to_string() }
     });
     facts.errors = errors.collect();
 
+    let place_of = |range: TextRange| range.start().to_u32()..range.end().to_u32();
     let comments = tokens.iter().filter(|token| token.kind() == TokenKind::Comment);
-    let mut comments: Vec<TextRange> = comments.map(Ranged::range).collect();
-    facts.metrics.count_lines(source, &lines, &comments, &facts.docstrings);
-    rows::add(rows, place, &facts);
+    let comments: Vec<_> = comments.map(|comment| place_of(comment.range())).collect();
+    let texts: Vec<_> = docstrings.iter().copied().map(place_of).collect();
+    facts.metrics.count_lines(source, &lines, &comments, &texts);
+    facts.add_to(rows, place);
 
     let clone_tokens =
-        wants_clone_tokens.then(|| copied::tokens(source, &lines, tokens, &facts.docstrings));
-    comments.extend_from_slice(&facts.docstrings);
-    comments.sort_unstable_by_key(Ranged::start);
-    let mut markers = codemap_text::markers(source);
-    markers.retain_mut(|marker| {
-        let at = lines.offset(source, marker.line_number, marker.column_start);
-        let is_note = at.is_some_and(|at| is_in(&comments, at));
+        wants_clone_tokens.then(|| copied::tokens(source, &lines, tokens, &docstrings));
+    let mut noted = [comments, texts].concat();
+    noted.sort_unstable_by_key(|place| place.start);
+    let mut markers = codemap_facts::notes(source, &lines, &noted, Tags::Plain);
+    for marker in &mut markers {
         // The end of a docstring on the same line.
         for quotes in ["\"\"\"", "'''"] {
             if let Some(text) = marker.content.strip_suffix(quotes) {
                 marker.content = text.trim_ascii_end().to_owned();
             }
         }
-        is_note
-    });
-    Extracted { failure: failure_of(&facts), clone_tokens, markers }
+    }
+    Extracted { failure: facts.failure(), clone_tokens, markers }
 }
 
 /// Adds only the rows about its imports and its tests. `place` is the path of the file.
@@ -135,18 +121,8 @@ pub fn add_imports_and_tests(
         let lines = Lines::of(source);
         let mut walk = Walk::new(source, path, &lines, modules);
         walk.module(parsed.suite());
-        rows::add_imports_and_tests(rows, place, &walk.finish());
+        walk.finish().0.add_imports_and_tests_to(rows, place);
     });
-}
-
-fn failure_of(facts: &Facts) -> Option<String> {
-    facts.errors.first().map(|error| format!("syntax error: {}", error.message))
-}
-
-/// `ranges` are in the order of the text, and none is in another one.
-fn is_in(ranges: &[TextRange], at: u32) -> bool {
-    let next = ranges.partition_point(|range| range.start().to_u32() <= at);
-    next > 0 && at < ranges[next - 1].end().to_u32()
 }
 
 #[cfg(test)]

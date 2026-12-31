@@ -52,7 +52,10 @@ fn add_slow(
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
     }
-    if sql::reads(sql, "uncertain_uses") && config.python && !is_there(db, "uncertain_uses")? {
+    if sql::reads(sql, "uncertain_uses")
+        && config.previews.python
+        && !is_there(db, "uncertain_uses")?
+    {
         while_writable(db, || uncertain::fill(db, config, files))?;
     }
     if sql::reads(sql, "file_mentions") && !is_there(db, "file_mentions")? {

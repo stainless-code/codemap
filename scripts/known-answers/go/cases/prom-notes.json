@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT file_path, line_number AS line_start FROM markers WHERE file_path LIKE 'promql/%.go' AND file_path NOT LIKE '%_test.go'"
+      "SELECT file_path, line_number AS line_start FROM markers WHERE file_path LIKE 'promql/%.go' AND file_path NOT GLOB '*_test.go'"
     ]
   },
   "unit": "lines",

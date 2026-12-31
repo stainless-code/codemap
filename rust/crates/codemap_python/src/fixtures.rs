@@ -5,8 +5,8 @@
 use ruff_python_ast::{Decorator, Expr, ExprCall, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::facts::{Call, DynamicImport};
 use crate::walk::{AroundKind, Walk};
+use codemap_facts::{Call, DynamicImport};
 
 impl<'a> Walk<'a> {
     /// The function is the innermost thing around. `is_test` is one of pytest.

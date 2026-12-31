@@ -215,9 +215,9 @@ fn find_manifests(
     for (paths, excluded) in
         [(files, &with_packages(&config.exclude_tracked_dir_names)), (ignored, &excluded)]
     {
-        for path in paths.iter().filter(|path| may_be_manifest(path, config.python)) {
+        for path in paths.iter().filter(|path| may_be_manifest(path, config.previews.python)) {
             let path = spell(path);
-            if is_manifest(&path, config.python)
+            if is_manifest(&path, config.previews.python)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
             {
@@ -234,9 +234,9 @@ fn find_manifests(
         if paths::is_excluded(&folder, &excluded) || !is_folder() {
             continue;
         }
-        let names = if config.python { "**/*" } else { "**/{package,tsconfig}.json" };
+        let names = if config.previews.python { "**/*" } else { "**/{package,tsconfig}.json" };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
-        found.retain(|path| is_manifest(path, config.python));
+        found.retain(|path| is_manifest(path, config.previews.python));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
         manifests.extend(found.iter().map(|path| format!("{folder}{path}")));

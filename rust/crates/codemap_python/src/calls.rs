@@ -8,9 +8,9 @@ use ruff_python_ast::visitor::Visitor;
 use ruff_python_ast::{Decorator, Expr, ExprAwait, ExprCall, ExprSubscript, StmtRaise};
 use ruff_text_size::Ranged;
 
-use crate::facts::{Await, Call, DynamicImport};
 use crate::names::Search;
 use crate::walk::Walk;
+use codemap_facts::{Await, Call, DynamicImport};
 
 const LONGEST_RAISED_TEXT: u32 = 200;
 

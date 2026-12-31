@@ -1,6 +1,6 @@
 {
   "kind": "copied code",
-  "question": "Which functions of at least 14 lines in discovery/ have the same structure as another one there? Names, literals and comments don't count.",
+  "question": "Which functions of at least 14 lines in discovery/ have a body with the same structure as another one there, tests included? Names, literals and comments don't count.",
   "project": "prometheus",
   "ask": {
     "codemap": [
@@ -9,11 +9,13 @@
       "--recipe",
       "duplicates",
       "--params",
-      "path_prefix=discovery/,min_body_lines=14,group_limit=-1"
+      "path_prefix=discovery/,min_body_lines=14,group_limit=-1,include_tests=1"
     ]
   },
   "unit": "functions",
   "answer": [
+    "discovery/aws/ec2.go#EC2Discovery.ec2Client",
+    "discovery/aws/lightsail.go#LightsailDiscovery.lightsailClient",
     "discovery/aws/ecs.go#ECSSDConfig.UnmarshalYAML",
     "discovery/aws/elasticache.go#ElasticacheSDConfig.UnmarshalYAML",
     "discovery/aws/mq.go#MQSDConfig.UnmarshalYAML",
@@ -33,6 +35,9 @@
     "discovery/aws/rds.go#RDSDiscovery.initRdsClient",
     "discovery/digitalocean/digitalocean.go#SDConfig.UnmarshalYAML",
     "discovery/ionos/ionos.go#SDConfig.UnmarshalYAML",
+    "discovery/digitalocean/digitalocean.go#NewDiscovery",
+    "discovery/outscale/outscale.go#NewDiscovery",
+    "discovery/scaleway/scaleway.go#NewDiscovery",
     "discovery/eureka/eureka_test.go#testUpdateServices",
     "discovery/uyuni/uyuni_test.go#testUpdateServices",
     "discovery/eureka/eureka_test.go#TestEurekaSDHandleError",
@@ -82,8 +87,6 @@
     "discovery/marathon/marathon_test.go#TestMarathonSDSendGroupWithContainerNetworkAndPortMapping",
     "discovery/nomad/nomad_test.go#SDMock.HandleServicesList",
     "discovery/nomad/nomad_test.go#SDMock.HandleServiceHashiCupsGet",
-    "discovery/outscale/outscale.go#NewDiscovery",
-    "discovery/scaleway/scaleway.go#NewDiscovery",
     "discovery/ovhcloud/dedicated_server_test.go#MockDedicatedAPI",
     "discovery/ovhcloud/vps_test.go#MockVpsAPI",
     "discovery/triton/triton_test.go#TestTritonSDNewGroupsConfig",
@@ -94,5 +97,9 @@
     "discovery/zookeeper/zookeeper.go#ServersetSDConfig.UnmarshalYAML",
     "discovery/zookeeper/zookeeper.go#NerveSDConfig.UnmarshalYAML"
   ],
-  "found": "go/ast: equal trees after taking names and literals out"
+  "found": "go/ast: equal trees of the bodies after taking names and literals out",
+  "with_tests": true,
+  "changed": [
+    "2026-12-31, after codemap had answered: the command left out tests, and the judge counted the parameters too. Codemap compares bodies, in every language, so the judge does now."
+  ]
 }

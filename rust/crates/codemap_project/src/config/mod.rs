@@ -44,11 +44,14 @@ const DEFAULT_INCLUDE: [&str; 22] = [
     "!**/secrets.toml",
 ];
 
-/// Only with the setting `python`.
+/// Only with the settings `python` and `go`.
 const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
+const GO_INCLUDE: &str = "**/*.go";
 /// Where Python keeps installed packages and what it makes itself.
 const PYTHON_EXCLUDE: [&str; 6] =
     ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
+/// Copies of the packages that a project in Go uses.
+const GO_EXCLUDE: [&str; 1] = ["vendor"];
 
 pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
@@ -73,8 +76,37 @@ const MIN_CLONE_TOKENS: u64 = 40;
 const HALF_LIFE_DAYS: f64 = 90.0;
 
 /// All settings, with the defaults filled in and full paths.
+/// The languages beside JavaScript that are read. Each is a preview, so nobody gets
+/// it unasked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Previews {
+    pub python: bool,
+    pub go: bool,
+}
+
+impl Previews {
+    pub const ALL: Self = Self { python: true, go: true };
+
+    fn of(user: &UserConfig) -> Self {
+        Self { python: user.python == Some(true), go: user.go == Some(true) }
+    }
+
+    fn include(self) -> impl Iterator<Item = &'static str> {
+        let python = self.python.then_some(PYTHON_INCLUDE);
+        python.into_iter().chain(self.go.then_some(GO_INCLUDE))
+    }
+
+    fn exclude(self) -> impl Iterator<Item = &'static str> {
+        let python = if self.python { &PYTHON_EXCLUDE[..] } else { &[] };
+        python.iter().chain(if self.go { &GO_EXCLUDE[..] } else { &[] }).copied()
+    }
+
+    pub const fn is_any(self) -> bool {
+        self.python || self.go
+    }
+}
+
 #[derive(Clone, Debug)]
-#[expect(clippy::struct_excessive_bools, reason = "each one is a setting")]
 pub struct Config {
     pub root: PathBuf,
     pub state_dir: PathBuf,
@@ -84,8 +116,7 @@ pub struct Config {
     /// Those that also leave out files that Git tracks.
     pub exclude_tracked_dir_names: Vec<String>,
     pub skip_bundled_files: bool,
-    /// Whether Python files are read. A preview, so nobody gets it unasked.
-    pub python: bool,
+    pub previews: Previews,
     pub tsconfig: Tsconfig,
     pub clones: Clones,
     pub churn: Churn,
@@ -274,6 +305,8 @@ pub struct UserConfig {
     skip_bundled_files: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     python: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    go: Option<bool>,
     #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,
@@ -358,10 +391,10 @@ impl Config {
         let state_dir = &paths::canonical(state_dir);
         let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
-        let python = user.python == Some(true);
+        let previews = Previews::of(&user);
         let exclude = user.exclude_dir_names.unwrap_or_else(|| {
             let mut names = owned(&DEFAULT_EXCLUDE);
-            names.extend(python.then(|| owned(&PYTHON_EXCLUDE)).into_iter().flatten());
+            names.extend(previews.exclude().map(str::to_owned));
             names
         });
         let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
@@ -374,7 +407,7 @@ impl Config {
                 Some(patterns) => {
                     with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
                 }
-                None => default_include(python),
+                None => default_include(previews),
             },
             exclude_tracked_dir_names: if is_custom {
                 exclude.clone()
@@ -383,7 +416,7 @@ impl Config {
             },
             exclude_dir_names: exclude,
             skip_bundled_files: user.skip_bundled_files != Some(false),
-            python,
+            previews,
             tsconfig: tsconfig(root, user.tsconfig_path)?,
             configured: Configured {
                 clones: ConfiguredClones {
@@ -414,21 +447,18 @@ impl Config {
     }
 }
 
-fn default_include(python: bool) -> Vec<String> {
+fn default_include(previews: Previews) -> Vec<String> {
     let mut include = owned(&DEFAULT_INCLUDE);
-    if python {
-        include.push(PYTHON_INCLUDE.to_owned());
-    }
+    include.extend(previews.include().map(str::to_owned));
     include
 }
 
 /// Whether nobody has set `include`.
 pub fn is_default_include(include: &[String]) -> bool {
-    let include = match include.split_last() {
-        Some((last, others)) if last == PYTHON_INCLUDE => others,
-        _ => include,
-    };
-    include == DEFAULT_INCLUDE
+    let added = Previews::ALL.include().filter(|one| include.iter().any(|all| all == one));
+    include
+        .split_at_checked(DEFAULT_INCLUDE.len())
+        .is_some_and(|(default, others)| default == DEFAULT_INCLUDE && others.iter().eq(added))
 }
 
 fn owned(texts: &[&str]) -> Vec<String> {
@@ -514,7 +544,7 @@ pub(crate) struct FileSettings {
     /// Also those that Git tracks.
     pub(crate) exclude_dir_names: Vec<String>,
     pub(crate) skip_bundled_files: bool,
-    pub(crate) python: bool,
+    pub(crate) previews: Previews,
 }
 
 impl UserConfig {
@@ -522,7 +552,7 @@ impl UserConfig {
     pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
         FileSettings {
             include: self.include.as_ref().map_or_else(
-                || default_include(self.python == Some(true)),
+                || default_include(Previews::of(self)),
                 |all| with_contents(all, is_folder),
             ),
             exclude_dir_names: self
@@ -530,7 +560,7 @@ impl UserConfig {
                 .clone()
                 .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
             skip_bundled_files: self.skip_bundled_files != Some(false),
-            python: self.python == Some(true),
+            previews: Previews::of(self),
         }
     }
 

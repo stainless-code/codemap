@@ -46,7 +46,7 @@ export type Numbers = Record<"right" | "warned" | "silent" | "wrong", number>;
 type Row = Record<string, unknown>;
 
 const TEST_FILE =
-  /(\.|-)(test|spec|bench|e2e|stories|integration-test)\.|(^|\/)test-?[Uu]tils?(\/|\.\w+$)|(^|\/)(tests?|__tests__|__mocks__|__checks__|cypress|integration|integration-tests|samples?|examples?|example-apps|fixtures|benchmarks?|playwright|e2e|stories|vitest-mocks)\//;
+  /(\.|-)(test|spec|bench|e2e|stories|integration-test)\.|(^|\/)test-?[Uu]tils?(\/|\.\w+$)|(^|\/)(tests?|__tests__|__mocks__|__checks__|cypress|integration|integration-tests|samples?|examples?|example-apps|fixtures|benchmarks?|playwright|e2e|stories|vitest-mocks|testdata)\/|_test\.go$/;
 const PLACE = /^(.+\.\w+):([\d,]+)$/;
 
 const pathOf = (item: string) => item.replace(/(#|:\d+$).*/, "");

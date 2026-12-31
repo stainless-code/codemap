@@ -152,7 +152,7 @@ fn former_scripts(
     config: &Config,
     included: &Included,
 ) -> rusqlite::Result<FxHashSet<String>> {
-    if !config.python {
+    if !config.previews.python {
         return Ok(FxHashSet::default());
     }
     let mut scripts = db.prepare("SELECT path FROM files WHERE language = ?")?;

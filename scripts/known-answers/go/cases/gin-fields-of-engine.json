@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'property' AND s.parent_name = 'Engine' AND s.file_path = 'gin.go'"
+      "SELECT name FROM symbols WHERE kind = 'property' AND parent_name = 'Engine' AND file_path = 'gin.go'"
     ]
   },
   "unit": "names",
@@ -42,5 +42,8 @@
     "trustedProxies",
     "trustedCIDRs"
   ],
-  "found": "go/ast"
+  "found": "go/ast",
+  "changed": [
+    "2026-12-31, after codemap had answered: the command gave `Engine.pool` and not `pool`. Only the command is new."
+  ]
 }

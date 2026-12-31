@@ -64,5 +64,6 @@
     "tsdb/wlog/checkpoint.go#Checkpoint",
     "tsdb/wlog/checkpoint_test.go#TestCheckpoint"
   ],
-  "found": "go/ast"
+  "found": "go/ast",
+  "with_tests": true
 }

@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT DISTINCT file_path, owner_name AS name FROM function_params WHERE type_text = '*Context' AND file_path NOT LIKE '%_test.go'"
+      "SELECT DISTINCT file_path, owner_name AS name FROM function_params WHERE type_text = '*Context' AND file_path NOT GLOB '*_test.go'"
     ]
   },
   "unit": "names",

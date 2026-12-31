@@ -11,5 +11,6 @@
   },
   "unit": "files",
   "answer": ["tpl/internal/go_templates/htmltemplate/template_test.go"],
-  "found": "go/ast"
+  "found": "go/ast",
+  "with_tests": true
 }

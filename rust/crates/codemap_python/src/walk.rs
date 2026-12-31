@@ -14,10 +14,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::bound::Bound;
 use crate::complexity::Complexity;
 use crate::docs::docstring;
-use crate::facts::{Facts, RuntimeMarker, Scope, Try};
 use crate::imports::Modules;
 use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
+use codemap_facts::{Facts, RuntimeMarker, Scope, Try};
 
 /// The module, a class or a function around the walk.
 pub(crate) struct Around<'a> {
@@ -76,6 +76,7 @@ pub(crate) struct Walk<'a> {
     pub(crate) path: &'a str,
     pub(crate) lines: &'a Lines,
     pub(crate) facts: Facts<'a>,
+    pub(crate) docstrings: Vec<TextRange>,
     /// The innermost last. The module is always there.
     pub(crate) around: Vec<Around<'a>>,
     /// Below `if TYPE_CHECKING:`
@@ -108,6 +109,7 @@ impl<'a> Walk<'a> {
             path,
             lines,
             facts: Facts::default(),
+            docstrings: Vec::new(),
             around: Vec::new(),
             is_type_checking: false,
             is_outside: false,
@@ -131,8 +133,9 @@ impl<'a> Walk<'a> {
         self.add_exports(body, self.file == FileKind::Package);
     }
 
-    pub(crate) fn finish(self) -> Facts<'a> {
-        self.facts
+    /// With the docstrings in the order of the text.
+    pub(crate) fn finish(self) -> (Facts<'a>, Vec<TextRange>) {
+        (self.facts, self.docstrings)
     }
 
     pub(crate) fn push(
@@ -230,7 +233,7 @@ impl<'a> Walk<'a> {
 
     pub(crate) fn docstring_of(&mut self, body: &[Stmt]) -> Option<String> {
         let text = docstring(body)?;
-        self.facts.docstrings.push(text.range());
+        self.docstrings.push(text.range());
         Some(crate::docs::clean(text.value.to_str()))
     }
 

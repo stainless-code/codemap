@@ -21,7 +21,9 @@ codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_disk = { path = "crates/codemap_disk" }
 codemap_edits = { path = "crates/codemap_edits" }
+codemap_facts = { path = "crates/codemap_facts" }
 codemap_glob = { path = "crates/codemap_glob" }
+codemap_go = { path = "crates/codemap_go" }
 codemap_impact = { path = "crates/codemap_impact" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
@@ -44,6 +46,8 @@ cssparser = "0.37"
 dunce = "1"
 fancy-regex = "0.22"
 fast-glob = "1"
+# Any version may change its tree. How to check a new one: crates/codemap_go/judge.
+gosyn = "=0.3.0"
 httparse = "1"
 indexmap = "2"
 junction = "2"

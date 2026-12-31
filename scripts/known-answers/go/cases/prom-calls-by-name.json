@@ -27,5 +27,6 @@
     "model/histogram/generic_test.go:259",
     "model/histogram/generic_test.go:268"
   ],
-  "found": "go/ast"
+  "found": "go/ast",
+  "with_tests": true
 }

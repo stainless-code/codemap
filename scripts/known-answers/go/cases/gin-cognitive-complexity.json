@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.cognitive_complexity >= 20 AND s.file_path NOT LIKE '%_test.go'"
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.cognitive_complexity >= 20 AND s.file_path NOT GLOB '*_test.go'"
     ]
   },
   "unit": "functions",
