@@ -62,10 +62,25 @@ impl World {
     fn count_git(&mut self) -> PathBuf {
         let (path, starts) = (env::var("PATH").unwrap(), self.at("starts"));
         let count = format!("echo \"$*\" >> '{}'", starts.display());
-        self.write("tools/git", &format!("#!/bin/sh\n{count}\nPATH='{path}' exec git \"$@\"\n"));
+        self.replace_git(&format!("{count}\nPATH='{path}' exec git \"$@\""));
+        starts
+    }
+
+    /// From now on, Git keeps what it has to say to itself while this file is there.
+    fn hold_git(&mut self) -> PathBuf {
+        let (path, held) = (env::var("PATH").unwrap(), self.at("held"));
+        let wait = format!("while [ -e '{}' ]; do sleep 0.01; done", held.display());
+        self.replace_git(&format!(
+            "said=$(mktemp)\nPATH='{path}' git \"$@\" > \"$said\"\ncode=$?\n{wait}\ncat \"$said\"\nrm \"$said\"\nexit $code"
+        ));
+        held
+    }
+
+    fn replace_git(&mut self, script: &str) {
+        let path = env::var("PATH").unwrap();
+        self.write("tools/git", &format!("#!/bin/sh\n{script}\n"));
         fs::set_permissions(self.at("tools/git"), Permissions::from_mode(0o755)).unwrap();
         self.variables.push(("PATH", format!("{}:{path}", self.at("tools").display())));
-        starts
     }
 
     /// With a commit. Without one, nobody asks Git for the files.
@@ -116,7 +131,7 @@ impl World {
     }
 }
 
-const FILES: &str = "SELECT path FROM files ORDER BY path";
+const FILES: &str = "SELECT path, content_hash FROM files ORDER BY path";
 
 struct Server {
     process: Child,
@@ -293,6 +308,51 @@ fn the_question_after_an_edit_only_compares() {
         assert!(server.files().contains(&format!("new{round}.ts")));
         assert_eq!(looks_during(&starts, || drop(server.files())), 0, "{round}");
     }
+}
+
+/// The look before the run doesn't know the file yet, and its folder stays the same.
+#[test]
+fn a_file_that_has_just_come_is_edited() {
+    let world = World::new(&TWO);
+    world.commit();
+    let mut server = world.serve();
+    server.files();
+    server.files();
+    for round in 0..3 {
+        let file = format!("app/src/new{round}.ts");
+        world.write(&file, "export const one = 1;\n");
+        thread::sleep(Duration::from_millis(30));
+        let before = server.files();
+        // It has handed over what it looked at.
+        assert_eq!(server.files(), before);
+        world.write(&file, "export const two = 2;\n");
+        let answer = server.files();
+        assert_ne!(answer, before, "{round}");
+        assert_eq!(answer, world.files(), "{round}");
+    }
+}
+
+/// The second question comes while the run for the first one has looked already.
+#[test]
+fn a_run_from_before_an_edit_is_not_enough() {
+    let mut world = World::new(&TWO);
+    world.commit();
+    let held = world.hold_git();
+    let mut server = world.serve();
+    server.files();
+    server.files();
+    thread::sleep(Duration::from_millis(30));
+    world.write("app/src/a.ts", "export const other = 1;\n");
+    fs::write(&held, "").unwrap();
+    server.ask();
+    thread::sleep(Duration::from_millis(700));
+    world.write("app/src/b.ts", "export const later = 1;\n");
+    server.ask();
+    thread::sleep(Duration::from_millis(100));
+    fs::remove_file(&held).unwrap();
+    server.answer();
+    let answer = server.answer();
+    assert_eq!(answer, world.files());
 }
 
 /// While the run writes down what it has looked at, that can already be out of date.

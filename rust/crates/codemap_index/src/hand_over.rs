@@ -143,6 +143,42 @@ mod tests {
         serde_json::to_string(&handed).unwrap()
     }
 
+    /// Another program may have written it since the run.
+    #[test]
+    fn an_index_that_is_behind_is_not_handed_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let git = |args: &[&str]| {
+            let user = ["-c", "user.name=a", "-c", "user.email=a@b"];
+            let done = codemap_project::program::command("git")
+                .current_dir(&root)
+                .args(user)
+                .args(args)
+                .output();
+            assert!(done.unwrap().status.success(), "{args:?}");
+        };
+        std::fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "one"]);
+        let state_dir = root.join(".codemap");
+        codemap_project::state::prepare_in(&root, &state_dir).unwrap();
+        let user = codemap_project::config::UserConfig::default();
+        let overrides = codemap_project::config::Overrides::default();
+        let config = Config::resolve(&root, &state_dir, user, &overrides, &mut |_| {}).unwrap();
+        crate::run_full(&config, false, &mut |_| {}).unwrap();
+
+        let hand_over = || {
+            let db = crate::open::open(&config.database).unwrap();
+            let mut looks = Looks { are_noted: true, last: None };
+            let state = looks.inspect(&db, &settings::with_stored(&db, &config), true).unwrap();
+            (matches!(state, State::Current { .. }), looks.hand_over(&db, &config, true).is_some())
+        };
+        assert_eq!(hand_over(), (true, true));
+        std::fs::write(root.join("a.ts"), "export const other = 1;\n").unwrap();
+        assert_eq!(hand_over(), (false, false));
+    }
+
     #[test]
     fn only_a_whole_text_of_this_version_counts() {
         let handed = handed_over(VERSION);
