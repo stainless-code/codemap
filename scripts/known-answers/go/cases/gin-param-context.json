@@ -12,8 +12,8 @@
   "unit": "names",
   "answer": [
     "getTyped",
-    "Engine.HandleContext",
-    "Engine.handleHTTPRequest",
+    "HandleContext",
+    "handleHTTPRequest",
     "serveError",
     "redirectTrailingSlash",
     "redirectFixedPath",
