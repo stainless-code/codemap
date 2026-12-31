@@ -112,7 +112,12 @@ const isScript = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
-    .filter((path) => path !== "" && existsSync(at(path)));
+    // Git also names the folder of a submodule.
+    .filter(
+      (path) =>
+        path !== "" &&
+        statSync(at(path), { throwIfNoEntry: false })?.isFile() === true,
+    );
 const LANGUAGES = [
   { isCode: isScript, again: ["again.ts", "export const again = 1;\n"] },
   { isCode: isGo, preview: "go", again: ["again.go", "package again\n"] },

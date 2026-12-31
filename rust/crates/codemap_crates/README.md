@@ -47,19 +47,20 @@ bun crates/codemap_crates/judge/compare.ts target/fast/codemap <folder> <folder>
 
 `compare.ts` takes each name and each call of a project and compares its target with that of rust-analyzer. rust-analyzer sees one system and no macros of other packages, so what only codemap has is counted, and not judged. On 31 December 2026, with rust-analyzer 0.3.3170:
 
-|                                    | ripgrep |  tokio | crates.io | codemap |
-| ---------------------------------- | ------: | -----: | --------: | ------: |
-| Calls that lead to the right item  |   5,150 | 10,190 |     5,692 |  12,508 |
-| to another one                     |       3 |    262 |         0 |       1 |
-| to none                            |      13 |    318 |         7 |       5 |
-| Other names, right                 |  13,446 | 25,054 |    15,004 |  35,098 |
-| to another item                    |       3 |    433 |        47 |       6 |
-| to none                            |      47 |    575 |         9 |     690 |
-| Methods on an object, right        |   7,247 |  8,005 |     6,199 |   8,168 |
-| to another one                     |       5 |    163 |         6 |       1 |
-| to none, so they are only possible |     379 |  1,705 |       134 |     414 |
+|                                    | ripgrep |  tokio | crates.io | codemap |  axum |   bat |
+| ---------------------------------- | ------: | -----: | --------: | ------: | ----: | ----: |
+| Calls that lead to the right item  |   5,150 | 10,190 |     5,692 |  12,508 | 2,046 | 1,085 |
+| to another one                     |       3 |    262 |         0 |       1 |     1 |     1 |
+| to none                            |      13 |    318 |         7 |       5 |   466 |     0 |
+| Other names, right                 |  13,446 | 25,054 |    15,004 |  35,098 | 7,328 | 3,108 |
+| to another item                    |       3 |    433 |        47 |       6 |    59 |     1 |
+| to none                            |      47 |    575 |         9 |     690 |   531 |     0 |
+| Methods on an object, right        |   7,247 |  8,005 |     6,199 |   8,168 | 1,495 |   257 |
+| to another one                     |       5 |    163 |         6 |       1 |     0 |     0 |
+| to none, so they are only possible |     379 |  1,705 |       134 |     414 |   208 |     7 |
 
 - **"Another one" is nearly always the twin for another system.** tokio has most things twice in one file, and codemap takes the first. In 99 of its 163 methods, the judge mixes up `registration()` with the field `registration`. The rest are associated types, where rust-analyzer names the trait and codemap the `impl`.
+- **`axum` and `bat` came last,** when nothing was changed any more, to see whether the rules hold elsewhere. In `axum`, a macro writes the functions `get` and `post`, `top_level_handler_fn!(get, GET)`. Codemap doesn't know what it writes, so their calls stay open. The import still leads to the file.
 - **"To none"** in codemap's own code are mostly variants of enums that a macro writes. Of the methods, most are called on what a closure gets.
 
-**Updates:** `bun rust/tasks/updates.ts small-rust <seed> <seconds>` makes random edits and compares each update with a new index.
+**Updates:** `bun rust/tasks/updates.ts small-rust <seed> <seconds>` makes random edits and compares each update with a new index: moved modules and `impl` blocks, other types, names that are passed on, another `Cargo.toml`. With the last version, 434 updates of a small project, 48 in ripgrep and 26 in `bat` gave the same rows. crates.io and this repository were edited 61 times shortly before.
