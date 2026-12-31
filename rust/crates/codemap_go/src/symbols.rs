@@ -1,5 +1,7 @@
 //! Functions, types, constants and variables, with the fields and methods of a type.
 
+use std::rc::Rc;
+
 use codemap_facts::{Base, Function, Param, Symbol};
 use codemap_text::Position;
 use gosyn::ast::{
@@ -332,7 +334,7 @@ impl<'a> Walk<'a> {
                 };
             }
             let way = repeated.clone().filter(|_| one.values.is_empty()).flatten();
-            self.names("const", &one.name, one.typ.as_ref(), &one.values, way, |name| {
+            self.names("const", &one.name, one.typ.as_ref(), &one.values, way.as_ref(), |name| {
                 extent_start(constants, name)
             });
         }
@@ -354,7 +356,7 @@ impl<'a> Walk<'a> {
         names: &[Ident],
         typ: Option<&Expression>,
         values: &[Expression],
-        repeated: Way,
+        repeated: Option<&Rc<str>>,
         start: impl Fn(usize) -> usize,
     ) {
         if let Some(typ) = typ {
@@ -376,7 +378,7 @@ impl<'a> Walk<'a> {
                     Some(value) => self.way_to(value),
                     None => match values.first() {
                         Some(value) => self.way_to_part(value, at),
-                        None => repeated.clone(),
+                        None => repeated.cloned(),
                     },
                 },
                 |typ| self.way_to_type(typ),

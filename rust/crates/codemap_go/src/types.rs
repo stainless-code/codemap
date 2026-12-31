@@ -46,7 +46,7 @@ pub fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usize {
         return if text[end..].starts_with(' ') { below(end + 1) } else { end };
     }
     for word in ["struct", "interface"] {
-        let rest = text.strip_prefix(word).map(str::trim_start);
+        let rest = text.strip_prefix(word).map(str::trim_ascii_start);
         if let Some(rest) = rest.filter(|rest| rest.starts_with('{')) {
             return text.len() - rest.len() + end_of_brackets(rest);
         }
@@ -64,13 +64,13 @@ pub fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usize {
 
 /// `store.Item` of `*store.Item[string]`. Nothing for a type without a name.
 pub fn named(text: &str) -> Option<&str> {
-    let mut text = text.trim();
+    let mut text = text.trim_ascii();
     loop {
         let inner = text
             .strip_prefix('*')
             .or_else(|| text.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')));
         let Some(inner) = inner else { break };
-        text = inner.trim();
+        text = inner.trim_ascii();
     }
     let end = text.find('[').unwrap_or(text.len());
     let name = &text[..end];
@@ -104,7 +104,7 @@ pub fn key_of(text: &str) -> Option<&str> {
 /// The type of a field in `struct { in, out Event; *Store }`, and whether it has no name
 /// of its own.
 pub fn field_of<'a>(text: &'a str, name: &str) -> Option<(&'a str, bool)> {
-    let text = text.trim_start_matches(['*', ' ']).strip_prefix("struct")?.trim();
+    let text = text.trim_start_matches(['*', ' ']).strip_prefix("struct")?.trim_ascii();
     let fields = text.strip_prefix('{')?.strip_suffix('}')?;
     split_at(fields, ';').into_iter().find_map(|field| {
         let parts = split_at(without_tag(field), ',');
@@ -115,7 +115,7 @@ pub fn field_of<'a>(text: &'a str, name: &str) -> Option<(&'a str, bool)> {
             return (own == Some(name)).then_some((*last, true));
         }
         let is_it = before.contains(&name) || &last[..end] == name;
-        is_it.then(|| (last[end..].trim(), false))
+        is_it.then(|| (last[end..].trim_ascii(), false))
     })
 }
 
@@ -130,19 +130,19 @@ fn without_tag(field: &str) -> &str {
         }
         depth == 0 && matches!(sign, '`' | '"')
     });
-    field[..tag.unwrap_or(field.len())].trim()
+    field[..tag.unwrap_or(field.len())].trim_ascii()
 }
 
 /// What a `func(int) (string, error)` gives.
 pub fn results_of(text: &str) -> Option<&str> {
     let rest = text.trim_start_matches(['*', ' ']).strip_prefix("func")?;
-    let rest = rest.starts_with('(').then(|| rest[end_of_brackets(rest)..].trim_start())?;
+    let rest = rest.starts_with('(').then(|| rest[end_of_brackets(rest)..].trim_ascii_start())?;
     (!rest.is_empty()).then_some(rest)
 }
 
 /// One of `(*Store, error)`, `(conn net.Conn, err error)` or `*Store`.
 pub fn result(text: &str, place: usize) -> Option<&str> {
-    let text = text.trim();
+    let text = text.trim_ascii();
     let is_list = text.starts_with('(') && end_of_brackets(text) == text.len();
     if !is_list {
         return (place == 0).then_some(text);
@@ -164,7 +164,7 @@ pub fn types_in(list: &str) -> Vec<&str> {
         let mut last = "";
         for part in parts.iter_mut().rev() {
             if let Some(start) = behind_name(part) {
-                last = part[start..].trim();
+                last = part[start..].trim_ascii();
             }
             *part = last;
         }
@@ -193,13 +193,13 @@ fn split_at(text: &str, mark: char) -> Vec<&str> {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             sign if sign == mark && depth == 0 => {
-                parts.push(text[start..at].trim());
+                parts.push(text[start..at].trim_ascii());
                 start = at + 1;
             }
             _ => {}
         }
     }
-    let last = text[start..].trim();
+    let last = text[start..].trim_ascii();
     if !last.is_empty() {
         parts.push(last);
     }

@@ -186,7 +186,7 @@ impl LanguageModules for GoModules {
 /// The go command leaves out files that begin with `_` or `.`.
 pub fn is_go_file(path: &str) -> bool {
     let name = name_of(path);
-    name.ends_with(".go") && !name.starts_with(['_', '.'])
+    codemap_text::has_go_ending(name) && !name.starts_with(['_', '.'])
 }
 
 /// Only names with a dot in their first part can be downloaded.
@@ -198,7 +198,7 @@ fn is_standard(path: &str) -> bool {
 fn directives_of(text: &str) -> Directives {
     let mut found = Directives::default();
     let mut open = None;
-    for line in text.lines() {
+    for line in text.split('\n') {
         let line = line.split("//").next().unwrap_or_default();
         let mut words = line.split_ascii_whitespace().map(|word| word.trim_matches(['"', '`']));
         let directive = match (open, words.clone().next()) {
@@ -220,7 +220,7 @@ fn directives_of(text: &str) -> Directives {
             }
         };
         match directive {
-            "module" => found.module = words.next().unwrap_or_default().to_owned(),
+            "module" => words.next().unwrap_or_default().clone_into(&mut found.module),
             "use" => found.uses.extend(words.next().map(str::to_owned)),
             "replace" => {
                 let path = words.next().unwrap_or_default();

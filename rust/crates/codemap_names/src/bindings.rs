@@ -1,8 +1,5 @@
-use std::rc::Rc;
-
 use rusqlite::{Connection, Row, Statement};
 
-use crate::calls::method_as_value;
 use crate::index::{Binding, Index, Site, Space};
 use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
@@ -10,9 +7,8 @@ use crate::texts::{File, Name, Texts};
 const REFERENCES: &str = r#"
     SELECT id, file_path, name, scope_local_id, kind, line_start, column_start,
            is_write, unindexed_scope_local_id, is_qualifier,
-           resolved_symbol_id, resolution_kind, is_external, receiver_type
-    FROM "references" LEFT JOIN bindings ON reference_id = id 
-    WHERE (kind <> 'member' OR receiver_type IS NOT NULL)"#;
+           resolved_symbol_id, resolution_kind, is_external
+    FROM "references" LEFT JOIN bindings ON reference_id = id WHERE kind <> 'member'"#;
 
 const INSERT: &str =
     "INSERT INTO bindings (reference_id, resolved_symbol_id, resolution_kind, is_external) VALUES ";
@@ -42,14 +38,11 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
             Some(name) => {
                 let mut reference = Reference::read(row, file, name)?;
                 reference.written = before.written_with(&reference, index, texts);
-                reference.bind(index, texts)
+                reference.bind(index)
             }
-            None if row.text(4)? == "member" => None,
-            None => Some(Binding::Unresolved),
+            None => Binding::Unresolved,
         };
-        if let Some(binding) = binding {
-            insert.add(row.get(0)?, binding)?;
-        }
+        insert.add(row.get(0)?, binding)?;
     }
     insert.finish()
 }
@@ -60,8 +53,6 @@ struct Reference {
     site: Site,
     /// `store.New` in Go, for the `New` in it.
     written: Option<Name>,
-    /// What stands before the dot of a member in Go, as `calls` has it.
-    receiver: Option<Rc<str>>,
     /// The line and the column where a link can stand: neither a type nor a name
     /// that is written to is one.
     link_at: Option<(u32, u32)>,
@@ -75,7 +66,6 @@ impl Reference {
         Ok(Self {
             id: row.get(0)?,
             written: None,
-            receiver: row.optional_text(13)?.map(Into::into),
             site: Site {
                 hidden_from: row.get(8)?,
                 is_qualifier: row.get(9)?,
@@ -85,27 +75,16 @@ impl Reference {
         })
     }
 
-    /// Nothing for a member that isn't a method, or that nobody can follow.
-    fn bind<'a>(&self, index: &'a Index, texts: &mut Texts) -> Option<Binding<'a>> {
+    fn bind<'a>(&self, index: &'a Index) -> Binding<'a> {
         let Site { file, name, scope, .. } = self.site;
-        if let Some(receiver) = &self.receiver {
-            let (declared, id) = method_as_value(index, texts, file, receiver, name)?;
-            let symbols = index.symbols.named(declared, name).iter();
-            let method = symbols.into_iter().find(|symbol| symbol.id == id)?;
-            return Some(if declared == file {
-                Binding::SameFile(method)
-            } else {
-                Binding::Imported(Some(method))
-            });
-        }
         if index.python.has(file) {
-            return Some(index.resolve_python(file, name, scope.unwrap_or_default()));
+            return index.resolve_python(file, name, scope.unwrap_or_default());
         }
         if index.go.has(file) {
-            return Some(index.resolve_go(file, name, self.written));
+            return index.resolve_go(file, name, self.written);
         }
         let link = self.link_at.and_then(|(line, column)| index.links.at(file, line, column));
-        Some(index.resolve(Site { link, ..self.site }))
+        index.resolve(Site { link, ..self.site })
     }
 }
 
@@ -142,8 +121,7 @@ struct Stored<K> {
 }
 
 impl<K: AsRef<str>> Stored<K> {
-    fn is(&self, binding: Option<Binding>) -> bool {
-        let Some(binding) = binding else { return self.kind.is_none() };
+    fn is(&self, binding: Binding) -> bool {
         self.kind.as_ref().map(AsRef::as_ref) == Some(binding.kind())
             && self.symbol == binding.symbol().map(|symbol| symbol.id)
             && self.is_external == Some(binding.is_external())
@@ -164,9 +142,7 @@ pub(crate) fn update(
     let mut references = db.prepare(&format!("{REFERENCES} AND file_path = ? ORDER BY id"))?;
     let mut write =
         db.prepare(&format!("{}{ROW}", INSERT.replace("INSERT", "INSERT OR REPLACE")))?;
-    let mut delete = db.prepare("DELETE FROM bindings WHERE reference_id = ?")?;
-    let mut write = |id: i64, binding: Option<Binding>| {
-        let Some(binding) = binding else { return delete.execute([id]).map(drop) };
+    let mut write = |id: i64, binding: Binding| {
         let symbol = binding.symbol().map(|symbol| symbol.id);
         write.execute((id, symbol, binding.kind(), binding.is_external())).map(drop)
     };
@@ -186,7 +162,7 @@ pub(crate) fn update(
                 kind: row.optional_text(11)?,
                 is_external: row.get(12)?,
             };
-            let binding = reference.bind(index, texts);
+            let binding = reference.bind(index);
             let missed = index.missing();
             if !missed.is_empty() {
                 missing.extend(missed);
@@ -202,7 +178,7 @@ pub(crate) fn update(
         index.add(db, texts, &std::mem::take(&mut missing))?;
         let mut unanswered = Vec::new();
         for (reference, stored) in open {
-            let binding = reference.bind(index, texts);
+            let binding = reference.bind(index);
             let missed = index.missing();
             if !missed.is_empty() {
                 missing.extend(missed);

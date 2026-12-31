@@ -136,9 +136,9 @@ fn a_call_follows_what_changes_in_a_package() {
         let mut targets = Vec::new();
         for text in [before, after, before] {
             if text.is_empty() {
-                project.remove(case.path)
+                project.remove(case.path);
             } else {
-                project.write(case.path, text)
+                project.write(case.path, text);
             }
             match way {
                 Way::Update => project.run(Way::Update),
@@ -170,7 +170,7 @@ fn an_update_beside_git_needs_no_new_index() {
     project.run(Way::Update);
     fs::write(project.root.join("main.go"), "package main\n\nfunc main() {}\n").unwrap();
     let mut said = String::new();
-    run_update(&project.updated, false, &mut |line| said += &format!("{line:?}\n")).unwrap();
+    run_update(&project.updated, false, &mut |line| said.extend([format!("{line:?}\n")])).unwrap();
     assert!(said.contains(&Mode::Incremental.to_string()), "{said}");
 }
 

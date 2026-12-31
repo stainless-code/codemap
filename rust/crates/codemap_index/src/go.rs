@@ -100,7 +100,7 @@ impl GoProject {
         changes: &Changes,
     ) -> rusqlite::Result<Vec<String>> {
         let mut moved: FxHashMap<&str, Moved> = FxHashMap::default();
-        for path in changes.paths().filter(|path| path.ends_with(".go")) {
+        for path in changes.paths().filter(|path| codemap_text::has_go_ending(path)) {
             let before = declared_before(db, path)?;
             let is_there = !changes.deleted.contains(path);
             let now = if is_there { self.declares(path) } else { Declares::default() };

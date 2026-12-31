@@ -22,7 +22,7 @@ pub(crate) struct Go {
     /// Fields and methods, by their type.
     members: FxHashMap<(PackageId, Name, Name), Vec<Declared>>,
     /// The types that a type has without a name for them, as they are written.
-    embedded: FxHashMap<(PackageId, Name), Vec<(File, Rc<str>)>>,
+    embedded: FxHashMap<(PackageId, Name), Vec<Embedded>>,
     /// `store.New`, with the files that declare it.
     imports: FxHashMap<(File, Name), Vec<Import>>,
     /// Names of packages, and whether the project has them.
@@ -33,6 +33,8 @@ pub(crate) struct Go {
 }
 
 pub(crate) type PackageId = u32;
+/// As it is written in a file.
+type Embedded = (File, Rc<str>);
 
 #[derive(Clone, Copy, Debug)]
 struct Place {
@@ -216,7 +218,9 @@ impl Go {
             return;
         }
         let files = &self.packages[package as usize];
-        files.iter().for_each(|&file| self.loaded.look(file));
+        for &file in files {
+            self.loaded.look(file);
+        }
         if files.iter().all(|file| self.loaded.files.borrow().contains(file)) {
             self.whole.borrow_mut().insert(package);
         }
@@ -275,7 +279,7 @@ impl Go {
     }
 
     /// The types that it has without a name.
-    pub(crate) fn embedded(&self, typ: (File, Name)) -> &[(File, Rc<str>)] {
+    pub(crate) fn embedded(&self, typ: (File, Name)) -> &[Embedded] {
         let Some(package) = self.package_of(typ.0) else { return &[] };
         self.look(package);
         self.embedded.get(&(package, typ.1)).map_or(&[], Vec::as_slice)
