@@ -157,7 +157,12 @@ impl Naming<'_> {
             let way = way_to(folder, form, detour);
             if is_plain || is_relative(&way) { way } else { format!("./{way}") }
         };
-        forms.iter().map(name).collect()
+        let mut names: Vec<String> = forms.iter().map(name).collect();
+        // `./a` becomes `./index` and not `.`
+        if name_of(split_ending(example.target).0) != "index" {
+            names.sort_by_key(|name| matches!(name_of(name), "." | ".."));
+        }
+        names
     }
 
     /// The pattern of the example goes first, then the shortest name.

@@ -951,6 +951,24 @@ fn imports_that_codemap_does_not_edit_are_named() {
 }
 
 #[test]
+fn a_file_that_becomes_the_index_keeps_a_name() {
+    let files = [
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/b.ts", "import { a } from './a';\na;\n"),
+        ("src/deep/c.ts", "import { a } from '../a';\na;\n"),
+        ("main.ts", "import { a } from './src/a';\na;\n"),
+    ];
+    let there = Project::new(&files).check_move("src/a.ts", "src/index.ts").project;
+    assert!(there.read("src/b.ts").contains("'./index'"));
+    assert!(there.read("src/deep/c.ts").contains("'../index'"));
+    assert!(there.read("main.ts").contains("'./src'"));
+    let back = there.check_move("src/index.ts", "src/a.ts").project;
+    for (path, text) in files {
+        assert_eq!(back.read(path), text);
+    }
+}
+
+#[test]
 fn a_way_to_a_folder_follows_it() {
     let files = [
         ("src/old/data/list.json", "[]\n"),

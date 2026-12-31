@@ -77,7 +77,7 @@ let example = Example { file: "src/main.ts", specifier: "@/old/a.js", target: "s
 modules.name_like(example, "src/main.ts", "src/new/a.ts", ImportKind::Import)?; // "@/new/a.js"
 ```
 
-- **The style is that of the example:** relative, by the same alias, `#name` or package; with the ending of the file, with the one that a compiler gives it (`.js` for `a.ts`), or without one; a folder for its `index`, or `index` written out; `../lib/b` beside `b.ts` still goes through the folder; `?raw` stays.
+- **The style is that of the example:** relative, by the same alias, `#name` or package; with the ending of the file, with the one that a compiler gives it (`.js` for `a.ts`), or without one; a folder for its `index`, or `index` written out, as `./a` becomes `./index` and not `.`; `../lib/b` beside `b.ts` still goes through the folder; `?raw` stays.
 - **The resolver decides.** Of all names that come into question, the first one counts that it leads to the target. So `./lib/index` comes out if a `lib.ts` stands in front of `./lib`.
 - **`Unnamed::Fixed`** if a `package.json` or a tsconfig has a line for this very name: that line has to change, not the imports. **`Unnamed::NoName`** if nothing leads there. A file never names another package by a way through the folders, except where the example does.
 
