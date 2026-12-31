@@ -84,7 +84,7 @@ impl<'a> Walk<'a> {
     /// `args::read(args)`: a variable is no part of a path.
     pub(crate) fn is_type_parameter(&self, name: &str) -> bool {
         let mut all = self.locals.iter().rev();
-        all.any(|(local, what)| *local == name && *what == Local::TypeParameter)
+        all.any(|(local, what)| *local == name && matches!(what, Local::TypeParameter(_)))
     }
 
     pub(crate) fn refer(&mut self, range: TextRange, kind: &'static str, is_qualifier: bool) {

@@ -32,6 +32,19 @@ struct Answer {
     receiver: Option<i64>,
 }
 
+/// `["store",".repo"]` for the call of `store.repo.get`.
+fn way_of_names(callee: &str) -> Option<String> {
+    let (object, _) = callee.rsplit_once('.').filter(|_| !callee.contains(['(', '*', '[']))?;
+    let mut names = object.split('.');
+    let first = std::iter::once(names.next()?.to_owned());
+    Some(
+        first
+            .chain(names.map(|name| format!(".{name}")))
+            .collect::<serde_json::Value>()
+            .to_string(),
+    )
+}
+
 const UNKNOWN: Answer = Answer { symbol: None, kind: None, receiver: None };
 const UNRESOLVED: Answer = Answer { symbol: None, kind: Some("unresolved"), receiver: None };
 
@@ -127,7 +140,12 @@ pub(crate) fn update(
     let is_in_chosen =
         format!("file IN (SELECT id FROM file_numbers WHERE {})", chosen.condition("path"));
     db.execute(&format!("{CREATED_MEMBERS} AND {is_in_chosen}"), chosen.params())?;
-    db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
+    db.execute(
+        &format!(
+            "DELETE FROM call_sources WHERE {is_chosen} AND file_path NOT IN {FOLLOWED_ELSEWHERE}"
+        ),
+        chosen.params(),
+    )?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
     let others: FxHashSet<String> = db
         .prepare(&format!("SELECT path FROM files WHERE path IN {FOLLOWED_ELSEWHERE}"))?
@@ -262,7 +280,26 @@ impl<'a> Resolver<'a> {
                 let name = texts.name(callee);
                 return Ok(self.fixture(file, name, own_class, row.get(13)?));
             }
-            return self.python(&PythonCall { file, scope, callee, own_class });
+            let (id, columns) = (row.get(0)?, row.get(3)?);
+            let typed = |way| MemberCall {
+                id,
+                file,
+                scope,
+                callee,
+                columns,
+                this_class: None,
+                this_is_static: false,
+                receiver_type: Some(way),
+            };
+            if let Some(way) = row.optional_text(8)? {
+                return self.typed_method(&typed(way));
+            }
+            let answer = self.python(&PythonCall { file, scope, callee, own_class })?;
+            // `store.save()` for a variable `store = Store()` of a module
+            return match way_of_names(callee).filter(|_| scope.is_some() && answer == UNKNOWN) {
+                Some(way) => self.typed_method(&typed(&way)),
+                None => Ok(answer),
+            };
         }
         if self.index.go.has(file) {
             let way = row.optional_text(8)?;

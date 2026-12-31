@@ -71,6 +71,47 @@ export function pythonSteps(project: Project): Record<string, () => string> {
         `from ${nameOf(target)} import ${base}\nclass Made${made++}(${base}):\n    def save(self):\n        self.check()\n        super().save()\n\n`,
       );
     },
+    "write a type": () => {
+      const target = pick(modules());
+      const name = pickName(target);
+      const typed = pick([
+        name,
+        `"${name}"`,
+        `${name} | None`,
+        `list[${name}]`,
+      ]);
+      const methods = [...read(target).matchAll(/^ +def (\w+)/gm)];
+      const method = methods.length > 0 ? pick(methods)[1]! : "save";
+      const n = made++;
+      const text = pick([
+        `def made${n}(x: ${typed}):\n    x.${method}()\n`,
+        `def made${n}() -> ${typed}: ...\ndef use${n}():\n    made${n}().${method}()\n`,
+        `class Made${n}:\n    def __init__(self, x: ${typed}):\n        self.it = x\n        self.own = ${name}()\n    def run(self):\n        self.it.${method}()\n        self.own.${method}()\n`,
+        `made${n} = ${name}()\ndef use${n}():\n    made${n}.${method}()\n    x = ${name}()\n    if isinstance(x.it, ${name}): x.it.${method}()\n    x.${method}()\n`,
+        `class Made${n}:\n    it: ${typed}\n    def run(self):\n        self.it.${method}()\ndef use${n}(x: Made${n}):\n    x.it.${method}()\n`,
+      ]);
+      return insert(
+        pick(modules()),
+        `from ${nameOf(target)} import ${name}\n${text}\n`,
+      );
+    },
+    "go through a type that is written": () => {
+      const known = modules().filter((path) => /^    it: /m.test(read(path)));
+      if (known.length === 0) return "(none)";
+      const target = pick(known);
+      const text = read(target);
+      const [, name, method] =
+        /^class (\w+):\n    it: .*\n.*\n.*it\.(\w+)/m.exec(text) ?? [];
+      const other = pickName(pick(modules()));
+      if (next(2) === 0) {
+        write(target, text.replace(/^    it: .*/m, `    it: ${other}`));
+        return `${target} it: ${other}`;
+      }
+      return insert(
+        pick(modules()),
+        `from ${nameOf(target)} import ${name}\ndef through${made++}(x: ${name}):\n    x.it.${method}()\n\n`,
+      );
+    },
     "rename in one file": () => {
       const path = pick(modules());
       const name = pickName(path);
