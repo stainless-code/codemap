@@ -94,8 +94,8 @@ import_rows AS (
   CROSS JOIN imports i ON i.resolved_path = pub.file_path
   CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name
-  -- Nobody has written an import that a framework gives.
-  WHERE isp.kind = 'named' AND i.kind != 'given'
+  -- An import that a framework gives has no width, because nobody has written it.
+  WHERE isp.kind = 'named' AND isp.column_end > isp.column_start
   UNION ALL
   SELECT
     1,
@@ -110,7 +110,7 @@ import_rows AS (
   CROSS JOIN imports i ON i.resolved_path = pub.file_path
   CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name AND isp.local_name = p.old_name
-  WHERE isp.kind = 'named' AND i.kind != 'given'
+  WHERE isp.kind = 'named' AND isp.column_end > isp.column_start
 ),
 -- `export { fn as g } from "./lib"`: the source-side token, then the exported
 -- one when it keeps the name.
