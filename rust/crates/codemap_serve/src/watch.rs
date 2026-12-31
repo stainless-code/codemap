@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use codemap_index::{AutoIndexed, Freshness, has_index};
 use codemap_project::git::{self, Identity};
-use codemap_project::{Refusal, state};
+use codemap_project::{Refusal, program, state};
 use codemap_watch::{Bell, End, Pace, Watcher};
 
 use crate::index::Index;
@@ -202,6 +202,7 @@ pub struct WatchOptions {
 pub fn run(place: Place, options: WatchOptions) -> Result<(), Refusal> {
     const LABEL: &str = "codemap watch";
     let WatchOptions { quiet, is_silent } = options;
+    program::leave_this_folder();
     let settings = Settings::load(place)?;
     let project = Identity::of_second_worktree(&settings.place.root);
     let index = Arc::new(Index::new(&Arc::new(Runs::default()), project.clone()));

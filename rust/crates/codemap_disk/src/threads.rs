@@ -15,6 +15,9 @@ const WORTH_THREADS: usize = 64;
 const AT_ONCE: usize = 32;
 /// So many paths for each thread that only asks for times.
 const WORTH_A_THREAD: usize = 1024;
+/// More threads get in each other's way: for a question in n8n, 8 take 43 ms and 200 ms
+/// of the processor, 4 take 47 and 130, and 3 take 54 and 120.
+const MOST_FOR_TIMES: usize = 4;
 
 /// Looks at many files at once. The results have the order of the items.
 pub fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
@@ -23,7 +26,7 @@ pub fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<
 
 /// The same for a look that takes only a few microseconds.
 pub(crate) fn map_quick<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    map_on(items.len().div_ceil(WORTH_A_THREAD).min(8), items, look)
+    map_on(items.len().div_ceil(WORTH_A_THREAD).min(MOST_FOR_TIMES), items, look)
 }
 
 fn map_on<T: Sync, R: Send>(most: usize, items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
