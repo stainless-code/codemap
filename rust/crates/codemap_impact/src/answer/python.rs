@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use crate::asked_names::{Asked, find_asked_names};
 use crate::place::Place;
 use crate::possible_calls::ModulePassedOn;
+use crate::removed_member::RunBy;
 use crate::sql::{json, rows};
 use crate::test_files::find_test_files;
 
@@ -67,6 +68,29 @@ pub(super) fn asked_by_name(
     Ok(Some(ModulePassedOn::of(name, only_tests, &places)))
 }
 
+fn is_special(name: &str) -> bool {
+    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
+        // The calls of the class are theirs.
+        && !matches!(name, "__init__" | "__new__")
+}
+
+/// Whether a decorator may keep the function that it gets.
+fn keeps(decorator: &str) -> bool {
+    let last = decorator.rsplit('.').next().unwrap_or(decorator);
+    !PLAIN_DECORATORS.contains(&last) && !matches!(last, "setter" | "getter" | "deleter")
+}
+
+/// The same as `calls_by_itself`, for the symbols of one function.
+pub(crate) fn run_by(db: &Connection, ids: &[i64]) -> rusqlite::Result<Option<RunBy>> {
+    let ids = json(ids);
+    let names: Vec<String> = rows(db, TARGETS, [&ids], |row| row.get(0))?;
+    if names.iter().any(|name| is_special(name)) {
+        return Ok(Some(RunBy::Language));
+    }
+    let decorators: Vec<String> = rows(db, DECORATORS, [&ids], |row| row.get(0))?;
+    Ok(decorators.into_iter().find(|name| keeps(name)).map(RunBy::Decorator))
+}
+
 /// Why the callers that codemap knows may not be all.
 pub(super) fn calls_by_itself(
     db: &Connection,
@@ -75,11 +99,6 @@ pub(super) fn calls_by_itself(
     let ids = json(target_ids);
     let targets: Vec<(String, Option<String>)> =
         rows(db, TARGETS, [&ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let is_special = |name: &str| {
-        name.len() > 4 && name.starts_with("__") && name.ends_with("__")
-            // The calls of the class are theirs.
-            && !matches!(name, "__init__" | "__new__")
-    };
     if let Some((name, class)) = targets.iter().find(|(name, _)| is_special(name)) {
         let code = WRITTEN_AS.iter().find(|(method, _)| method == name);
         let example = code.map_or_else(String::new, |(_, code)| format!(", as for `{code}`"));
@@ -95,10 +114,6 @@ pub(super) fn calls_by_itself(
     }
     let decorators: Vec<(String, String)> =
         rows(db, DECORATORS, [&ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let keeps = |name: &str| {
-        let last = name.rsplit('.').next().unwrap_or(name);
-        !PLAIN_DECORATORS.contains(&last) && !matches!(last, "setter" | "getter" | "deleter")
-    };
     Ok(decorators.iter().find(|(name, _)| keeps(name)).map(|(name, place)| {
         format!(
             "The decorator `@{name}` ({place}) gets the function and may keep it, so something may call it that codemap doesn't know (`has_decorator`)."

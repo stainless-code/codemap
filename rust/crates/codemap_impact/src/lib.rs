@@ -25,6 +25,7 @@ mod open_importers;
 mod place;
 mod possible_calls;
 mod properties;
+mod removed_member;
 mod snippets;
 mod sql;
 mod still_named;
@@ -70,6 +71,7 @@ pub use module_objects::{
 pub use open_importers::OpenImporters;
 pub use place::Place;
 pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};
+pub use removed_member::{MemberUse, RunBy, find_member_uses, who_runs_member};
 pub use snippets::{Snippet, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use still_named::StillNamed;

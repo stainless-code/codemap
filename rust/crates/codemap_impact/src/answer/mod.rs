@@ -6,7 +6,7 @@ pub(crate) mod groups;
 mod member;
 pub(crate) mod notes;
 mod package;
-mod python;
+pub(crate) mod python;
 mod reach;
 mod text;
 mod type_member;

@@ -58,6 +58,24 @@ pub(crate) fn uncertain_use(
     read().map_err(message)
 }
 
+/// The module by its name first, then the file by its path.
+pub(crate) fn who_names_file(
+    db: &Connection,
+    config: &Config,
+    file: &str,
+) -> Result<Option<String>, String> {
+    const PLACE: &str = "SELECT named_in || ':' || line_start FROM file_mentions
+         WHERE path = ? AND is_note = 0 ORDER BY named_in, line_start LIMIT 1";
+    if let Some(Doubt { seen_at: Some(place), .. }) = uncertain_use(db, config, file, "*")? {
+        return Ok(Some(place));
+    }
+    let read = || -> Result<Option<String>, Problem> {
+        add_slow(db, config, PLACE, None)?;
+        Ok(db.query_row(PLACE, [file], |row| row.get(0)).optional()?)
+    };
+    read().map_err(message)
+}
+
 /// Those that say the same for every query to this index.
 fn add_slow(
     db: &Connection,

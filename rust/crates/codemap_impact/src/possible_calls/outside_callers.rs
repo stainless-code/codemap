@@ -207,14 +207,30 @@ fn find_test_tool(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Option<
 }
 
 /// `answer/python.rs` knows the decorators of a function, and what Python calls itself.
-fn counts_in_python(one: &OutsideCaller) -> bool {
-    match one.by {
-        Outsider::Extends => !is_plain_base(&one.who),
+fn counts_in_python(by: Outsider, who: &str) -> bool {
+    match by {
+        Outsider::Extends => !is_plain_base(who),
         Outsider::ClassDecorator => {
-            !PLAIN_DECORATORS.contains(&one.who.rsplit('.').next().unwrap_or_default())
+            !PLAIN_DECORATORS.contains(&who.rsplit('.').next().unwrap_or_default())
         }
         _ => false,
     }
+}
+
+/// Who may call a member of a class of Python because of its class, by the ids of the
+/// member.
+pub(crate) fn find_outside_of_class(
+    db: &Connection,
+    ids: &[i64],
+) -> rusqlite::Result<Option<(Outsider, String)>> {
+    let found: Vec<(String, String)> =
+        rows(db, FROM_OUTSIDE, (json(ids), false), |row| Ok((row.get(1)?, row.get(2)?)))?;
+    let known = found.into_iter().filter_map(|(way, who)| match &*way {
+        "class_decorator" => Some((Outsider::ClassDecorator, who)),
+        "extends" => Some((Outsider::Extends, who)),
+        _ => None,
+    });
+    Ok(known.into_iter().find(|(by, who)| counts_in_python(*by, who)))
 }
 
 /// `app/core.py:3`
@@ -283,7 +299,8 @@ pub(super) fn find(
     // For a property, the languages aren't known here.
     let is_script =
         |one: &OutsideCaller| is_script && !one.place.as_deref().is_some_and(is_in_python);
-    let others = others.into_iter().filter(|(_, one)| is_script(one) || counts_in_python(one));
+    let others =
+        others.into_iter().filter(|(_, one)| is_script(one) || counts_in_python(one.by, &one.who));
     for (_, one) in others.filter(|(key, _)| seen.insert(*key)) {
         match by_name.entry(one.name.clone()) {
             Entry::Vacant(first) => {

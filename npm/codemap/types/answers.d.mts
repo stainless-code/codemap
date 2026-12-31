@@ -239,6 +239,8 @@ interface ChangesAnswer {
   list: DeclarationFacts[];
   left_out: number;
   removed_without_use_outside: RemovedDeclaration[];
+  /** No use of these is known either, but something speaks against it. */
+  removed_but_may_be_used?: MayBeUsed[];
   unknown: UnknownFacts;
 }
 
@@ -427,6 +429,25 @@ interface RemovedDeclaration {
   file_path: string;
   methods?: string[];
 }
+
+/** The first reason that there is. */
+interface MayBeUsed {
+  name: string;
+  file_path: string;
+  methods?: string[];
+  reason: MayBeUsedReason;
+  /** The words of `unimported-exports`, if the reason is `lists`. */
+  why?: string;
+  /** The decorator or the class. */
+  who?: string;
+  /** The first places. */
+  places?: string[];
+  more_places?: number;
+  /** There are even more, and nobody counted them. */
+  is_cut?: boolean;
+}
+
+type MayBeUsedReason = "decorator" | "class_decorator" | "used" | "name_fits" | "asked_by_name" | "language" | "base_class" | "lists";
 
 interface UnknownFacts {
   settings: string | null;

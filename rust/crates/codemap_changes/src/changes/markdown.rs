@@ -10,8 +10,8 @@ use indexmap::{IndexMap, IndexSet};
 use super::facts::is_added_without_use_outside;
 use super::{
     BaseCommit, ChangeFacts, ChangedPackage, DeclarationFacts, ExportChange, Files, Kind, LostUse,
-    Measured, Nearest, NearestTest, PackageFileChange, RemovedDeclaration, UnreadLockfile,
-    WithoutCode,
+    MayBeUsed, Measured, Nearest, NearestTest, PackageFileChange, RemovedDeclaration,
+    UnreadLockfile, WithoutCode,
 };
 use crate::comment::{Part, Parts, Rows, code, fit};
 use crate::cycles::ImportCycle;
@@ -52,7 +52,8 @@ pub(crate) fn describe(facts: &ChangeFacts) -> Parts {
     });
     let mut sections: Vec<Part> =
         vec![describe_files(&facts.files).into(), describe_exports(facts).into()];
-    if total + removed.len() > 0 {
+    let may_be_used = &facts.removed_but_may_be_used;
+    if total + removed.len() + may_be_used.len() > 0 {
         let counts: Vec<String> = [
             (declarations.changed, "changed"),
             (declarations.added, "added"),
@@ -85,6 +86,11 @@ pub(crate) fn describe(facts: &ChangeFacts) -> Parts {
             )
             .into(),
         );
+    }
+    if !may_be_used.is_empty() {
+        let lines: Vec<String> = may_be_used.iter().map(MayBeUsed::describe).collect();
+        let lines = first_lines(&lines, "that may still be used").join("\n");
+        sections.push(format!("Removed, but may still be used:\n\n{lines}").into());
     }
     if *left_out > 0 {
         sections.push(

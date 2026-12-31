@@ -25,7 +25,7 @@ pub(crate) use not_checked::ModulePassedOn;
 pub use not_checked::NotChecked;
 pub(crate) use not_checked::{Creator, OwnVersion};
 pub use outside_callers::OutsideCaller;
-pub(crate) use outside_callers::Outsider;
+pub(crate) use outside_callers::{Outsider, find_outside_of_class};
 pub use places::{PossibleCallPlace, PossibleCalls};
 
 /// A function of an answer whose callers were looked for.
