@@ -9,9 +9,14 @@ use crate::depth::with_stack;
 use crate::parse::{Lang, parse_as};
 
 pub(super) fn parts(source: &str) -> Vec<Part> {
-    let mut parts = Vec::new();
     let byte_order_mark = if source.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
-    let mut at = frontmatter(source).unwrap_or(byte_order_mark);
+    let mut parts = Vec::new();
+    add_parts(source, frontmatter(source).unwrap_or(byte_order_mark), &mut parts);
+    parts
+}
+
+fn add_parts(source: &str, start: usize, parts: &mut Vec<Part>) {
+    let mut at = start;
     let mut is_in_paragraph = false;
     while at < source.len() {
         let rest = &source[at..];
@@ -21,6 +26,9 @@ pub(super) fn parts(source: &str) -> Vec<Part> {
             text.len()
         } else {
             let length = block(rest);
+            if let Some((from, to)) = live_code(&rest[..length]) {
+                add_parts(&source[..at + to], at + from, parts);
+            }
             is_in_paragraph = is_paragraph(&rest[..length]);
             length
         };
@@ -30,7 +38,21 @@ pub(super) fn parts(source: &str) -> Vec<Part> {
             at += 1;
         }
     }
-    parts
+}
+
+/// Where the MDX in a fence of Docusaurus begins and ends. It runs, and the fence
+/// only hides it from other tools.
+/// <https://docusaurus.io/docs/markdown-features/react#markdown-and-jsx-interoperability>
+fn live_code(block: &str) -> Option<(usize, usize)> {
+    let inside = block.trim_start_matches([' ', '\t']);
+    let name = inside.trim_start_matches('`');
+    let (first_line, _) = name.split_once('\n')?;
+    if name.len() + 3 > inside.len() || first_line.trim_ascii() != "mdx-code-block" {
+        return None;
+    }
+    let start = block.len() - name.len() + first_line.len() + 1;
+    let end = block.rfind('\n').filter(|_| block.trim_ascii_end().ends_with("```"));
+    Some((start, end.unwrap_or(block.len()).max(start)))
 }
 
 /// Its end, if the file starts with one.
