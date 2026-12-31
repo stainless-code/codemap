@@ -24,7 +24,7 @@ enum Source {
     /// Unlike an import, it leads only to files of the index.
     ReExport,
     Dynamic,
-    /// `import("./a").A` loads nothing.
+    /// `import("./a").A` in a type, which counts like `import type`.
     Type,
 }
 
@@ -34,8 +34,8 @@ impl Source {
     fn rank(self) -> u8 {
         match self {
             Self::Import => 0,
-            Self::ReExport => 1,
-            Self::LazyImport | Self::Dynamic | Self::Type => 2,
+            Self::ReExport | Self::Type => 1,
+            Self::LazyImport | Self::Dynamic => 2,
         }
     }
 }
@@ -101,7 +101,7 @@ pub(crate) fn resolve_imports(
             Source::LazyImport => (&mut update_import, Some("dynamic")),
             Source::ReExport => (&mut update_export, (target != file).then_some("static")),
             Source::Dynamic => (&mut update_dynamic, (target != file).then_some("dynamic")),
-            Source::Type => (&mut update_dynamic, None),
+            Source::Type => (&mut update_dynamic, (target != file).then_some("static")),
         };
         update.execute(params![target, id])?;
         if let Some(kind) = edge.filter(|_| is_indexed) {
@@ -129,6 +129,8 @@ pub(crate) fn write_platform_edges(
          WHERE file_path = ?1 AND resolved_path IS NOT NULL
          UNION SELECT 1, re_export_source, re_export_resolved_path, 'static' FROM exports
          WHERE file_path = ?1 AND re_export_resolved_path IS NOT NULL
+         UNION SELECT 1, source_text, resolved_path, 'static' FROM dynamic_imports
+         WHERE file_path = ?1 AND resolved_path IS NOT NULL AND source_kind = 'type'
          UNION SELECT 2, source_text, resolved_path, 'dynamic' FROM dynamic_imports
          WHERE file_path = ?1 AND resolved_path IS NOT NULL AND source_kind = 'literal'
          ORDER BY 1, 2",

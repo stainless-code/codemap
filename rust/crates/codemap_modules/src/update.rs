@@ -355,6 +355,10 @@ fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
         "INSERT OR IGNORE INTO dependencies (from_path, to_path)
          SELECT DISTINCT file_path, re_export_resolved_path FROM exports
          WHERE file_path = ? AND is_re_export = 1 AND re_export_resolved_path <> file_path",
+        "INSERT OR IGNORE INTO dependencies (from_path, to_path)
+         SELECT DISTINCT d.file_path, d.resolved_path
+         FROM dynamic_imports d JOIN files ON files.path = d.resolved_path
+         WHERE d.file_path = ? AND d.source_kind = 'type' AND d.file_path <> d.resolved_path",
         "INSERT OR IGNORE INTO dependencies (from_path, to_path, kind)
          SELECT DISTINCT i.file_path, i.resolved_path, 'dynamic'
          FROM imports i JOIN files ON files.path = i.resolved_path

@@ -93,9 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn rename_paths(db: &Connection, from: &str, to: &str) -> codemap_db::rusqlite::Result<()> {
     // SQLite would check them, and they need more than this index has.
-    db.execute_batch(
-        "DROP VIEW IF EXISTS temp.calls; DROP VIEW IF EXISTS temp.\"references\";",
-    )?;
+    db.execute_batch("DROP VIEW IF EXISTS temp.calls; DROP VIEW IF EXISTS temp.\"references\";")?;
     ["calls", "references"].iter().try_for_each(|table| {
         db.execute_batch(&format!("ALTER TABLE \"{table}\" RENAME COLUMN {from} TO {to}"))
     })
