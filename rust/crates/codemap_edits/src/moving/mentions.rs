@@ -374,9 +374,12 @@ impl Search<'_> {
         let text = found.text;
         let is_code = codemap_python::is_python(found.file, "");
         for name in names.find_iter(text) {
-            let before = text[..name.start()].chars().next_back();
+            let before = &text[..name.start()];
+            // Sphinx shows only the end of `~app.words.told`.
+            let before =
+                if before.ends_with("`~") { Some('`') } else { before.chars().next_back() };
             let is_start = if is_code {
-                matches!(before, Some('"' | '\''))
+                matches!(before, Some('"' | '\'' | '`'))
             } else {
                 !before.is_some_and(|c| is_in_path(c) || c == '/')
             };
