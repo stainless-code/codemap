@@ -224,7 +224,7 @@ pub(crate) fn links_own_package(
     // `npm:^1.0.0` of Yarn, `npm:core` and `npm:core@^1.0.0` of the others.
     if let Some(of_registry) = range.strip_prefix("npm:") {
         range = match of_registry.strip_prefix(name) {
-            Some(rest) if rest.is_empty() => "*",
+            Some("") => "*",
             Some(rest) if rest.starts_with('@') => &rest[1..],
             _ => of_registry,
         };
