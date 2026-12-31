@@ -120,13 +120,13 @@ impl<'a> Walk<'a> {
     }
 
     fn name(&mut self, it: &Name<'a>, declared: &Declared<'a>) {
-        if it.only_if_declared && !declared.0.contains(it.name) {
+        if it.only_if_declared && !declared.0.contains(it.text) {
             return;
         }
         if it.is_shorthand {
             self.references.shorthand(it.span);
         }
-        self.references.identifier(&mut self.cx, it.name, it.span, false);
+        self.references.identifier(&mut self.cx, it.text, it.span, false);
     }
 
     fn element(&mut self, element: &Element<'a>, declared: &Declared<'a>) {

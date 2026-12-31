@@ -55,7 +55,7 @@ pub(crate) fn read<'a>(
                 if attribute("src").is_some() {
                     return None;
                 }
-                lang = lang.or(attribute("lang"));
+                lang = lang.or_else(|| attribute("lang"));
                 let code = content(element, node.span);
                 if attribute("setup").is_some() {
                     setup = Some(code);
@@ -235,7 +235,7 @@ impl<'a> Template<'a, '_> {
             && let (Some(name), Some(span)) = (text, value)
         {
             parts.push(Part::Name(Name {
-                name,
+                text: name,
                 span,
                 is_shorthand: false,
                 only_if_declared: true,
@@ -275,7 +275,12 @@ impl<'a> Template<'a, '_> {
                     if value.is_none() {
                         let is_shorthand = true;
                         let only_if_declared = false;
-                        parts.push(Part::Name(Name { name, span, is_shorthand, only_if_declared }));
+                        parts.push(Part::Name(Name {
+                            text: name,
+                            span,
+                            is_shorthand,
+                            only_if_declared,
+                        }));
                     }
                 }
                 parts.extend(self.read(value).map(Part::Code));
@@ -292,7 +297,7 @@ impl<'a> Template<'a, '_> {
                 parts.extend(handler.map(Part::Code));
             }
             "model" => {
-                let (name, span) = given.unwrap_or(("modelValue", place(directive.name)));
+                let (name, span) = given.unwrap_or_else(|| ("modelValue", place(directive.name)));
                 add(name, span);
                 parts.extend(self.read(value).map(Part::Written));
             }
@@ -302,7 +307,7 @@ impl<'a> Template<'a, '_> {
                 // `v-focus` is `vFocus` in the script.
                 let own = self.pieces.arena.alloc_concat_strs_array(["v-", name]);
                 parts.push(Part::Name(Name {
-                    name: camel_case(self.pieces.arena, own),
+                    text: camel_case(self.pieces.arena, own),
                     span: Span::new(directive.name.start - 2, directive.name.end),
                     is_shorthand: false,
                     only_if_declared: true,
