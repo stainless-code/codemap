@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use codemap_db::{MODULE_OBJECT_USES, has_query_table, while_writable};
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -18,6 +19,27 @@ pub struct ModuleObjectUse {
     pub name: String,
     /// The first such place in its file.
     pub place: Place,
+}
+
+/// Makes the table `module_object_uses`, unless this connection has it already.
+pub fn add_module_object_uses(db: &Connection) -> rusqlite::Result<()> {
+    if has_query_table(db, "module_object_uses")? {
+        return Ok(());
+    }
+    while_writable(db, || {
+        let uses = all_module_object_uses(db)?;
+        db.execute_batch(MODULE_OBJECT_USES)?;
+        let mut insert = db.prepare("INSERT INTO temp.module_object_uses VALUES (?, ?, ?, ?)")?;
+        for found in uses {
+            insert.execute((
+                found.module,
+                found.name,
+                found.place.file_path,
+                found.place.line_start,
+            ))?;
+        }
+        Ok(())
+    })
 }
 
 /// The uses in the whole project, by module, name and file: the rows of the

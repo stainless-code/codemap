@@ -61,6 +61,27 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
+/// Runs `change` where nothing may be written, also for tables that only this
+/// connection sees.
+pub fn while_writable<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    change: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    db.pragma_update(None, "query_only", false)?;
+    let changed = change();
+    db.pragma_update(None, "query_only", before)?;
+    changed
+}
+
+/// Whether this connection has one of the tables that exist for a query only.
+pub fn has_query_table(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let found = db
+        .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
+}
+
 const UNFINISHED: &str = ".codemap-new";
 
 /// How long to wait for another program that writes.

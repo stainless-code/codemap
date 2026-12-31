@@ -14,7 +14,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::place::Place;
 use crate::sql::{json, rows};
-pub use all::{ModuleObjectUse, all_module_object_uses};
+pub use all::{ModuleObjectUse, add_module_object_uses, all_module_object_uses};
 use queries::{LOCAL_REFERENCES, LOCALS, MEMBERS};
 use wanted::Wanted;
 

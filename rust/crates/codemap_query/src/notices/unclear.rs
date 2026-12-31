@@ -3,12 +3,12 @@
 
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
+use codemap_impact::add_module_object_uses;
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
 
 use crate::Question;
-use crate::tables::add_module_object_uses;
 
 const MOST_MODULES: usize = 3;
 const FEW_NAMES: usize = 10;
