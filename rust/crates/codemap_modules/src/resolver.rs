@@ -64,6 +64,8 @@ struct Options {
     kind: ImportKind,
     has_tsconfig: bool,
     endings: Endings,
+    /// `helper.d.ts` before `helper.js`.
+    prefers_declarations: bool,
     suffixes: Suffixes,
     conditions: Conditions,
 }
@@ -79,6 +81,10 @@ enum Endings {
 
 pub(crate) const CODE: [&str; 8] = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 
+/// For `import type`, in the order of TypeScript.
+const TYPES: [&str; 11] =
+    [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".d.mts", ".d.cts", ".js", ".jsx", ".mjs", ".cjs"];
+
 /// Who asks, and in which way.
 #[derive(Clone)]
 struct Query<'a> {
@@ -88,6 +94,7 @@ struct Query<'a> {
     conditions: Conditions,
     suffixes: Suffixes,
     only_declarations: bool,
+    prefers_declarations: bool,
 }
 
 enum Answer {
@@ -186,6 +193,9 @@ impl Resolver {
             conditions: Conditions::default(),
             suffixes: self.suffixes_for(file),
             only_declarations: false,
+            // Those of a package from npm lead out of the project.
+            prefers_declarations: kind == ImportKind::Type
+                && (!is_package(source) || self.is_own(file, source)),
         };
         if query.importer == Importer::Stylesheet {
             return if is_css_file(source) { self.find_in_project(&query, source) } else { None };
@@ -282,7 +292,10 @@ impl Resolver {
         let with: Vec<&str> =
             ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
         let source_of = |conditions: &[&str]| self.sources.source_of(package, &subpath, conditions);
-        if let Some(path) = source_of(&with).or_else(|| source_of(&["node", kind])) {
+        if let Some(path) = source_of(&with)
+            .or_else(|| source_of(&["node", kind]))
+            .or_else(|| self.sources.named_source_of(package, &subpath))
+        {
             return Some(self.spell(path));
         }
         let types = std::iter::once("types".to_owned()).chain(query.conditions.iter().cloned());
@@ -364,6 +377,7 @@ impl Resolver {
             kind: query.kind,
             has_tsconfig,
             endings,
+            prefers_declarations: query.prefers_declarations,
             suffixes: suffixes.clone(),
             conditions: Rc::clone(&query.conditions),
         };
@@ -493,24 +507,32 @@ impl Options {
                 ..options
             };
         }
+        let code: &[&str] = if self.prefers_declarations { &TYPES } else { &CODE };
         ResolveOptions {
             extensions: match self.endings {
-                Endings::CodeAndJson => [self.suffixes.with(&CODE), owned(&[".json"])].concat(),
-                _ => self.suffixes.with(&CODE),
+                Endings::CodeAndJson => [self.suffixes.with(code), owned(&[".json"])].concat(),
+                _ => self.suffixes.with(code),
             },
-            extension_alias: if self.importer == Importer::JavaScript {
-                self.aliases(&[
-                    (".js", &[".js", ".ts", ".tsx"]),
+            extension_alias: self.aliases(match self.importer {
+                _ if self.prefers_declarations => &[
+                    (".js", &[".ts", ".tsx", ".d.ts", ".js", ".jsx"]),
+                    (".jsx", &[".tsx", ".ts", ".d.ts", ".jsx", ".js"]),
+                    (".mjs", &[".mts", ".d.mts", ".mjs"]),
+                    (".cjs", &[".cts", ".d.cts", ".cjs"]),
+                ],
+                Importer::JavaScript => &[
+                    (".js", &[".js", ".ts", ".tsx", ".jsx"]),
+                    (".jsx", &[".jsx", ".tsx", ".ts", ".js"]),
                     (".mjs", &[".mjs", ".mts"]),
                     (".cjs", &[".cjs", ".cts"]),
-                ])
-            } else {
-                self.aliases(&[
-                    (".js", &[".ts", ".tsx", ".js"]),
+                ],
+                _ => &[
+                    (".js", &[".ts", ".tsx", ".js", ".jsx"]),
+                    (".jsx", &[".tsx", ".ts", ".jsx", ".js"]),
                     (".mjs", &[".mts", ".mjs"]),
                     (".cjs", &[".cts", ".cjs"]),
-                ])
-            },
+                ],
+            }),
             main_fields: match self.kind {
                 ImportKind::Import | ImportKind::Type => owned(&["module", "main"]),
                 ImportKind::Require => owned(&["main"]),

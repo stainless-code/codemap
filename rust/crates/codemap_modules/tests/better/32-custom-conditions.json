@@ -1,7 +1,22 @@
 {
+  "resolution_coverage": {"total":5,"resolved":5,"external":0,"not_indexed":0,"unresolved":0,"unresolved_ratio":0,"top_unresolved":[],"top_not_indexed":[]},
   "import_folders": [
     "packages/lib/src",
     "packages/lib/dist",
     "packages/lib"
+  ],
+  "imports": [
+    [1,"app/deep/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+    [2,"app/use.test.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+    [3,"app/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"],
+    [4,"scripts/plain.js","@me/lib","import",0,"packages/lib/src/index.ts"],
+    [5,"scripts/use.ts","@me/lib","import",0,"packages/lib/src/index.ts"]
+  ],
+  "dependencies": [
+    ["app/deep/use.ts","packages/lib/src/index.ts","static"],
+    ["app/use.test.ts","packages/lib/src/index.ts","static"],
+    ["app/use.ts","packages/lib/src/index.ts","static"],
+    ["scripts/plain.js","packages/lib/src/index.ts","static"],
+    ["scripts/use.ts","packages/lib/src/index.ts","static"]
   ]
 }

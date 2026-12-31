@@ -17,7 +17,8 @@ const JAVASCRIPT: [&str; 4] = [".js", ".jsx", ".mjs", ".cjs"];
 /// The longer ones first.
 const COMPILED: [&str; 9] =
     [".d.ts", ".d.mts", ".d.cts", ".js", ".cjs", ".mjs", ".jsx", ".cjsx", ".mjsx"];
-const FORMAT_FOLDERS: [&str; 7] = ["esm", "cjs", "es", "mjs", "types", "dev", "prod"];
+const FORMAT_FOLDERS: [&str; 11] =
+    ["esm", "cjs", "es", "mjs", "types", "dev", "prod", "modern", "legacy", "module", "commonjs"];
 
 type Files = Rc<[String]>;
 
@@ -75,6 +76,22 @@ impl OwnSources {
             found.append(&mut typed);
         }
         only_one(found)
+    }
+
+    /// The one source that `exports` names for people who work on the package:
+    /// `"source": "./src/index.ts"`, under whatever condition.
+    pub(crate) fn named_source_of(&self, package: &Manifest, subpath: &str) -> Option<String> {
+        let (entry, star) = entry_of(package.field("exports")?, subpath);
+        let paths = texts(entry?)
+            .into_iter()
+            .map(|file| join(&package.folder, &file.replace('*', star)))
+            .filter(|path| {
+                ends_with_one(path, &TYPESCRIPT)
+                    && !is_declaration(path)
+                    && is_in_folder(&package.folder, path)
+                    && self.is_file(path)
+            });
+        only_one(paths.collect())
     }
 
     fn is_file(&self, path: &str) -> bool {

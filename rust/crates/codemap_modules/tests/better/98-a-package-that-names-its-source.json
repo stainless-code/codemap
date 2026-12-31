@@ -1,0 +1,16 @@
+{
+  "resolution_coverage": {"total":5,"resolved":4,"external":0,"not_indexed":0,"unresolved":1,"unresolved_ratio":0.2,"top_unresolved":[{"specifier":"@w/named/both","count":1}],"top_not_indexed":[]},
+  "imports": [
+    [1,"apps/web/a.ts","@w/query","import",0,"packages/query/src/index.ts"],
+    [2,"apps/web/a.ts","@w/query/tools","import",0,"packages/query/src/tools.ts"],
+    [3,"apps/web/a.ts","@w/named","import",0,"packages/named/code/main.ts"],
+    [4,"apps/web/a.ts","@w/query/split","import",0,"packages/query/src/split.node.ts"],
+    [5,"apps/web/a.ts","@w/named/both","import",0,null]
+  ],
+  "dependencies": [
+    ["apps/web/a.ts","packages/named/code/main.ts","static"],
+    ["apps/web/a.ts","packages/query/src/index.ts","static"],
+    ["apps/web/a.ts","packages/query/src/split.node.ts","static"],
+    ["apps/web/a.ts","packages/query/src/tools.ts","static"]
+  ]
+}

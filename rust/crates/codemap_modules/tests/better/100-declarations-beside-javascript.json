@@ -1,0 +1,20 @@
+{
+  "imports": [
+    [1,"src/bundled.ts","./helper","import",1,"src/helper.d.ts"],
+    [2,"src/bundled.ts","./folder","import",1,"src/folder/index.d.ts"],
+    [3,"src/bundled.ts","./folder","import",0,"src/folder/index.js"],
+    [4,"src/main.ts","./helper.js","import",0,"src/helper.js"],
+    [5,"src/main.ts","./helper.js","import",1,"src/helper.d.ts"],
+    [6,"src/main.ts","./esm.mjs","import",1,"src/esm.d.mts"],
+    [7,"src/main.ts","./esm.mjs","import",0,"src/esm.mjs"]
+  ],
+  "dependencies": [
+    ["src/bundled.ts","src/folder/index.d.ts","static"],
+    ["src/bundled.ts","src/folder/index.js","static"],
+    ["src/bundled.ts","src/helper.d.ts","static"],
+    ["src/main.ts","src/esm.d.mts","static"],
+    ["src/main.ts","src/esm.mjs","static"],
+    ["src/main.ts","src/helper.d.ts","static"],
+    ["src/main.ts","src/helper.js","static"]
+  ]
+}
