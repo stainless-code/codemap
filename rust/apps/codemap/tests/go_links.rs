@@ -302,6 +302,8 @@ fn a_function_for_each_system() {
     for file in ["run_unix.go", "run_windows.go"] {
         let found = ask(&root, &format!("impact open --in {file} --json"));
         assert_eq!(found["matches"][0]["name"], "main", "{file}: {found:#}");
+        let note = found["note"].as_str().unwrap();
+        assert!(note.contains("`open` also stands in run_"), "{file}: {found:#}");
     }
 }
 

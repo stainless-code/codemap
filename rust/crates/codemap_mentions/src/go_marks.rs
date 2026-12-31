@@ -52,7 +52,10 @@ fn pattern(text: &str) -> Regex {
 
 /// All of them, in the order of the files.
 pub fn find_go_marks(config: &Config, given: Option<&[String]>) -> Result<Vec<GoMark>, Refusal> {
-    let is_read = |path: &str| has_go_ending(path) || path.ends_with(".s") || path.ends_with(".h");
+    let is_read = |path: &str| {
+        let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+        has_go_ending(path) || matches!(ending, "s" | "h")
+    };
     read_texts(config, given, is_read, marks_in)
 }
 
