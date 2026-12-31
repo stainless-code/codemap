@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use codemap_text::locale_compare;
+use codemap_text::{has_python_ending, locale_compare};
 use indexmap::map::Entry;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
@@ -48,11 +48,22 @@ pub(super) struct CallerStep {
     is_target: bool,
 }
 
+/// `new Store()` calls the `constructor` of `Store`, and in Python `Store()` calls
+/// `__new__` and `__init__`.
+fn makes_objects(one: &Definition) -> bool {
+    one.kind == "method"
+        && match &*one.name {
+            "__init__" | "__new__" => true,
+            "constructor" => !has_python_ending(&one.file_path),
+            _ => false,
+        }
+}
+
 impl CallerStep {
-    /// `new Store()` calls the constructor of `Store`.
+    /// Whoever makes an object of a class calls these methods of it.
     fn add_made_classes(&mut self, db: &Connection) -> rusqlite::Result<()> {
-        let makes = |one: &&Rc<Definition>| one.kind == "method" && one.name == "constructor";
-        let makers: Vec<_> = self.members.iter().filter(makes).map(|one| one.id).collect();
+        let makers = self.members.iter().filter(|one| makes_objects(one));
+        let makers: Vec<_> = makers.map(|one| one.id).collect();
         if !makers.is_empty() {
             self.ids.extend(rows::<i64>(db, MADE_CLASSES, [json(&makers)], |row| row.get(0))?);
         }
@@ -101,7 +112,8 @@ impl<'db> CallerSearch<'db> {
         // Who has the class can call its constructor.
         let mut classes = Vec::new();
         if name == "constructor" {
-            let makers: Vec<_> = targets.iter().map(|one| one.id).collect();
+            let makers = targets.iter().filter(|one| makes_objects(one));
+            let makers: Vec<_> = makers.map(|one| one.id).collect();
             let ids: Vec<i64> = rows(db, OWN_CLASSES, [json(&makers)], |row| row.get(0))?;
             classes = find_definitions_by_id(db, &ids)?;
             targets.extend_from_slice(&classes);

@@ -1,5 +1,19 @@
-WITH params(in_file, include_type_only) AS (
-  SELECT ?, ?
+WITH params(in_file, include_type_only, include_uncertain) AS (
+  SELECT ?, ?, ?
+),
+own_fixtures AS MATERIALIZED (
+  SELECT s.file_path, s.name
+  FROM files f
+  CROSS JOIN decorators d ON d.file_path = f.path
+    AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
+  CROSS JOIN symbols s ON s.id = d.target_symbol_id
+  WHERE f.language = 'python'
+),
+fixtures AS MATERIALIZED (
+  SELECT file_path, name FROM own_fixtures
+  UNION
+  SELECT r.from_file, r.from_name
+  FROM own_fixtures x CROSS JOIN re_export_chains r ON r.to_file = x.file_path AND r.to_name = x.name
 ),
 specifiers AS (
   SELECT
@@ -21,6 +35,14 @@ specifiers AS (
     )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
     AND i.source != '__future__'
+    -- pytest looks for fixtures among the names of a file, also imported ones.
+    AND NOT EXISTS (
+      SELECT 1 FROM fixtures x WHERE x.file_path = i.resolved_path AND x.name = isp.imported_name
+    )
+    -- `globals()[name]` may ask for any of them.
+    AND NOT (f.language = 'python' AND EXISTS (
+      SELECT 1 FROM runtime_markers m WHERE m.file_path = f.path AND m.kind = 'own-names'
+    ))
     -- `try: import fast` only asks whether it is there.
     AND NOT (f.language = 'python' AND EXISTS (
       SELECT 1 FROM try_catch t
@@ -36,7 +58,7 @@ specifiers AS (
     )
     AND (COALESCE(p.in_file, '') = '' OR instr(isp.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),
-marked AS (
+marked AS MATERIALIZED (
   SELECT
     s.*,
     CASE
@@ -77,7 +99,7 @@ unused AS (
   )
   GROUP BY import_id
 ),
-grouped AS (
+grouped AS MATERIALIZED (
   SELECT
     file_path,
     statement_line,
@@ -99,18 +121,16 @@ grouped AS (
   FROM ordered
   GROUP BY import_id
 ),
--- Without the last import of a module, its own code doesn't run any more.
--- `edit_loads` is what the statement still has to load: a file, or '' where only
--- the package can tell. TypeScript itself may drop such an import, so the program
--- that writes the edit has the last word.
-judged AS (
-  SELECT g.*, (
+-- Without the last import of a module, its own code doesn't run any more. `loads`
+-- is what the statement still has to load: a file, or '' where only the package can
+-- tell.
+judged AS MATERIALIZED (
+  SELECT g.*, f.language = 'python' AS is_python, (
     SELECT iif(l.path IS NULL OR l.has_side_effects = 1 OR l.language = 'css', ifnull(i.resolved_path, ''), NULL)
     FROM imports i
     LEFT JOIN files l ON l.path = i.resolved_path
     WHERE i.id = g.import_id AND i.is_type_only = 0 AND g.is_still_loaded = 0
       AND i.source NOT GLOB '*.json'
-      AND i.file_path NOT GLOB '*.py*'
       AND NOT EXISTS (
         SELECT 1 FROM imports other
         LEFT JOIN grouped o ON o.import_id = other.id
@@ -118,8 +138,19 @@ judged AS (
           AND (other.source = i.source OR other.resolved_path = i.resolved_path)
           AND ifnull(o.is_still_loaded, 1) = 1
       )
-  ) AS edit_loads
+  ) AS loads
   FROM grouped g
+  CROSS JOIN files f ON f.path = g.file_path
+  WHERE g.unused_count > 0
+),
+-- Python has no import without a name, so nobody can take only the name away. In
+-- TypeScript, `edit_loads` says what the edit has to keep. TypeScript itself may
+-- drop such an import, so the program that writes the edit has the last word.
+sure AS (
+  SELECT *,
+    iif(is_python AND loads != '', loads, NULL) AS runs,
+    iif(is_python, NULL, loads) AS edit_loads
+  FROM judged
 )
 SELECT
   g.file_path,
@@ -136,11 +167,12 @@ SELECT
   g.edit_payload,
   CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
   0 AS chain_depth,
-  'no' AS used,
-  'no_use_found' AS why,
-  NULL AS seen_at,
+  iif(g.runs IS NULL, 'no', 'possibly') AS used,
+  iif(g.runs IS NULL, 'no_use_found', 'runs_when_loaded') AS why,
+  g.runs AS seen_at,
   g.edit_loads
-FROM judged g
+FROM sure g
 JOIN unused u ON u.import_id = g.import_id
-WHERE g.unused_count > 0
+CROSS JOIN params p
+WHERE p.include_uncertain = 1 OR g.runs IS NULL
 ORDER BY g.file_path, g.statement_line;

@@ -14,6 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::bound::Bound;
 use crate::complexity::Complexity;
 use crate::docs::docstring;
+use crate::effects::has_effects;
 use crate::facts::{Facts, RuntimeMarker, Scope, Try};
 use crate::imports::Modules;
 use crate::names::is_literal;
@@ -129,6 +130,7 @@ impl<'a> Walk<'a> {
         self.here().bound = Bound::of(body);
         self.visit_body(body);
         self.add_exports(body, self.file == FileKind::Package);
+        self.facts.has_side_effects = has_effects(body);
     }
 
     pub(crate) fn finish(self) -> Facts<'a> {
@@ -443,9 +445,15 @@ impl<'a> Visitor<'a> for Walk<'a> {
     }
 
     fn visit_expr(&mut self, expression: &'a Expr) {
+        if matches!(expression, Expr::Call(_) | Expr::Subscript(_))
+            && self.asks_for_own_name(expression)
+        {
+            return;
+        }
         match expression {
             Expr::Call(call) => {
                 self.call(call);
+                self.get_fixture(call);
                 let was_annotation = std::mem::replace(&mut self.is_annotation, false);
                 walk_expr(self, expression);
                 self.is_annotation = was_annotation;
@@ -492,7 +500,7 @@ impl<'a> Visitor<'a> for Walk<'a> {
 }
 
 /// `__name__ == "__main__"`: the file is a program.
-fn is_main_guard(test: &Expr) -> bool {
+pub(crate) fn is_main_guard(test: &Expr) -> bool {
     let Expr::Compare(compare) = test else { return false };
     let is_main =
         |one: &Expr| matches!(one, Expr::StringLiteral(text) if text.value.to_str() == "__main__");
@@ -502,7 +510,7 @@ fn is_main_guard(test: &Expr) -> bool {
 }
 
 /// `TYPE_CHECKING` or `typing.TYPE_CHECKING`
-fn is_type_checking(test: &Expr) -> bool {
+pub(crate) fn is_type_checking(test: &Expr) -> bool {
     match test {
         Expr::Name(name) => name.id == "TYPE_CHECKING",
         Expr::Attribute(attribute) => attribute.attr.id == "TYPE_CHECKING",

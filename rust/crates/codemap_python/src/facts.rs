@@ -25,6 +25,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) dynamic_imports: Vec<DynamicImport<'a>>,
     pub(crate) suites: Vec<Suite<'a>>,
     pub(crate) metrics: Metrics,
+    /// Importing the file does more than to give names to things.
+    pub(crate) has_side_effects: bool,
     pub(crate) docstrings: Vec<TextRange>,
 }
 
@@ -227,7 +229,8 @@ pub(crate) struct Reference<'a> {
 #[derive(Debug)]
 pub(crate) struct DynamicImport<'a> {
     pub(crate) at: Position,
-    pub(crate) source: &'a str,
+    /// The name of a module, or `/tools/run.py` for a file from the root.
+    pub(crate) source: Cow<'a, str>,
     pub(crate) is_literal: bool,
     pub(crate) in_async: bool,
     pub(crate) scope: u32,

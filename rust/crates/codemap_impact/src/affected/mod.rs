@@ -1,5 +1,6 @@
 //! Which test files a change concerns, by what they import.
 
+mod computed;
 mod gone;
 mod known;
 mod loaded;
@@ -28,6 +29,7 @@ use crate::place::Place;
 use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
+use computed::ComputedLoads;
 pub use gone::{GoneFiles, find_gone_files};
 use updates::Updates;
 pub use updates::{PackageUpdate, concerns_packages};
@@ -334,7 +336,8 @@ fn answer(
         )
     }));
     let mut general = open_ends.clone();
-    general.extend(doubt.clone());
+    let doubt: Vec<String> = doubt.into_iter().chain(walk.computed.warning()).collect();
+    general.extend(doubt.iter().cloned());
     if !reads.warnings.is_empty() {
         general.push(reads.warnings.join(" "));
     }
@@ -405,6 +408,7 @@ struct Walk {
     is_cut: bool,
     /// Where such a file may be loaded, by a name that is put together.
     possible_loads: Vec<(String, Place)>,
+    computed: ComputedLoads,
     unreadable: IndexSet<String>,
     files: Vec<String>,
 }
@@ -470,6 +474,8 @@ impl Walk {
         }
         let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
         walk.possible_loads = possible_loads_of(db, &loads, &reached)?;
+        walk.computed = ComputedLoads::of(db, &reached)?;
+        walk.possible_loads.append(&mut walk.computed.fitting);
         walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
         Ok(walk)
     }
