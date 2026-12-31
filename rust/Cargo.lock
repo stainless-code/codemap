@@ -422,6 +422,7 @@ dependencies = [
  "indexmap",
  "memchr",
  "oxc",
+ "oxc-htmlish-parser",
  "oxc_data_structures",
  "oxc_estree",
  "regex",
@@ -1618,6 +1619,17 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "oxc_syntax",
+]
+
+[[package]]
+name = "oxc-htmlish-parser"
+version = "0.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "916a71f1410e4dcee493107de83bceb6dc97c137e412860fadd9ecd328a408f4"
+dependencies = [
+ "cow-utils",
+ "memchr",
+ "oxc_allocator",
 ]
 
 [[package]]

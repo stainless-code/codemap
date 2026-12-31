@@ -935,8 +935,12 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files WHERE language IN ('python','go','rust') AND language <> 'python';
 
+    -- A file that was read as a whole has a symbol for the component it is.
     CREATE VIEW IF NOT EXISTS import_only_files AS
-    SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');
+    SELECT path FROM files f WHERE language IN ('astro','mdx','svelte','vue')
+      AND NOT EXISTS (
+        SELECT 1 FROM symbols s WHERE s.file_path = f.path AND s.kind = 'component'
+      );
 
     CREATE VIEW IF NOT EXISTS unlinked_files AS
     WITH RECURSIVE linked(path) AS (

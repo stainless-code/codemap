@@ -381,7 +381,12 @@ fn find_unseen(db: &Connection, config: &Config) -> Result<Unseen, Problem> {
     let (scripts, code): (Vec<String>, Vec<String>) = paths.into_iter().partition(is_script);
     let ask = Ask::new(db);
     let known: FxHashSet<String> = ask.texts("SELECT path FROM files", []).into_iter().collect();
+    let read: FxHashSet<String> = ask
+        .texts("SELECT file_path FROM symbols WHERE kind = 'component'", [])
+        .into_iter()
+        .collect();
     ask.finish()?;
+    let scripts = scripts.into_iter().filter(|path| !read.contains(path)).collect();
     let unreadable = code.into_iter().filter(|path| !known.contains(path)).filter_map(|path| {
         let reason = why_unreadable(&config.root.join(&path))?;
         Some((path, reason))

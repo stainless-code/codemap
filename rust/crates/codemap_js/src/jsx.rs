@@ -7,6 +7,7 @@ use oxc::ast::ast::{
 };
 use oxc::span::{GetSpan, Span};
 
+use crate::component_file::Element;
 use crate::context::{Context, columns};
 use crate::rows::{JsxAttributeRow, JsxElementRow, JsxValueKind};
 
@@ -41,6 +42,46 @@ impl Jsx {
         let opening = fragment.opening_fragment.span;
         let id = self.push(cx, fragment.span, opening, &fragment.children, &name);
         cx.rows.jsx_elements[id as usize].is_fragment = true;
+    }
+
+    /// An element of a template.
+    pub(crate) fn enter_tag<'a>(
+        &mut self,
+        cx: &mut Context<'a>,
+        element: &Element<'a>,
+        name: &'a str,
+        is_html: bool,
+    ) {
+        let local_id = count(cx.rows.jsx_elements.len());
+        let (line_start, line_end) = cx.line_range(element.span);
+        let (start, column_end) = columns(&cx.lines, element.name_span);
+        cx.rows.jsx_elements.push(JsxElementRow {
+            component_name: name,
+            line_start,
+            line_end,
+            column_start: start.column,
+            column_end,
+            is_self_closing: element.end_name_span.is_none(),
+            is_fragment: false,
+            namespace_prefix: None,
+            children_count: element.children,
+            is_lowercase: is_html,
+            local_id,
+            parent_local_id: self.open.last().copied(),
+        });
+        self.open.push(local_id);
+        for attribute in &element.attributes {
+            let (start, column_end) = columns(&cx.lines, attribute.span);
+            cx.rows.jsx_attributes.push(JsxAttributeRow {
+                element_local_id: local_id,
+                name: attribute.name,
+                line: start.line,
+                column_start: start.column,
+                column_end,
+                value_kind: attribute.value_kind,
+                value_text: attribute.value_text,
+            });
+        }
     }
 
     fn push<'a>(

@@ -350,6 +350,12 @@ impl<'a> Check<'a, '_> {
         }
         for target in names {
             let place = target.place();
+            if target.kind == "component" {
+                return Err(format!(
+                    "\"{}\" is the name of {}, not one in its code. `codemap move {} <new path>` gives the file another name and corrects the imports.",
+                    target.name, target.file, target.file
+                ));
+            }
             if target.kind == "namespace" && target.name == "JSX" {
                 return Err(format!(
                     "{place} is the JSX namespace. TypeScript looks it up by this name."
