@@ -49,10 +49,10 @@ const HOLDERS: &str = "SELECT file_path, line_start, kind IN ('class', 'interfac
 
 /// The enums with that name, whether they have the member, and where code reads
 /// it by name: `State.Open`, `State["Open"]`.
-const ENUMS: &str = r#"SELECT file_path, line_start, EXISTS (
+const ENUMS: &str = "SELECT file_path, line_start, EXISTS (
     SELECT 1 FROM json_each(members) member WHERE member.value ->> 'name' = ?1
   )
-  FROM symbols WHERE name = ?2 AND kind = 'enum' ORDER BY 3 DESC, file_path, line_start"#;
+  FROM symbols WHERE name = ?2 AND kind = 'enum' ORDER BY 3 DESC, file_path, line_start";
 
 const READS_OF_ENUM_MEMBER: &str = r#"SELECT DISTINCT r.file_path, r.line_start
   FROM symbols s
