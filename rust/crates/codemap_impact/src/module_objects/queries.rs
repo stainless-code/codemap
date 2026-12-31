@@ -35,15 +35,6 @@ const LOADS_DEFAULT: &str = "EXISTS (
       AND (p.source = 'react' OR p.imported_name = 'default')
   )";
 
-fn is_any_imported_whole(files: &str) -> String {
-    format!(
-        "EXISTS (
-    SELECT 1 FROM {files} f
-    CROSS JOIN imports i ON i.resolved_path = f.file_path
-    CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace')"
-    )
-}
-
 /// What the step after a load takes: `save` for `.save`, `*` if none follows.
 fn taken_by_step(step: u32) -> String {
     format!(
@@ -55,12 +46,14 @@ fn taken_by_step(step: u32) -> String {
 
 /// Under which paths the wanted symbols can be reached, from which modules.
 pub(super) static PATHS: LazyLock<String> = LazyLock::new(|| {
-    let exported_as_namespace =
-        format!("CROSS JOIN whole_imports s ON s.module = n.file_path\n  {EXPORTS_OF_SPECIFIER}");
+    let exported_as_namespace = format!(
+        "CROSS JOIN imports i ON i.resolved_path = n.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace'
+  {EXPORTS_OF_SPECIFIER}"
+    );
     format!(
         include_str!("paths.sql"),
         offers = OFFERS,
-        is_any_imported_whole = is_any_imported_whole("offers"),
         is_namespace_chain = IS_NAMESPACE_CHAIN,
         exported_as_namespace = exported_as_namespace,
         longest_path = LONGEST_PATH,
@@ -90,7 +83,6 @@ fn locals(loads_read: &str) -> String {
         exports_of_specifier = EXPORTS_OF_SPECIFIER,
         is_namespace_chain = IS_NAMESPACE_CHAIN,
         entry_name = ENTRY_NAME,
-        is_any_imported_whole = is_any_imported_whole("modules"),
         is_mock = IS_MOCK,
         loads_read = loads_read,
         taken_by_load = taken_by_load,

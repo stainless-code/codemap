@@ -30,10 +30,9 @@ not_leading_there(file_path, import_id) AS MATERIALIZED (
 ),
 imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
-  FROM import_specifiers s
-  CROSS JOIN imports i ON i.id = s.import_id
-  WHERE s.kind = 'namespace' AND {is_any_imported_whole}
-    AND i.resolved_path IN (SELECT file_path FROM modules)
+  FROM modules m
+  CROSS JOIN imports i ON i.resolved_path = m.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace'
   UNION
   SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
   FROM namespaces n
