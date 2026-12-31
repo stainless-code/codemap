@@ -28,8 +28,8 @@ Two changes in a row can have the same time: on ext4 the clock only moves every 
 
 It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
-What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure.
+What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure. Git reads while nobody here looks, so for a missing file that only Git reads, `git_rules.rs` also notes the nearest folder that exists.
 
 ## Nobody looks past it
 
-`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, see `parallel.rs` in `codemap_index`. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.
+`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, so whoever needs some takes `map` or `beside` (`threads.rs`), and the same test refuses every other thread there. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.

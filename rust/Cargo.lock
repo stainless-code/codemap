@@ -625,6 +625,7 @@ dependencies = [
  "codemap_commits",
  "codemap_coverage",
  "codemap_db",
+ "codemap_disk",
  "codemap_edits",
  "codemap_impact",
  "codemap_index",

@@ -1,7 +1,4 @@
 use std::path::Path;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 
 use codemap_glob::Globs;
 use codemap_text::js;
@@ -24,11 +21,10 @@ pub struct Files {
 /// The files that the config asks for and that Git doesn't ignore.
 pub fn find_files(config: &Config) -> Result<Files, Refusal> {
     let excluded = &config.exclude_dir_names;
-    let (found, listed) = thread::scope(|scope| {
-        let listed = scope.spawn(|| git::list_files(&config.root, excluded));
-        let found = find_on_disk(config, excluded);
-        (found, listed.join().expect("listing the files doesn't panic"))
-    });
+    let (listed, found) = codemap_disk::beside(
+        || git::list_files(&config.root, excluded),
+        || find_on_disk(config, excluded),
+    );
     let listed = listed?;
     let mut paths = match &listed {
         None => found,
@@ -327,21 +323,7 @@ fn tracked_exceptions(config: &Config, listed: &FxHashSet<String>) -> Vec<String
 
 /// Looks into many files, so more than one thread does it.
 fn without_bundled(root: &Path, paths: Vec<String>) -> Vec<String> {
-    let next = AtomicUsize::new(0);
-    let bundled = Mutex::new(FxHashSet::default());
-    let look = || {
-        while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-            if bundled::is_bundled(root, path) {
-                bundled.lock().expect("nothing panics with the lock").insert(path.clone());
-            }
-        }
-    };
-    let threads = thread::available_parallelism().map_or(1, usize::from).min(8);
-    thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(look);
-        }
-    });
-    let bundled = bundled.into_inner().expect("nothing panics with the lock");
-    paths.into_iter().filter(|path| !bundled.contains(path)).collect()
+    let are_bundled = codemap_disk::map(&paths, |path| bundled::is_bundled(root, path));
+    let paths = paths.into_iter().zip(are_bundled);
+    paths.filter(|(_, is_bundled)| !is_bundled).map(|(path, _)| path).collect()
 }

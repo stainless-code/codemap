@@ -2,8 +2,8 @@
 
 use std::path::Path;
 use std::sync::LazyLock;
-use std::thread;
 
+use codemap_disk::beside;
 use codemap_text::{is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
@@ -19,7 +19,6 @@ const WITH_IGNORED: &[&str] = &["--ignored=matching", "--ignore-submodules=all"]
 
 /// Git changes its files while we read, so a look may have to be repeated.
 const MAX_LOOKS: u32 = 3;
-const NO_PANIC: &str = "asking Git doesn't panic";
 
 #[derive(Debug, Default)]
 pub struct GitTree {
@@ -84,20 +83,12 @@ impl GitTree {
         let root = &config.root;
         for _ in 1..MAX_LOOKS {
             let Some(before) = git::state(root) else { break };
-            let (position, tracked, status, seen) = thread::scope(|scope| {
-                let position = scope.spawn(|| ask(root, POSITION.to_vec()));
-                let status = scope.spawn(|| ask(root, status_with_ignored()));
-                // It is there long before the status, and there is a lot to read.
-                let tracked =
-                    scope.spawn(|| ask(root, TRACKED.to_vec()).as_ref().and_then(Tracked::read));
-                let seen = look();
-                (
-                    position.join().expect(NO_PANIC),
-                    tracked.join().expect(NO_PANIC),
-                    status.join().expect(NO_PANIC),
-                    seen,
-                )
-            });
+            // They are there long before the status, and there is a lot to read.
+            let tracked = || ask(root, TRACKED.to_vec()).as_ref().and_then(Tracked::read);
+            let (position, (tracked, (status, seen))) = beside(
+                || ask(root, POSITION.to_vec()),
+                || beside(tracked, || beside(|| ask(root, status_with_ignored()), &mut look)),
+            );
             if git::state(root).as_ref() == Some(&before) {
                 let tree = position.and_then(|at| Self::from_answers(config, &at, tracked, status));
                 return (tree, seen);

@@ -135,6 +135,12 @@ fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
         .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
 }
 
+/// Whether nothing but variables leads to the repository. Then Git reads its rules in
+/// other places than usual.
+pub(crate) fn is_only_named(folder: &Path) -> bool {
+    named_repository(folder).is_some()
+}
+
 /// If not, Git has nothing to say, and starting it takes longer than this.
 fn may_have_repository(folder: &Path) -> bool {
     env::var_os("GIT_DIR").is_some() || find_top(folder).is_some()

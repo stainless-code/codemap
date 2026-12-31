@@ -2,6 +2,7 @@
 //! to date. See `README.md`.
 
 mod state;
+mod threads;
 
 use std::cell::RefCell;
 use std::fs::{self, File, Metadata, ReadDir};
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 
 pub use state::{Clock, Remembered};
+pub use threads::{beside, map};
 
 thread_local! {
     static OPEN: RefCell<Option<Notes>> = const { RefCell::new(None) };
