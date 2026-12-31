@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use codemap_project::Refusal;
+use codemap_project::git::Identity;
 use codemap_recipes::{Catalog, Recipe};
 use serde_json::Value;
 
@@ -53,7 +54,8 @@ impl Server {
     ) -> Result<&'static Self, Refusal> {
         let Project { root, is_above_here, place, watch } = project;
         let (life, runs) = (Arc::new(Life::new(label)), Arc::new(Runs::default()));
-        let index = Index::new(&runs, None);
+        let project = Identity::of_second_worktree(&place.root);
+        let index = Index::new(&runs, project.clone());
         let own = Arc::new(Checkout::new(Settings::load(place)?, index, Arc::clone(&life)));
         let others = Worktrees::new(runs, Arc::clone(&life), watch);
         let server: &'static Self =
@@ -63,7 +65,13 @@ impl Server {
         });
         if let Some(quiet) = watch {
             let label = label.to_owned();
-            server.own.watch(Follow { quiet, label, is_silent: false, ends_without: None });
+            server.own.watch(Follow {
+                quiet,
+                label,
+                is_silent: false,
+                ends_without: project,
+                makes_folder: false,
+            });
         }
         Ok(server)
     }
@@ -109,7 +117,9 @@ impl Server {
         let about = About::of_call(&self.own.settings.place, tool, &mut args)?;
         let trust = if tool.is_about_a_change(&args) { Trust::OnlyBase } else { Trust::Yes };
         let Some(other) = about else {
-            return self.own.answer(tool, args, &self.own.call(stop, trust)?);
+            let call = self.own.call(stop, trust)?;
+            self.own.prepare(&call)?;
+            return self.own.answer(tool, args, &call);
         };
         let trust = if other.is_named { trust } else { Trust::No };
         self.others.visit(&other, stop, trust, |checkout, call| {
@@ -124,7 +134,9 @@ impl Server {
         let path = resources::full_path(uri);
         let about = path.map(|path| About::of_path(&self.own.settings.place, &path)).transpose()?;
         let Some(other) = about.flatten() else {
-            return resources::read(&self.own, uri, &self.own.call(stop, Trust::Yes)?);
+            let call = self.own.call(stop, Trust::Yes)?;
+            self.own.prepare(&call)?;
+            return resources::read(&self.own, uri, &call);
         };
         self.others.visit(&other, stop, Trust::No, |checkout, call| {
             let read = resources::read(checkout, uri, call)?;

@@ -37,7 +37,9 @@ pub(crate) fn write_new(
     named: &[String],
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
-    if let Some(folder) = config.database.parent() {
+    // Whoever begins makes the state folder, see `state::prepare_in`.
+    let folder = config.database.parent();
+    if let Some(folder) = folder.filter(|folder| !folder.starts_with(&config.state_dir)) {
         fs::create_dir_all(folder).map_err(|error| state::cannot_write(folder, &error))?;
     }
     let listed_at = after_now();
