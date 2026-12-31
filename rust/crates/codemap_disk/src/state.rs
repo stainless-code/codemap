@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::LazyLock;
 
+use serde::{Deserialize, Serialize};
+
 use crate::threads::map_quick;
 use crate::{Notes, Was};
 
 /// What changes whenever a file changes, or a name in a folder.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 struct State {
     /// The disk and the number of the file on it.
     #[cfg(unix)]
@@ -110,7 +112,7 @@ impl Place {
 
 /// What the clock of a disk showed. Disks have their own: one on a network runs
 /// differently, and many show no more than every hundredth of a second.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Clock(State);
 
 /// How far the clock of another disk may be off.

@@ -68,6 +68,13 @@ impl World {
         starts
     }
 
+    /// With a commit. Without one, nobody asks Git for the files.
+    fn commit(&self) {
+        self.git("app", &["init", "-q"]);
+        self.git("app", &["add", "-A"]);
+        self.git("app", &["commit", "-qm", "one"]);
+    }
+
     fn serve(&self) -> Server {
         let mut command = self.command(env!("CARGO_BIN_EXE_codemap"), ".");
         let command = command.arg("--root").arg(self.at("app")).args(["mcp", "--no-watch"]);
@@ -130,6 +137,11 @@ impl Server {
         writeln!(self.input, "{message}").unwrap();
     }
 
+    fn kill_its_runs(&self) {
+        let server = self.process.id().to_string();
+        drop(Command::new("pkill").args(["-KILL", "-P", &server]).status());
+    }
+
     fn answer(&mut self) -> String {
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
@@ -155,9 +167,7 @@ fn a_file_that_was_left_out_is_rewritten() {
     world.sees(|| world.write("app/src/bundle.js", "export const c = 1;\n"));
     // With a repository, too.
     let world = World::new(&[TWO[0], ("app/src/bundle.js", &long)]);
-    world.git("app", &["init", "-q"]);
-    world.git("app", &["add", "-A"]);
-    world.git("app", &["commit", "-qm", "one"]);
+    world.commit();
     world.sees(|| world.write("app/src/bundle.js", "export const c = 1;\n"));
 }
 
@@ -252,7 +262,7 @@ fn looks_during(starts: &Path, work: impl FnOnce()) -> usize {
 #[test]
 fn after_an_edit_a_server_looks_as_often_as_a_command() {
     let mut world = World::new(&TWO);
-    world.git("app", &["init", "-q"]);
+    world.commit();
     let starts = world.count_git();
     let mut server = world.serve();
     for _ in 0..4 {
@@ -267,11 +277,60 @@ fn after_an_edit_a_server_looks_as_often_as_a_command() {
     assert!(of_server <= of_command, "{of_server}, but {of_command} for a command");
 }
 
+/// The run has looked at everything, and tells the server.
+#[test]
+fn the_question_after_an_edit_only_compares() {
+    let mut world = World::new(&TWO);
+    world.commit();
+    let starts = world.count_git();
+    let mut server = world.serve();
+    server.files();
+    // An index that is new comes from another kind of run.
+    server.files();
+    for round in 0..3 {
+        world.write(&format!("app/src/new{round}.ts"), "import './a';\n");
+        thread::sleep(Duration::from_millis(30));
+        assert!(server.files().contains(&format!("new{round}.ts")));
+        assert_eq!(looks_during(&starts, || drop(server.files())), 0, "{round}");
+    }
+}
+
+/// While the run writes down what it has looked at, that can already be out of date.
+/// A program that ends in the middle has nothing to tell.
+#[test]
+fn an_edit_right_after_an_answer_counts() {
+    let world = World::new(&TWO);
+    world.commit();
+    let mut server = world.serve();
+    server.files();
+    for round in 0..40 {
+        world.write("app/src/a.ts", &format!("export const a = {round};\n"));
+        server.files();
+        thread::sleep(Duration::from_millis(round % 20));
+        match round % 4 {
+            0 => world.write(&format!("app/src/in{round}.ts"), ""),
+            1 => world.write(".gitignore", "nothing\n"),
+            2 => world.write("app/.gitignore", &format!("in{}.ts\n", round - 2)),
+            _ => {
+                // Another run, which a person starts.
+                world.write(&format!("app/src/by-hand{round}.ts"), "");
+                world.files();
+            }
+        }
+        if round % 3 == 0 {
+            server.kill_its_runs();
+        }
+        let answer = server.files();
+        assert_eq!(answer, world.files(), "round {round}");
+        assert_eq!(server.files(), answer, "round {round}, once more");
+    }
+}
+
 /// The run has nothing to do, so the index keeps the old time.
 #[test]
 fn a_file_that_was_written_as_it_was_starts_one_run() {
     let mut world = World::new(&TWO);
-    world.git("app", &["init", "-q"]);
+    world.commit();
     let starts = world.count_git();
     let mut server = world.serve();
     for _ in 0..4 {
@@ -279,7 +338,6 @@ fn a_file_that_was_written_as_it_was_starts_one_run() {
         thread::sleep(Duration::from_millis(30));
     }
     world.write(TWO[0].0, TWO[0].1);
-    assert!(looks_during(&starts, || drop(server.files())) > 0);
     assert!(looks_during(&starts, || drop(server.files())) > 0);
     assert_eq!(looks_during(&starts, || drop(server.files())), 0);
 }

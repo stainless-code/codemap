@@ -13,6 +13,7 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
 
 pub use planned::{Planned, is_planned};
 pub use state::{Clock, Remembered};
@@ -24,7 +25,7 @@ thread_local! {
 }
 
 /// What somebody looked at.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Notes {
     paths: FxHashMap<PathBuf, Was>,
     is_doubtful: bool,
@@ -34,7 +35,7 @@ pub struct Notes {
 }
 
 /// Whether something was there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 enum Was {
     There,
     /// A folder, and nobody has read the names in it. So they may change.
@@ -61,13 +62,7 @@ pub fn is_noting() -> bool {
 pub fn add(notes: Notes) {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
-            open.is_doubtful |= notes.is_doubtful;
-            open.has_left_out |= notes.has_left_out;
-            open.still.extend(notes.still);
-            #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
-            for (path, was) in notes.paths {
-                open.note(path, was);
-            }
+            open.add(notes);
         }
     });
 }
@@ -105,6 +100,17 @@ pub fn leave_out() {
 }
 
 impl Notes {
+    /// Those of a look that belongs to the same one.
+    pub fn add(&mut self, notes: Self) {
+        self.is_doubtful |= notes.is_doubtful;
+        self.has_left_out |= notes.has_left_out;
+        self.still.extend(notes.still);
+        #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
+        for (path, was) in notes.paths {
+            self.note(path, was);
+        }
+    }
+
     /// A path that counts in another way.
     pub fn forget(&mut self, path: &Path) {
         self.paths.remove(path);

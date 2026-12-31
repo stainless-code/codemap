@@ -92,15 +92,28 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    let (Ok(snapshot), tree) = look_with_tree(db, config)? else { return Ok(State::Unusable) };
+    inspect_with(db, config, needs_churn, None).map(|(state, _)| state)
+}
+
+/// `known` is what Git has just said, if nothing has changed since. Gives what it said
+/// now.
+pub(crate) fn inspect_with(
+    db: &Connection,
+    config: &Config,
+    needs_churn: bool,
+    known: Option<GitTree>,
+) -> rusqlite::Result<(State, Option<GitTree>)> {
+    let (Ok(snapshot), tree) = look_with(db, config, known)? else {
+        return Ok((State::Unusable, None));
+    };
     let stored = snapshot.stored.as_ref();
     let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
-        Ok(State::Behind(Box::new(snapshot)))
+        Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
         note_the_folders(config, tree.as_ref());
-        Ok(State::Current { commit: snapshot.commit })
+        Ok((State::Current { commit: snapshot.commit }, tree))
     }
 }
 
@@ -139,6 +152,14 @@ pub(crate) fn look_with_tree(
     db: &Connection,
     config: &Config,
 ) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
+    look_with(db, config, None)
+}
+
+fn look_with(
+    db: &Connection,
+    config: &Config,
+    known: Option<GitTree>,
+) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
     let unusable = |reason| Ok((Err(reason), None));
     if codemap_db::is_outdated(db)? {
         return unusable(Unusable::Outdated);
@@ -155,13 +176,17 @@ pub(crate) fn look_with_tree(
     }
 
     let listed_at = now();
-    let (tree, seen) = noting_the_rules_of_git(config, || {
-        if last_commit.is_empty() {
-            (None, Look::at(db, config))
-        } else {
-            GitTree::read_beside(config, || Look::at(db, config))
-        }
-    });
+    let (tree, seen) = if known.is_some() {
+        (known, Look::at(db, config))
+    } else {
+        noting_the_rules_of_git(config, || {
+            if last_commit.is_empty() {
+                (None, Look::at(db, config))
+            } else {
+                GitTree::read_beside(config, || Look::at(db, config))
+            }
+        })
+    };
     let seen = seen?;
     let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
     let (known_to_git, manifests) = match &tree {

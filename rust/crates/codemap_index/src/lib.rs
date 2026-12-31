@@ -14,6 +14,7 @@ mod files;
 mod fingerprint;
 mod freshness;
 mod full;
+mod hand_over;
 mod imports_only;
 mod inspect;
 mod languages;
@@ -52,13 +53,14 @@ pub use database::{check_database, replace_if_damaged};
 pub use fingerprint::{modules, python_modules, settings_of, tsconfig};
 pub use freshness::{AutoIndexed, Freshness};
 pub use full::index_in_memory;
+pub use hand_over::HandOver;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
 pub use memory::{Current, KnownFiles, Memory};
 pub use open::{
     Need, Opened, count_files, has_index, has_whole_index, open_current, open_if_current,
-    open_imports, open_only_imports, open_part,
+    open_imports, open_only_imports, open_part, update_for_server,
 };
 pub use part::{Choose, Part};
 pub use read::is_known_extension;
