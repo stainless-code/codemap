@@ -297,7 +297,7 @@ git diff --name-only origin/main | codemap affected --stdin --json
 
 The test files that import the changed files, directly or through others. Guide: [Which tests do I run for my change?](/guides/tests-to-run).
 
-Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the current folder, from the project folder, from the repository as `git diff --name-only` prints them, or absolute. When the current folder and the project both have a path, `--stdin` takes the one of the project. Paths of other packages are ignored.
+Without a path, `--stdin` or `--changed-since`, it takes what you haven't committed. Paths can be written from the current folder, from the project folder, from the repository as `git diff --name-only` prints them, or absolute. When the current folder and the project both have a path, `--stdin` takes the one of the project. Paths of other packages are ignored. A folder stands for its files in the index.
 
 | Option | MCP and HTTP | Default | Meaning |
 | --- | --- | --- | --- |
@@ -318,12 +318,13 @@ The answer starts with a sentence that says what the list is, for example "2 tes
 | --- | --- |
 | `tests` | Number of rows in `matches` |
 | `max_depth_reached` | The longest way that was followed, counting every file |
-| `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, a `package.json` or a lock file couldn't be read, or nobody can know [what an updated package reaches](#updates-of-packages) |
+| `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, a `package.json` or a lock file couldn't be read, or nobody can know [what an updated package reaches](#updates-of-packages). `unfollowed`: only the files in `unfollowed_files` are open |
 | `package_updates` | Only when there are any: the packages that a lock file or `package.json` changes, or that `--package` finds |
+| `unfollowed_files` | Only when there are any: the changed files whose tests [nobody can know](#files-that-codemap-doesnt-follow) |
 | `coverage.coverage` | `full`, or `partial` when only some files are in the index. Without an index, Codemap reads only the changed files and what imports them |
 | `warnings` | Only when a path or an entry of `testReads` leads nowhere |
 
-`answer` is the sentence. Over MCP it is the first content block, the array is the second, and the summary is the last, with `@codemap/affected_summary` in front. Over HTTP the array is the body, the sentence is the header `X-Codemap-Answer`, and the summary is `X-Codemap-Affected-Summary`, without `package_updates` if they make it longer than 4 KB.
+`answer` is the sentence. Over MCP it is the first content block, the array is the second, and the summary is the last, with `@codemap/affected_summary` in front. Over HTTP the array is the body, the sentence is the header `X-Codemap-Answer`, and the summary is `X-Codemap-Affected-Summary`, without `package_updates` and `unfollowed_files` if they make it longer than 4 KB.
 
 These cases can miss a test, although the summary says `exhausted`:
 
@@ -343,6 +344,16 @@ A test can need a file without an import that leads to it. These count too:
 - **A path in the code:** `new Worker(new URL("./work.js", import.meta.url))`, `fork("./child.js")`, `require.resolve("./x")`, `path.join(__dirname, "x.js")`, or a file that `child_process` starts.
 - **A mock in `__mocks__`** for the tests that ask for it with `vi.mock` or `jest.mock`, and for all that import the package that it replaces.
 - **Every condition** in the `imports` and `exports` of a `package.json`, such as `development` and `default`.
+
+### Files that Codemap doesn't follow
+
+Codemap knows who uses a file when it follows the imports of its language, or when an import leads to it, as to a picture or a JSON file. For all others, such as `store.go`, `schema.graphql`, a `Dockerfile` or a README, it says so:
+
+```text title="Answer"
+Codemap can't tell which tests concern `store/store.go`: it only follows imports in TypeScript and JavaScript, and none of them leads there.
+```
+
+`terminated_by` is then `unfollowed`, and `unfollowed_files` has their paths, also when the list has tests for the rest of the change. An entry in [`testReads`](/reference/config#tests-that-read-files) adds the tests that you know.
 
 ### Updates of packages
 
