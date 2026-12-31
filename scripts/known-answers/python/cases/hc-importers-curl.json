@@ -1,0 +1,43 @@
+{
+  "kind": "imports",
+  "question": "Which files import hc/lib/curl.py?",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=hc/lib/curl.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "hc/api/transports.py",
+    "hc/integrations/call/transport.py",
+    "hc/integrations/discord/transport.py",
+    "hc/integrations/discord/views.py",
+    "hc/integrations/github/client.py",
+    "hc/integrations/github/transport.py",
+    "hc/integrations/googlechat/tests/test_notify.py",
+    "hc/integrations/matrix/client.py",
+    "hc/integrations/opsgenie/transport.py",
+    "hc/integrations/po/transport.py",
+    "hc/integrations/pushbullet/views.py",
+    "hc/integrations/slack/tests/test_notify.py",
+    "hc/integrations/slack/transport.py",
+    "hc/integrations/slack/views.py",
+    "hc/integrations/sms/transport.py",
+    "hc/integrations/telegram/management/commands/settelegramwebhook.py",
+    "hc/integrations/telegram/transport.py",
+    "hc/integrations/trello/views.py",
+    "hc/integrations/victorops/transport.py",
+    "hc/integrations/webhook/tests/test_notify.py",
+    "hc/integrations/whatsapp/transport.py",
+    "hc/integrations/zulip/transport.py",
+    "hc/lib/tests/test_curl.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

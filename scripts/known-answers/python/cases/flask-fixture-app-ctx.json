@@ -1,0 +1,32 @@
+{
+  "kind": "uses",
+  "question": "Which tests and fixtures ask pytest for the fixture `app_ctx` (tests/conftest.py)?",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "app_ctx",
+      "--in",
+      "tests/conftest.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tests/test_appctx.py#test_app_ctx_globals_methods",
+    "tests/test_basic.py#test_get_method_on_g",
+    "tests/test_basic.py#test_g_iteration_protocol",
+    "tests/test_json.py#test_json_as_unicode",
+    "tests/test_json.py#test_json_dump_to_file",
+    "tests/test_templating.py#test_request_less_rendering",
+    "tests/test_templating.py#test_add_template_global",
+    "tests/test_testing.py#test_environ_defaults",
+    "tests/test_testing.py#test_redirect_session"
+  ],
+  "found": "Python's ast with pytest's rule for fixtures: the own class, the own file, then conftest.py in the folders above; compared with git grep -w"
+}

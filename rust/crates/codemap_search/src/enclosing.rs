@@ -113,7 +113,7 @@ impl<'db> Enclosing<'db> {
         if ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].iter().any(|one| ending == *one) {
             return Ok(Some(Language::Script));
         }
-        let name = self.db.map(|db| unfollowed::language_of(db, path)).transpose()?.flatten();
+        let name = self.db.map(|db| unfollowed::other_language(db, path)).transpose()?.flatten();
         Ok((name == Some("Python")).then_some(Language::Python))
     }
 

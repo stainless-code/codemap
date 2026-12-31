@@ -43,7 +43,13 @@ pub fn all_module_object_uses(db: &Connection) -> rusqlite::Result<Vec<ModuleObj
 }
 
 /// The modules behind the names of a file.
-type Inside = IndexMap<Rc<str>, Vec<Rc<str>>>;
+type Inside = IndexMap<Rc<str>, Vec<Inner>>;
+
+struct Inner {
+    module: Rc<str>,
+    /// See `Path` in `wanted`.
+    is_internal: bool,
+}
 
 /// Every export of every module that something gets as an object.
 struct All {
@@ -71,14 +77,14 @@ impl All {
             inside: FxHashMap::default(),
             any: ANY_EXPORT.into(),
         };
-        let found: Vec<(String, Option<String>, Option<String>)> =
-            rows(db, &MODULES, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-        for (module, file, name) in found {
+        let found: Vec<(String, Option<String>, Option<String>, bool)> =
+            rows(db, &MODULES, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
+        for (module, file, name, is_internal) in found {
             let module: Rc<str> = module.into();
             all.modules.insert(Rc::clone(&module));
             if let (Some(file), Some(name)) = (file, name) {
                 let names = all.inside.entry(file.into()).or_default();
-                names.entry(name.into()).or_default().push(module);
+                names.entry(name.into()).or_default().push(Inner { module, is_internal });
             }
         }
         Ok(all)
@@ -102,7 +108,13 @@ impl Exports for All {
         let name: Rc<str> = name.into();
         let inner = |module: &Rc<str>| self.inside.get(module).and_then(|names| names.get(&name));
         Some(Names {
-            modules: names.modules.iter().filter_map(inner).flatten().cloned().collect(),
+            modules: names
+                .modules
+                .iter()
+                .filter_map(inner)
+                .flatten()
+                .map(|inner| Rc::clone(&inner.module))
+                .collect(),
             ends: names
                 .modules
                 .iter()
@@ -121,7 +133,8 @@ impl Exports for All {
         let mut next = 0;
         while let Some(module) = reached.get_index(next) {
             let inner = self.inside.get(module).into_iter().flat_map(IndexMap::values);
-            let inner: Vec<_> = inner.flatten().cloned().collect();
+            let inner = inner.flatten().filter(|inner| !inner.is_internal);
+            let inner: Vec<_> = inner.map(|inner| Rc::clone(&inner.module)).collect();
             reached.extend(inner);
             next += 1;
         }

@@ -28,6 +28,9 @@ type Files = Record<string, string>;
 interface Row {
   file_path: string;
   line_count: number;
+  used: string;
+  why: string;
+  seen_at: string | null;
   unreached_importers: number;
   named_in: string | null;
 }
@@ -78,6 +81,9 @@ describe("the list", () => {
     const row = (path: string, lines: number, importers: number): Row => ({
       file_path: path,
       line_count: lines,
+      used: "no",
+      why: "no_use_found",
+      seen_at: null,
       unreached_importers: importers,
       named_in: null,
     });
@@ -113,6 +119,9 @@ describe("the list", () => {
     expect(rows).toContainEqual({
       file_path: "old/told.ts",
       line_count: 2,
+      used: "no",
+      why: "no_use_found",
+      seen_at: null,
       unreached_importers: 0,
       named_in: "old/deep.ts:1",
     });

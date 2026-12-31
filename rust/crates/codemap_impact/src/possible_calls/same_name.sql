@@ -5,6 +5,7 @@ class_methods AS MATERIALIZED (
   FROM json_each(?) step
   CROSS JOIN json_each(step.value, '$.ids') id
   CROSS JOIN symbols mine ON mine.id = id.value AND {is_public}
+    AND mine.file_path NOT IN (SELECT path FROM other_language_files)
   CROSS JOIN symbols own ON own.name = mine.parent_name AND own.file_path = mine.file_path
     AND own.class_scope_id = mine.class_scope_id AND own.kind != 'interface'
 ),

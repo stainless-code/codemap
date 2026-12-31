@@ -11,7 +11,7 @@ use codemap_plan::Plan;
 use codemap_project::{Config, Refusal};
 use codemap_query::format::Folder;
 use codemap_query::{
-    Answers, Batch, CountAnswer, Findings, GroupBy, Measured, Notices, Prepared, Question, Shape,
+    Answers, Batch, Findings, GroupBy, LeftOut, Measured, Notices, Prepared, Question, Shape,
     compare_with_baseline, files_changed_since, format, group_rows,
 };
 use codemap_recipes::{Action, Recipe, Resolved, Values};
@@ -147,12 +147,14 @@ struct Found {
     text: String,
     content_type: Option<&'static str>,
     actions: Option<Value>,
+    /// Unless the text has it
+    left_out: Option<LeftOut>,
     messages: Vec<String>,
 }
 
 impl Found {
     fn json(json: String) -> Self {
-        Self { text: json, content_type: None, actions: None, messages: Vec::new() }
+        Self { text: json, content_type: None, actions: None, left_out: None, messages: Vec::new() }
     }
 }
 
@@ -192,8 +194,8 @@ impl<'a> Statement<'a> {
             ..Question::default()
         }
         .prepare(&open.db, config)?;
-        let Notices { messages, not_measured } = question.notices()?;
-        let found = self.show(config, &question, not_measured.is_none())?;
+        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let found = self.show(config, &question, not_measured.is_none(), left_out)?;
         Ok(Found { messages, ..found })
     }
 
@@ -202,10 +204,12 @@ impl<'a> Statement<'a> {
         config: &Config,
         question: &Prepared,
         is_measured: bool,
+        left_out: Option<LeftOut>,
     ) -> Result<Found, String> {
         let Options { summary, group_by, baseline, .. } = self.options;
         let is_summary = *summary == Some(true);
-        let shape = Shape { actions: &self.actions, is_measured, is_summary };
+        let actions = &*self.actions;
+        let shape = Shape { actions, left_out: left_out.as_ref(), is_measured, is_summary };
         let group = self.recipe.and_then(|recipe| recipe.group.as_ref());
         let rows = question.rows()?;
         if let Some(name) = baseline {
@@ -216,7 +220,8 @@ impl<'a> Statement<'a> {
             return Ok(Found::json(js::stringify(&answer)));
         }
         if let Some(format) = self.options.foreign_format() {
-            return self.format(format, &rows.into_objects(), &config.root, is_measured);
+            let found = self.format(format, &rows.into_objects(), &config.root, is_measured)?;
+            return Ok(Found { left_out, ..found });
         }
         if let Some(by) = *group_by {
             let groups = group_rows(rows.into_objects(), by, &config.root, group)?;
@@ -227,12 +232,11 @@ impl<'a> Statement<'a> {
                 Some(group) => Findings::in_groups(&rows.into_objects(), group)?.count,
                 None => rows.len(),
             };
-            let count = is_measured.then_some(count);
-            return Ok(Found::json(js::stringify(&CountAnswer { count })));
+            return Ok(Found::json(js::stringify(&shape.count(count))));
         }
         let has_use = !self.actions.is_empty() && !rows.is_empty() && !rows.has_actions();
         let actions = has_use.then(|| self.actions.iter().cloned().collect());
-        Ok(Found { actions, ..Found::json(rows.to_json()) })
+        Ok(Found { actions, left_out, ..Found::json(rows.to_json()) })
     }
 
     fn format(
@@ -277,13 +281,13 @@ pub(super) fn open(
 }
 
 fn send(found: Found, open: Open) -> Answer {
-    let Found { text, content_type, actions, messages } = found;
+    let Found { text, content_type, actions, left_out, messages } = found;
     let answer = match content_type {
         Some(content_type) => Answer::text(text, content_type),
         None => Answer::json(text),
     };
     Answer {
-        notes: Notes { warning: joined(&messages), actions, ..Notes::default() },
+        notes: Notes { warning: joined(&messages), actions, left_out, ..Notes::default() },
         ..answer.with(open)
     }
 }

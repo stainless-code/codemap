@@ -1,7 +1,9 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
+mod computed;
 mod hits;
+mod uncertain;
 
 use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
@@ -9,6 +11,8 @@ use codemap_db::{FILE_MENTIONS, MODULE_OBJECT_USES};
 use codemap_impact::all_module_object_uses;
 use codemap_mentions::{Problem, find_mentions};
 use codemap_project::{Config, Refusal};
+
+use codemap_text::has_python_ending;
 
 use crate::Question;
 
@@ -48,6 +52,9 @@ fn add_slow(
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
     }
+    if sql::reads(sql, "uncertain_uses") && config.python && !is_there(db, "uncertain_uses")? {
+        while_writable(db, || uncertain::fill(db, config, files))?;
+    }
     if sql::reads(sql, "file_mentions") && !is_there(db, "file_mentions")? {
         while_writable(db, || fill_file_mentions(db, config, files))?;
     }
@@ -66,7 +73,7 @@ fn while_writable<T, E: From<rusqlite::Error>>(
     changed
 }
 
-fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+pub(crate) fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
     let found = db
         .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
         .optional()?;
@@ -88,11 +95,21 @@ fn fill_file_mentions(
         .prepare("SELECT path FROM temp.unlinked_files")?
         .query_map([], |row| row.get(0))?
         .collect();
-    let mentions = find_mentions(db, config, unlinked?, files)?;
+    let unlinked = unlinked?;
+    let has_python = unlinked.iter().any(|path| has_python_ending(path));
+    let mentions = find_mentions(db, config, unlinked, files)?;
     db.execute_batch(FILE_MENTIONS)?;
     let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?)")?;
     for mention in mentions {
         insert.execute((mention.path, mention.named_in, mention.line, mention.is_note))?;
+    }
+    if has_python && let Some(modules) = codemap_index::python_modules(config) {
+        uncertain::add_name_mentions(db, config, &modules, files)?;
+        db.execute_batch(
+            "INSERT INTO temp.file_mentions
+             SELECT path, named_in, line_start, is_note FROM temp.name_mentions
+             WHERE path GLOB '*.py*' AND path IN (SELECT path FROM temp.unlinked_files)",
+        )?;
     }
     Ok(())
 }
