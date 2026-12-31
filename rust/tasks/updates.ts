@@ -429,6 +429,10 @@ try {
     if (KEEP) keepAs("before");
     history.push(`-- step ${steps + 1}`);
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
+      // The edit before may have deleted the last one.
+      if (codeFiles().length === 0) {
+        write("again.ts", "export const again = 1;\n");
+      }
       const name = pick(Object.keys(STEPS));
       history.push(`${name}: ${STEPS[name]!()}`);
     }
