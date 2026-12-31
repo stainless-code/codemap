@@ -280,7 +280,7 @@ impl Declarations {
                     has_body: row[7].number().is_some(),
                     value: value.map(str::to_owned),
                     beside: text(13).filter(|_| is_go).map(str::to_owned),
-                    value_type: text(14).filter(|_| is_go).or(text(9)).map(str::to_owned),
+                    value_type: text(14).filter(|_| is_go).or_else(|| text(9)).map(str::to_owned),
                     ..Symbol::new(0, texts, flags, [number(5), number(11) - number(10)])
                 }
             })
@@ -464,7 +464,7 @@ impl Surface {
 }
 
 fn is_go(path: &str) -> bool {
-    path.ends_with(".go")
+    codemap_text::has_go_ending(path)
 }
 
 fn package_of(path: &str, scopes: &[Scope]) -> Option<String> {

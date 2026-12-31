@@ -47,6 +47,7 @@ pub(crate) enum Local {
     Type(Way),
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "each is a state of its own")]
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
     pub(crate) lines: &'a Lines,

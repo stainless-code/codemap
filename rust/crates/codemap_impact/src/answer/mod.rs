@@ -181,6 +181,12 @@ pub struct Summary {
     pub uses_without_call: Option<usize>,
 }
 
+/// What calls the targets although no code of the project names them.
+fn called_by_itself(db: &Connection, targets: &[i64]) -> rusqlite::Result<Option<String>> {
+    let by_python = python::calls_by_itself(db, targets)?;
+    Ok(by_python.or(go::called_from_outside(db, targets)?))
+}
+
 /// Who calls or uses the target, what it calls, and what is behind that.
 ///
 /// Without `project`, the answer shows no code and doesn't say which files
@@ -246,8 +252,7 @@ fn answer(
         if let Some(project) = project {
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
-        gaps.extend(python::calls_by_itself(db, &target_ids)?);
-        gaps.extend(go::called_from_outside(db, &target_ids)?);
+        gaps.extend(called_by_itself(db, &target_ids)?);
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }

@@ -39,7 +39,7 @@ pub(crate) fn versions<'a>(
     symbols: impl Iterator<Item = (i64, &'a str)>,
 ) -> rusqlite::Result<Vec<i64>> {
     let ids: Vec<i64> =
-        symbols.filter(|(_, file)| file.ends_with(".go")).map(|(id, _)| id).collect();
+        symbols.filter(|(_, file)| codemap_text::has_go_ending(file)).map(|(id, _)| id).collect();
     if ids.is_empty() { Ok(ids) } else { rows(db, VERSIONS, [json(&ids)], |row| row.get(0)) }
 }
 

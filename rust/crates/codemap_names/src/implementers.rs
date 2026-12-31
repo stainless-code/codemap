@@ -55,9 +55,12 @@ const ADD_ROW: &str = "
 /// As far as embedded types and other names of a type are followed.
 const MAX_DEPTH: usize = 8;
 
+/// The package, the name, and each method with its signature.
+type Standard = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+
 /// Interfaces of the standard library that many others embed. What they ask for never
 /// changes.
-const STANDARD: [(&str, &str, &[(&str, &str)]); 14] = [
+const STANDARD: [Standard; 14] = [
     ("", "error", &[("Error", "()(string)")]),
     ("fmt", "Stringer", &[("String", "()(string)")]),
     ("io", "Reader", &[READ]),
@@ -326,6 +329,7 @@ impl Types {
                 Embedded::Unknown => Methods { has_unknown: true, ..Methods::default() },
             };
             found.has_unknown |= inner.has_unknown;
+            #[expect(clippy::iter_over_hash_type, reason = "the result is a map")]
             for (name, signatures) in inner.named {
                 if !own.contains(&name) {
                     found.named.entry(name).or_default().extend(signatures);
@@ -350,6 +354,7 @@ impl Types {
                 }
                 continue;
             }
+            #[expect(clippy::iter_over_hash_type, reason = "each name has its own list")]
             for name in methods.named.keys() {
                 with.entry(*name).or_default().push(others.len());
             }
@@ -434,7 +439,7 @@ impl Signatures<'_> {
         to: &mut String,
     ) -> Option<()> {
         let (given, results) = text.split_at(end_of_brackets(text));
-        let results = results.trim();
+        let results = results.trim_ascii();
         for part in [given, results] {
             let is_list = part.starts_with('(') && end_of_brackets(part) == part.len();
             let types = if is_list { types_in(&part[1..part.len() - 1]) } else { vec![part] };
@@ -451,7 +456,7 @@ impl Signatures<'_> {
     }
 
     fn add_type(&mut self, file: File, text: &str, depth: usize, to: &mut String) -> Option<()> {
-        let text = text.trim();
+        let text = text.trim_ascii();
         if depth > MAX_DEPTH {
             return None;
         }
@@ -525,7 +530,9 @@ impl Signatures<'_> {
         if let Some(other) = &found.alias_of {
             return self.add_type(found.file, other, depth + 1, to);
         }
-        to.push_str(&format!("{package}#{}", self.texts.name_text(name)));
+        to.push_str(&package.to_string());
+        to.push('#');
+        to.push_str(self.texts.name_text(name));
         Some(())
     }
 }

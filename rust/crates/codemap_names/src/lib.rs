@@ -90,7 +90,7 @@ impl<'db> ChangedNames<'db> {
         let files = Chosen::only(self.reach.heritage.iter().map(String::as_str));
         heritage::resolve(self.db, &mut self.index, &mut self.texts, &files)?;
         let mut changed = self.reach.heritage.iter().chain(&self.reach.bindings);
-        if changed.any(|path| path.ends_with(".go")) {
+        if changed.any(|path| codemap_text::has_go_ending(path)) {
             implementers::resolve(self.db, &mut self.index, &mut self.texts)?;
         }
         Ok(())

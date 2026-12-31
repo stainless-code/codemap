@@ -3,6 +3,11 @@ pub fn has_python_ending(path: &str) -> bool {
     matches!(path.rsplit_once('.'), Some((_, "py" | "pyi")))
 }
 
+/// The same for Go.
+pub fn has_go_ending(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case("go"))
+}
+
 /// Files that say where the packages of a project in Python are, or that somebody
 /// starts from their own folder.
 const PYTHON_MANIFESTS: [&str; 6] =

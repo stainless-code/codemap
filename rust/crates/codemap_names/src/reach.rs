@@ -235,7 +235,7 @@ fn add_names_of_package(
     path: &str,
     packages: &mut FxHashMap<String, Paths>,
 ) -> rusqlite::Result<()> {
-    if !path.ends_with(".go") {
+    if !codemap_text::has_go_ending(path) {
         return Ok(());
     }
     let sql = "SELECT DISTINCT coalesce(parent_name, name) FROM symbols
@@ -262,7 +262,6 @@ fn users_in_go(db: &Connection, packages: &FxHashMap<String, Paths>) -> rusqlite
         CROSS JOIN import_specifiers s ON s.import_id = i.id
         WHERE s.imported_name = '*' OR s.imported_name IN (SELECT name FROM name)";
     let mut users = Paths::default();
-    #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]
     for (folder, names) in packages.iter().filter(|(_, names)| !names.is_empty()) {
         let start = if folder.is_empty() { String::new() } else { format!("{folder}/") };
         users.extend(ask(db, sql, &[codemap_text::escaped_glob(&start), json(names)])?);

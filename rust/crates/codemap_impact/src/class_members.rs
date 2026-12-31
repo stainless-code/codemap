@@ -194,7 +194,7 @@ impl<'db> ClassMembers<'db> {
 
     /// The members of classes and interfaces above that `symbol_id` replaces.
     pub fn replaced_by(&self, file_path: &str, symbol_id: i64) -> rusqlite::Result<Replaced> {
-        if file_path.ends_with(".go") {
+        if codemap_text::has_go_ending(file_path) {
             return go_types::replaced_by(self.db, symbol_id);
         }
         let file = self.load(file_path)?;

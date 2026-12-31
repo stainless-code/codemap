@@ -117,6 +117,7 @@ impl<'a> Walk<'a> {
     /// package that declare a name which it uses. The second ones have no import.
     pub(crate) fn add_dependencies(&mut self, package: &str) {
         let mut files: BTreeMap<String, &'static str> = BTreeMap::new();
+        #[expect(clippy::iter_over_hash_type, reason = "the files are sorted")]
         for name in std::mem::take(&mut self.own_names) {
             for file in self.project.siblings_with(package, name) {
                 files.insert(file, "package");

@@ -111,7 +111,7 @@ pub static PYTHON: Language = Language {
 
 pub static GO: Language = Language {
     name: "go",
-    has: |path| path.ends_with(".go"),
+    has: |path| codemap_text::has_go_ending(path),
     is_manifest: codemap_text::is_go_manifest,
     what_counts: |_, text| what_counts(text),
     // The names that a file uses decide which files of a package it needs.

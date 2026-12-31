@@ -81,7 +81,7 @@ pub(crate) fn type_on_one_line(text: &str) -> String {
     if !text.contains('\n') {
         return on_one_line(text);
     }
-    let lines = text.lines().map(|line| line.split("//").next().unwrap_or_default());
+    let lines = text.split('\n').map(|line| line.split("//").next().unwrap_or_default());
     let lines = lines.map(on_one_line).filter(|line| !line.is_empty());
     lines.fold(String::new(), |mut whole, line| {
         let goes_on = whole.is_empty() || whole.ends_with(['{', '(', ',', ';', '[']);
@@ -91,7 +91,7 @@ pub(crate) fn type_on_one_line(text: &str) -> String {
         if !whole.is_empty() {
             whole.push(' ');
         }
-        whole + line.trim()
+        whole + line.trim_ascii()
     })
 }
 
