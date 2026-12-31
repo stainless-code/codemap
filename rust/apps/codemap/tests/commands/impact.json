@@ -342,8 +342,8 @@
           "src/root.ts": "export function root() { }\n",
           "src/caller.ts": "import n0 from \"./gone0\";\nimport n1 from \"./gone1\";\nimport n2 from \"./gone2\";\nimport n3 from \"./gone3\";\nimport n4 from \"./gone4\";\nimport n5 from \"./gone5\";\nfunction caller() { root(); }\n",
           "src/parts.ts": "export function one() { }\nexport function two() { }\nexport function lost() { }\nexport function lostTwice() { }\n",
-          "src/A.vue": "<script>\nimport { one, two } from \"./parts\";\none();\n</script>\n",
-          "src/B.vue": "<script>\nimport { two } from \"./parts\";\ntwo();\n</script>\n",
+          "src/A.vue": "<script>\nimport { one, two } from \"./parts\";\none();\n</script>\n<template lang=\"pug\"></template>\n",
+          "src/B.vue": "<script>\nimport { two } from \"./parts\";\ntwo();\n</script>\n<template lang=\"pug\"></template>\n",
           "src/c.ts": "import { lost, lostTwice } from \"@/parts\";\nlost();\nlostTwice();\n",
           "src/d.ts": "import { lostTwice } from \"@/parts\";\nlostTwice();\n"
         },

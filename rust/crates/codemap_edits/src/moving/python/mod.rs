@@ -1,7 +1,10 @@
 //! The imports in Python that a move changes. Each new name is asked of the
 //! resolver, as the project will be after the move.
 
-use std::collections::BTreeMap;
+mod code;
+mod loading;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
@@ -19,10 +22,14 @@ use rustc_hash::FxHashSet;
 use serde_json::{Value, json};
 
 use super::answer::{ChangedName, LeftAlone};
-use super::plan::Plan;
+use super::plan::{Plan, refuse};
 use crate::Problem;
+use crate::apply::with_edits;
 use crate::ask::Ask;
+use crate::line_edits::Claim;
 use crate::rows::Row;
+pub(super) use code::Code;
+pub(super) use loading::Loading;
 
 pub(super) struct Python<'a> {
     root: &'a Path,
@@ -32,6 +39,8 @@ pub(super) struct Python<'a> {
     planned: Arc<Planned>,
     /// The files to read, with the modules that the index has for each line.
     files: BTreeMap<String, FxHashSet<(u32, String)>>,
+    /// Who imports a moved file, and which one.
+    users: BTreeSet<(String, String)>,
 }
 
 #[derive(Default)]
@@ -42,6 +51,8 @@ pub(super) struct Found {
     pub(super) left_alone: Vec<LeftAlone>,
     /// Modules that have another name after the move, with their files today.
     pub(super) lost: BTreeMap<String, String>,
+    /// What the changed files will be, by their new places.
+    texts: BTreeMap<String, String>,
 }
 
 /// One file while its imports are looked at.
@@ -89,9 +100,11 @@ impl<'a> Python<'a> {
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         );
+        let mut users = BTreeSet::new();
         for (file, .., target) in &imports {
-            if target.as_ref().is_some_and(|target| plan.moves(target)) {
+            if let Some(target) = target.as_ref().filter(|target| plan.moves(target)) {
                 files.entry(file.clone()).or_default();
+                users.insert((file.clone(), target.clone()));
             }
         }
         for (file, line, source, _) in imports {
@@ -114,10 +127,12 @@ impl<'a> Python<'a> {
         after.add_folders(on_new_path.collect());
         let before = PythonModules::new(root, &manifests);
         before.add_folders(on_path);
-        Ok(Some(Self { root, plan, before, after, planned, files }))
+        Ok(Some(Self { root, plan, before, after, planned, files, users }))
     }
 
-    pub(super) fn find(&self) -> Found {
+    /// Or why Python couldn't load the files any more.
+    pub(super) fn find(&self, ask: &Ask) -> Result<Found, Problem> {
+        self.check_installed()?;
         let files: Vec<_> = self.files.iter().collect();
         let mut all = Found::default();
         let found: Vec<Found> =
@@ -126,9 +141,44 @@ impl<'a> Python<'a> {
             all.rows.extend(found.rows);
             all.changed.extend(found.changed);
             all.left_alone.extend(found.left_alone);
+            all.texts.extend(found.texts);
         }
         all.lost = self.lost_names();
-        all
+        let moved = self.files.keys().filter(|path| self.plan.moves(path));
+        let loading = Loading {
+            ask,
+            root: self.root,
+            before: &self.before,
+            after: &self.after,
+            planned: &self.planned,
+            moved: moved.map(|path| (&**path, self.plan.place_of(path))).collect(),
+            texts: all.texts.iter().map(|(path, text)| (&**path, &**text)).collect(),
+            is_new: None,
+        };
+        loading.check(BTreeSet::new())?;
+        Ok(all)
+    }
+
+    /// A module that leaves the package, although files of the package need it.
+    fn check_installed(&self) -> Result<(), Problem> {
+        let is_there = |file: &str| {
+            let place = self.plan.place_of(file);
+            self.planned.look(|| self.after.package_with_file(place).is_some())
+        };
+        let leaving: BTreeSet<&String> = self
+            .users
+            .iter()
+            .map(|(_, target)| target)
+            .filter(|target| self.before.package_with_file(target).is_some() && !is_there(target))
+            .collect();
+        let needy = self.users.iter().find(|(user, target)| {
+            leaving.contains(target)
+                && self.before.package_with_file(user).is_some()
+                && is_there(user)
+        });
+        needy.map_or(Ok(()), |(user, target)| {
+            not_installed(self.plan.place_of(user), self.plan.place_of(target))
+        })
     }
 
     fn look_into(&self, path: &str, modules: &FxHashSet<(u32, String)>) -> Found {
@@ -153,12 +203,19 @@ impl<'a> Python<'a> {
         };
         let file =
             File { path, place, text: &text, hash: hash(&text), lines: Lines::of(&text), modules };
+        let mut claims: Vec<Claim> = Vec::new();
         for statement in &statements {
             let line = file.line_of(statement.place.start);
             let edits = match &statement.module {
                 Some(module) => self.look_at_from(&file, statement, module),
                 None => self.look_at_import(&file, statement),
             };
+            claims.extend(
+                edits
+                    .texts
+                    .iter()
+                    .map(|(place, after)| Claim { place: place.clone(), after: after.clone() }),
+            );
             found.rows.extend(edits.texts.into_iter().map(|(place, new)| file.row(place, &new)));
             found.changed.extend(edits.names.into_iter().map(|(before, after)| ChangedName {
                 file_path: place.to_owned(),
@@ -174,6 +231,10 @@ impl<'a> Python<'a> {
                     reason,
                 });
             }
+        }
+        if !claims.is_empty() {
+            claims.sort_by_key(|claim| claim.place.start);
+            found.texts.insert(place.to_owned(), with_edits(&text, &claims));
         }
         found
     }
@@ -471,6 +532,11 @@ impl File<'_> {
             edits.texts.push((place.start..place.end + end, String::new()));
         }
     }
+}
+
+/// Whoever installs the project gets `from`, but not the file that it needs now.
+pub(super) fn not_installed<T>(from: &str, to: &str) -> Result<T, Problem> {
+    refuse(format!("{from} would import {to}, which isn't in the package that others install."))
 }
 
 /// `app/tools` for `app/tools.py`, and `app` for `app/__init__.py`.

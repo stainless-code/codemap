@@ -362,6 +362,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **New**
 
+- **Vue files are read with their templates.** `impact format` names `{{ format(total) }}` with the component as its caller, `impact Cart` names each `<Cart />` and `<cart />`, and `codemap rename` changes them there. Only their imports were known, and every answer said that calls in them may be missing. In koel, codemap has 2,050 uses of 300 exported names in components, and the language server of Vue has all of them. It has 12 more, which stand left of an `as` in an import or are taken out of `await import(…)`.
 - **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
 - **`codemap move <file>#<name> <other file>`** takes one declaration to another file, with its comments and imports. Everybody who imports it follows. It refuses if the code would mean something else there, or if a value would be missing while the files load. `--keep-export` keeps the name in the old file.
 - **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused. `'#size'` and `size` both find `#size`, also in `show` and `impact`.

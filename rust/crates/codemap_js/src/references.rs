@@ -39,6 +39,8 @@ const HAS_TAKEN_MEMBERS: Marks = 1 << 10;
 pub(crate) struct References<'a> {
     marks: Vec<Marks>,
     pub unindexed: UnindexedNames<'a>,
+    /// Names from outside of this scope aren't seen, whatever they are.
+    hidden_outside_of: Option<u32>,
     /// The names of `import * as api`.
     module_objects: Vec<&'a str>,
     /// Which members a use of a whole object takes, as JSON, by its start.
@@ -72,6 +74,7 @@ impl<'a> References<'a> {
         Self {
             marks: vec![0; cx.source.len() + 1],
             unindexed: UnindexedNames::default(),
+            hidden_outside_of: None,
             module_objects: modules
                 .filter(|specifier| specifier.kind == SpecifierKind::Namespace)
                 .map(|specifier| specifier.local_name)
@@ -103,7 +106,7 @@ impl<'a> References<'a> {
         let unindexed_scope_local_id = if self.has(span.start, IS_OF_OTHER_MODULE) {
             Some(scope_local_id)
         } else {
-            self.unindexed.scope_of(name, space)
+            self.unindexed.scope_of(name, space).or(self.hidden_outside_of)
         };
         let taken_members = if self.has(span.start, HAS_TAKEN_MEMBERS) {
             self.taken_members.get(&span.start).copied()
@@ -146,6 +149,19 @@ impl<'a> References<'a> {
         if marks & IS_WRITTEN != 0 {
             self.push(cx, Use { is_write: true, ..found });
         }
+    }
+
+    pub(crate) fn hide_all(&mut self, outside_of: u32) {
+        self.hidden_outside_of = Some(outside_of);
+    }
+
+    pub(crate) fn show_all(&mut self) {
+        self.hidden_outside_of = None;
+    }
+
+    /// It is read too.
+    pub(crate) fn written(&mut self, cx: &Context<'a>, node: &'a Expression<'a>) {
+        self.write_expression(cx, node, false);
     }
 
     pub(crate) fn no_read(&mut self, start: u32) {

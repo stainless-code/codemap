@@ -160,7 +160,7 @@ impl Language for Script {
     }
 }
 
-/// Vue, Svelte, Astro and MDX: only what their scripts import.
+/// Vue with its templates. Of Svelte, Astro and MDX only what the scripts import.
 impl Language for ScriptParts {
     fn name_of(&self, path: &str, _: &str) -> Option<&'static str> {
         codemap_js::has_script_parts(path).then(|| text_format(path))
@@ -168,6 +168,12 @@ impl Language for ScriptParts {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
         let arena = Allocator::new();
+        if let Some(found) = codemap_js::extract_component_file(&arena, file.source, file.path) {
+            let path = (file.add_to)(rows, false);
+            let failure = add_errors(rows, path, &found.parse_errors);
+            add_script(rows, path, &found);
+            return Extracted { failure, ..Extracted::default() };
+        }
         let parts: Option<ScriptRows> =
             codemap_js::extract_script_parts(&arena, file.source, file.path);
         let path = (file.add_to)(rows, false);

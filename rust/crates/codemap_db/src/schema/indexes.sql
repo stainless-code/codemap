@@ -2,6 +2,8 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
     -- Every update reads all of them, and hardly any symbol is one.
     CREATE INDEX IF NOT EXISTS idx_symbols_namespaces ON symbols(scope_local_id, file_path) WHERE kind = 'namespace';
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+    -- Says which component files were read as a whole. Empty in most projects.
+    CREATE INDEX IF NOT EXISTS idx_symbols_components ON symbols(kind, file_path) WHERE kind = 'component';
 
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;

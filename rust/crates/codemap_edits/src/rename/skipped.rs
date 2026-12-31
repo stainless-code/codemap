@@ -134,7 +134,8 @@ impl Search<'_, '_> {
                 continue;
             }
             let arena = Allocator::default();
-            let source = Source::read(&arena, &file, &text).filter(|it| !it.has_errors);
+            let source =
+                Source::read_with_components(&arena, &file, &text).filter(|it| !it.has_errors);
             let uses = source.map(|source| find_uses(&question, &arena, &file, &source));
             found.push(InFile { file, uses });
         }
