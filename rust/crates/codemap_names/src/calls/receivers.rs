@@ -6,12 +6,12 @@ use rustc_hash::FxHashSet;
 use super::class_members::{ClassMembers, Member, MemberName, Owner, Typed};
 use super::keys::KNOWN_KEY;
 use super::value_types::{Root, Span, Step, TypeId, ValueType};
-use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol};
+use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol, Thing};
 use crate::texts::{File, Name, Texts};
 
 /// Finds the object that a method is called on, and the method.
 pub(super) struct Receivers<'a> {
-    index: &'a Index,
+    pub(super) index: &'a Index,
     pub(super) members: ClassMembers<'a>,
     known_key: Statement<'a>,
     being_followed: FxHashSet<i64>,
@@ -36,6 +36,23 @@ pub(super) struct Target {
     pub(super) file: File,
     /// The class of the receiver.
     pub(super) receiver: Option<i64>,
+}
+
+/// What a name stands for. Each language finds that in its own way, and from there on
+/// the walk is the same.
+pub(super) enum Meaning<'a> {
+    Symbol(&'a Symbol),
+    Module(File),
+}
+
+impl<'a> Meaning<'a> {
+    pub(super) const fn of(thing: Thing<'a>) -> Option<Self> {
+        match thing {
+            Thing::Symbol(symbol) => Some(Self::Symbol(symbol)),
+            Thing::Module(module) => Some(Self::Module(module)),
+            Thing::Outside(..) | Thing::Missing => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -246,13 +263,28 @@ impl<'a> Receivers<'a> {
         if name == Name::THIS {
             return Ok(place.this.as_deref().cloned());
         }
-        if let Some(module) = self.imported_module(name, place) {
-            return Ok(Some(ObjectKind::Module(module).into()));
-        }
-        match self.declaration(name, place, Space::Value) {
-            Some(symbol) => self.value_of(symbol),
+        let meaning = self.meaning(name, place, Space::Value);
+        self.object_of(meaning)
+    }
+
+    fn object_of(&mut self, meaning: Option<Meaning>) -> Result<Object> {
+        match meaning {
+            Some(Meaning::Symbol(symbol)) => self.value_of(symbol),
+            Some(Meaning::Module(module)) => Ok(Some(ObjectKind::Module(module).into())),
             None => Ok(None),
         }
+    }
+
+    fn meaning(&mut self, name: Name, place: &Place, space: Space) -> Option<Meaning<'a>> {
+        if self.index.python.has(place.file) {
+            return self.python_meaning(place.file, name, place.scope.unwrap_or_default());
+        }
+        if space == Space::Value
+            && let Some(module) = self.imported_module(name, place)
+        {
+            return Some(Meaning::Module(module));
+        }
+        self.declaration(name, place, space).map(Meaning::Symbol)
     }
 
     /// `import * as name`, or `import name = require("…")`.
@@ -269,6 +301,14 @@ impl<'a> Receivers<'a> {
     fn declaration(&mut self, name: Name, place: &Place, space: Space) -> Option<&'a Symbol> {
         self.members.reads.add_name(self.index, place.file, name);
         self.index.resolve(Site::new(place.file, name, place.scope, space)).symbol()
+    }
+
+    fn member_of_module(&mut self, module: File, name: Name) -> Option<Meaning<'a>> {
+        if self.index.python.has(module) {
+            self.members.reads.add(module);
+            return Meaning::of(self.index.offered(module, name)?);
+        }
+        self.export_of(module, name).map(Meaning::Symbol)
     }
 
     fn export_of(&mut self, module: File, name: Name) -> Option<&'a Symbol> {
@@ -316,7 +356,7 @@ impl<'a> Receivers<'a> {
     }
 
     fn instance_of(&mut self, type_name: Name, place: &Place) -> Result<Object> {
-        let Some(symbol) = self.declaration(type_name, place, Space::Type) else {
+        let Some(Meaning::Symbol(symbol)) = self.meaning(type_name, place, Space::Type) else {
             return Ok(None);
         };
         let &Symbol { id, file, name, scope, kind, .. } = symbol;
@@ -404,6 +444,10 @@ impl<'a> Receivers<'a> {
                     let argument = argument.map(|argument| (argument, Rc::clone(place)));
                     self.type_of(symbol, this, argument)
                 }
+                // `Store()` in Python.
+                ObjectKind::Class(class) if self.index.python.has(class.owner.file) => {
+                    Ok(Some(ObjectKind::Instance(class).into()))
+                }
                 _ => Ok(None),
             },
         }
@@ -431,6 +475,8 @@ impl<'a> Receivers<'a> {
             ObjectKind::Class(class) => (class, true),
             _ => return Ok(None),
         };
+        // In Python, a class and its objects have the same methods.
+        let is_static = is_static && !self.index.python.has(class.owner.file);
         let name = MemberName { name, is_private, is_static };
         if class.only_inherited {
             self.members.find_above(class.owner, name)
@@ -463,10 +509,10 @@ impl<'a> Receivers<'a> {
                 }
                 self.type_of(member.typed, Some(this), None)
             }
-            &ObjectKind::Module(module) => match self.export_of(module, name) {
-                Some(symbol) => self.value_of(symbol),
-                None => Ok(None),
-            },
+            &ObjectKind::Module(module) => {
+                let meaning = self.member_of_module(module, name);
+                self.object_of(meaning)
+            }
             ObjectKind::Literal { properties, place } => {
                 match self.members.value_types.property(*properties, name) {
                     Some(id) => self.evaluate(id, place),
@@ -490,10 +536,17 @@ impl<'a> Receivers<'a> {
         match object.kind {
             ObjectKind::Instance(_) | ObjectKind::Class(_) => {
                 let member = self.member_of(&object.kind, name, is_private)?;
+                let is_python = |file| self.index.python.has(file);
+                // There, a `run: Handler` holds a function that nobody knows.
+                let member =
+                    member.filter(|member| member.is_method || !is_python(member.typed.file));
                 Ok(member.map(|member| (member.typed.id, member.typed.file)))
             }
             ObjectKind::Module(module) => {
-                Ok(self.export_of(module, name).map(|symbol| (symbol.id, symbol.file)))
+                Ok(self.member_of_module(module, name).and_then(|meaning| match meaning {
+                    Meaning::Symbol(symbol) => Some((symbol.id, symbol.file)),
+                    Meaning::Module(_) => None,
+                }))
             }
             _ => Ok(match self.property_of(object, name)?.map(|value| value.kind) {
                 Some(ObjectKind::Function { symbol, .. }) => Some((symbol.id, symbol.file)),

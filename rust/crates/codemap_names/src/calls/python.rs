@@ -1,6 +1,7 @@
 //! Which function a call of Python runs, as far as the code says it.
 
 use super::class_members::{Member, MemberName, Owner};
+use super::receivers::{Meaning, Receivers};
 use super::{Answer, Resolver, UNKNOWN, UNRESOLVED};
 use crate::index::{Asking, Binding, Kind, Thing};
 use crate::texts::{File, Name};
@@ -12,6 +13,51 @@ pub(super) struct PythonCall<'a> {
     pub(super) callee: &'a str,
     /// The class of `self`, or the one that `super()` begins above.
     pub(super) own_class: Option<u32>,
+}
+
+impl<'a> Receivers<'a> {
+    /// What a name means where it stands: `Store`, or `store.Store`.
+    pub(super) fn python_meaning(
+        &mut self,
+        file: File,
+        name: Name,
+        scope: u32,
+    ) -> Option<Meaning<'a>> {
+        self.members.reads.add(file);
+        // The name may come there later.
+        if let Some(module) = self.index.python_module_of(file, name, scope) {
+            self.members.reads.add(module);
+        }
+        let path = self.members.texts.name_text(name).to_owned();
+        Meaning::of(self.python_path(file, &path, scope)?)
+    }
+
+    /// `a.b.C`: the longest beginning that an import names, and then name by name.
+    fn python_path(&mut self, file: File, path: &str, scope: u32) -> Option<Thing<'a>> {
+        let ends = path.match_indices('.').map(|(at, _)| at).chain([path.len()]);
+        let mut found = None;
+        for end in ends.collect::<Vec<_>>().into_iter().rev() {
+            let name = self.members.texts.known_name(&path[..end]);
+            found = name.and_then(|name| self.index.python_thing(file, name, scope));
+            if found.is_some() {
+                let rest = path[end..].split('.').filter(|part| !part.is_empty());
+                for part in rest {
+                    let Some(Thing::Module(module)) = found else {
+                        return found.filter(is_outside);
+                    };
+                    self.members.reads.add(module);
+                    // Its names are only known once it is loaded.
+                    if !self.index.python.has(module) {
+                        return None;
+                    }
+                    let name = self.members.texts.known_name(part);
+                    found = name.and_then(|name| self.index.offered(module, name));
+                }
+                break;
+            }
+        }
+        found
+    }
 }
 
 impl<'a> Resolver<'a> {
@@ -38,7 +84,7 @@ impl<'a> Resolver<'a> {
         let Some(scope) = scope.filter(|_| !object.contains(['(', '*'])) else {
             return Ok(UNKNOWN);
         };
-        match self.python_path(file, object, scope) {
+        match self.receivers.python_path(file, object, scope) {
             Some(Thing::Module(module)) => {
                 let found = self.index.offered(module, name);
                 Ok(self.python_answer(file, found.unwrap_or(Thing::Missing)))
@@ -118,33 +164,6 @@ impl<'a> Resolver<'a> {
         let Some(member) = member.filter(|member| member.is_method) else { return Ok(UNKNOWN) };
         let receiver = self.receivers.members.symbol_of(owner)?;
         Ok(Answer::found(file, member.typed.id, member.typed.file, receiver))
-    }
-
-    /// `a.b.C`: the longest beginning that an import names, and then name by name.
-    fn python_path(&mut self, file: File, path: &str, scope: u32) -> Option<Thing<'a>> {
-        let ends = path.match_indices('.').map(|(at, _)| at).chain([path.len()]);
-        let mut found = None;
-        for end in ends.collect::<Vec<_>>().into_iter().rev() {
-            let name = self.receivers.members.texts.known_name(&path[..end]);
-            found = name.and_then(|name| self.index.python_thing(file, name, scope));
-            if found.is_some() {
-                let rest = path[end..].split('.').filter(|part| !part.is_empty());
-                for part in rest {
-                    let Some(Thing::Module(module)) = found else {
-                        return found.filter(is_outside);
-                    };
-                    self.receivers.members.reads.add(module);
-                    // Its names are only known once it is loaded.
-                    if !self.index.python.has(module) {
-                        return None;
-                    }
-                    let name = self.receivers.members.texts.known_name(part);
-                    found = name.and_then(|name| self.index.offered(module, name));
-                }
-                break;
-            }
-        }
-        found
     }
 }
 

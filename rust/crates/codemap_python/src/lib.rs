@@ -19,6 +19,7 @@ mod symbols;
 mod tests;
 mod uses;
 mod walk;
+mod written;
 
 use codemap_db::rows::{Cell, Rows};
 use codemap_facts::{Extracted, Facts, ParseError};

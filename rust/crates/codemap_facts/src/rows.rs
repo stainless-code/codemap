@@ -82,7 +82,7 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
             &flag(|function| function.is_generator),
             &function.and_then(|function| function.body_hash.as_ref()),
             &symbol.class_scope,
-            &NULL,
+            &symbol.value_type,
             &NULL,
         ]);
     });
