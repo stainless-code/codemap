@@ -97,6 +97,7 @@ modules.name_like(example, "src/main.ts", "src/new/a.ts", ImportKind::Import)?; 
 
 Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
 
+- **A query begins at the first `?`,** also if a line break such as U+2028 comes after it: `./loader.js?a\u2028b!./a.js` leads to `loader.js`. The TypeScript version keeps the whole text as the path of the file, and then the index of webpack is never up to date: each question starts a run.
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
 - **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
 - **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.

@@ -252,7 +252,8 @@ impl<'a> Finder<'a> {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
-            folders.insert(folder_of(target).to_owned());
+            // One that isn't there would look changed with each question.
+            folders.insert(self.nearest_folder(folder_of(target)));
         }
     }
 
