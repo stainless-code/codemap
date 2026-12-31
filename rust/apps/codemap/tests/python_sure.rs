@@ -233,10 +233,10 @@ const CASES: &[Sure] = &[
         ("mem_all", &["unknown called_from_outside"]), ("lost", UNREAD),
     ] },
     Sure { what: "files that tests read as data", files: &[
-        ("tests/fixtures/noqa/noqa.py", "import os\nSIZE = 1\nprint(SIZE)\ndef lost(): pass\n"), ("tests/data/a.py", "def data(): pass\nprint(1)\n"),
+        ("tests/fixtures/noqa/noqa.py", "import os\nSIZE = 1\nprint(SIZE)\ndef lost(): pass\n"), ("tests/data/a.py", "def data(): pass\nprint(1)\n"), ("tests/pack/one/__init__.py", "from .sub import named\nmore = 1\n"), ("tests/pack/one/sub.py", "def named(): pass\n"), ("tests/__init__.py", "real = 1\n"),
         ("tests/fixtures/shared.py", "def helper(): pass\ndef dead(): pass\nprint(2)\n"), ("tests/test_a.py", "from tests.fixtures.shared import helper\ndef test_a(): helper()\n"),
     ], uses: &[
-        ("SIZE", DATA), ("lost", DATA), ("data", DATA), ("tests/fixtures/noqa/noqa.py", &[]), ("dead", &["no no_use_found"]),
+        ("SIZE", DATA), ("lost", DATA), ("data", DATA), ("more", DATA), ("real", UNREAD), ("tests/fixtures/noqa/noqa.py", &[]), ("dead", &["no no_use_found"]),
     ] },
     Sure { what: "a class that its own file names in a text", files: &[
         ("app/__init__.py", ""), ("app/auth.py", "class Backend: pass\nclass Lost: pass\nBACKENDS = ['app.auth.Backend']\nprint(BACKENDS)\n"), ("app/use.py", "from .auth import *\n"),

@@ -1110,6 +1110,13 @@ built_in(path) AS (
         )
       UNION
       SELECT d.to_path FROM in_use u CROSS JOIN dependencies d ON d.from_path = u.path
+      UNION
+      -- Python runs the package around a module first.
+      SELECT rtrim(
+          iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path),
+          replace(iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path), '/', '')
+        ) || '__init__.py'
+      FROM in_use
     )
     SELECT t.path FROM data t
     WHERE NOT EXISTS (
@@ -1118,7 +1125,7 @@ built_in(path) AS (
     )
     UNION
     SELECT path FROM in_tests
-    WHERE path NOT IN (SELECT path FROM in_use) AND path NOT GLOB '*__init__.py';
+    WHERE path NOT IN (SELECT path FROM in_use);
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS
