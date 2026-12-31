@@ -488,6 +488,47 @@ const OWN_SOURCE: MovingImport = MovingImport {
     ],
 };
 
+const PRIVATE: &str = r##"{"name":"app","imports":{"#g":"./dist/g.js"}}"##;
+
+/// So are these. A build is ignored by Git.
+const PRIVATE_SOURCE: MovingImport = MovingImport {
+    source: "#g",
+    files: &[],
+    steps: &[
+        (|project| project.write("package.json", PRIVATE), None),
+        (|project| project.write("src/g.ts", G), Some("src/g.ts")),
+        // Two of them leave open which is meant.
+        (|project| project.write("src/g.tsx", G), None),
+        (|project| project.remove("src/g.tsx"), Some("src/g.ts")),
+        (|project| project.write("dist/g.js", G), Some("src/g.ts")),
+        (|project| project.remove("src/g.ts"), Some("dist/g.js")),
+        (|project| project.write("src/g.ts", G), Some("src/g.ts")),
+        (|project| project.remove("dist"), Some("src/g.ts")),
+        (|project| project.write("package.json", r#"{"name":"app"}"#), None),
+        (|project| project.write("package.json", PRIVATE), Some("src/g.ts")),
+        (|project| project.remove("src/g.ts"), None),
+    ],
+};
+
+const PRIVATE_PACKAGE: MovingImport = MovingImport {
+    source: "#lib/g",
+    files: &[("own/lib/package.json", r#"{"name":"@own/lib"}"#)],
+    steps: &[
+        (
+            |project| {
+                let imports = r##"{"workspaces":["own/*"],"imports":{"#lib/*":"@own/lib/*"}}"##;
+                project.write("package.json", imports);
+            },
+            None,
+        ),
+        (|project| project.write("own/lib/g.ts", G), Some("own/lib/g.ts")),
+        (|project| project.remove("own/lib/g.ts"), None),
+        (|project| project.write("own/lib/g/index.ts", G), Some("own/lib/g/index.ts")),
+        (|project| project.write(LIB, r#"{"name":"@own/new"}"#), None),
+        (|project| project.write(LIB, r#"{"name":"@own/lib"}"#), Some("own/lib/g/index.ts")),
+    ],
+};
+
 /// All of these files are in the index too, and one goes before the other.
 const FILES_OF_ONE_NAME: &[MovingImport] = &[
     MovingImport {
@@ -535,6 +576,16 @@ fn an_import_leads_to_the_best_of_the_files_with_its_name() {
 #[test]
 fn an_import_of_an_own_package_leads_to_its_source() {
     follow(&OWN_SOURCE, Way::Update);
+}
+
+#[test]
+fn a_private_import_of_a_build_leads_to_its_source() {
+    follow(&PRIVATE_SOURCE, Way::Update);
+}
+
+#[test]
+fn a_private_import_can_lead_to_another_package() {
+    follow(&PRIVATE_PACKAGE, Way::Update);
 }
 
 const PAGE: &str = "export interface Page {}\n";

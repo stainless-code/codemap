@@ -943,6 +943,11 @@ export const WANTED: readonly Wanted[] = [
     added: { type_members: ({ name }) => String(name) === "0" },
   },
   {
+    // The row doesn't say what kind of type it is from.
+    name: "A union of objects has members",
+    added: { type_members: () => true },
+  },
+  {
     name: "An empty frontmatter ends at once",
     onlyInCases: true,
     added: { import_specifiers: () => true, imports: () => true },

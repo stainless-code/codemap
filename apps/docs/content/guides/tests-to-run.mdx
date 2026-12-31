@@ -67,13 +67,13 @@ else
 fi
 ```
 
-`"exhausted"` means that Codemap followed every import it could find. If the command fails, for example because a shallow checkout has no `origin/main`, all tests run.
+`"exhausted"` means that Codemap followed every import it could find. A change in a file that it [doesn't follow](/reference/cli#files-that-codemap-doesnt-follow), such as SQL or a README, gives `"unfollowed"`, so all tests run. `summary.unfollowed_files` has those files, in case none of your tests reads your Markdown. If the command fails, for example because a shallow checkout has no `origin/main`, all tests run.
 
 ## What it can't know
 
 **Which of the tests run your function.** The list comes from the imports. `codemap impact <function> --direction up` lists the callers, also those in tests.
 
-**Tests that read a file instead of importing it.** Run all tests when a config, SQL or fixture file changes, or name the files in `.codemap/config.json`:
+**Tests that read a file instead of importing it.** Name the files in `.codemap/config.json`:
 
 ```json
 { "testReads": [{ "test": "test/source-scan.test.ts", "globs": ["src/**"] }] }

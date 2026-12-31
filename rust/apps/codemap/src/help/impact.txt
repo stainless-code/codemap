@@ -54,7 +54,7 @@ Output with --json:
     "base_members"?: [ {member, file_path, line_start}, ... ],
     "possible_calls"?: {
       "total": N, "direct": N,
-      "places": [ {caller_name, callee_name, file_path, line_start, calls, may_call}, ... ],
+      "places": [ {caller_name, callee_name, file_path, line_start, more_lines?, calls, may_call}, ... ],
       "more_places"?: [ "src/a.ts:12,45", ... ] },
     "not_checked"?: {
       "same_name"?: [ {name, uses, more_uses?, places?}, ... ],
