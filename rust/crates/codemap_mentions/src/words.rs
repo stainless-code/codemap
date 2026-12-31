@@ -37,10 +37,15 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
     let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
     let files: Vec<String> =
         files.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let found = read_texts(config, Some(&files), |text, named_in| {
-        let words = words_in(text, named_in, &meanings);
-        words.into_iter().map(|(word, line)| (word, named_in.to_owned(), line)).collect()
-    })?;
+    let found = read_texts(
+        config,
+        Some(&files),
+        |_| true,
+        |text, named_in| {
+            let words = words_in(text, named_in, &meanings);
+            words.into_iter().map(|(word, line)| (word, named_in.to_owned(), line)).collect()
+        },
+    )?;
     let mut first = BTreeMap::new();
     for (word, named_in, line) in found {
         let is_member = word.starts_with('.');
