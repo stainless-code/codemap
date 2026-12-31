@@ -76,6 +76,8 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 - What only codemap has is right: `aria-label` for a prop called `ariaLabel`, and two props on an imported component.
 - elk hardly imports anything, because Nuxt gives its names to every file. Codemap doesn't know those yet.
 
+**TSX in a Vue file** is read like a `.tsx` file: the scripts of the ten such files in element-plus gave the same 1,201 rows there. Only the rows that say who creates an object are more, because the component around it is a function.
+
 **Before and after.** The lists of unused exports, imports, files, functions and enum members lost no row in the four projects. 15 exported types came in that nobody uses outside their Vue file, and three imports in koel that nobody uses. A cycle in directus is gone, because one of its imports only takes a type. `affected` names the same tests for 25 files of each project.
 
 **Random edits.** An updated index had the same rows as a new one in 417 rounds with commands and 267 with a server that runs all the time: `bun rust/tasks/updates.ts components <seed> <seconds>`, with `SERVER=1` for the second. 14 of those rounds were in koel's code, the others in a small app.
