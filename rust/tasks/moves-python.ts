@@ -36,8 +36,10 @@ writeFileSync(join(root, ".codemap/config.json"), `{ "python": true }\n`);
 const sources = [
   ...new Set(
     readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter((path) => /(?:^|\/)src\/.*\.py$/.test(path))
-      .map((path) => `../${path.replace(/(^|\/)src\/.*/, "$1src")}`),
+      .filter((path) => /(?:^|\/)(?:src\/.*\.py|pyproject\.toml)$/.test(path))
+      .map((path) => path.replace(/(^|\/)src\/.*/, "$1src"))
+      .map((path) => (path.endsWith(".toml") ? dirname(path) : path))
+      .map((path) => `../${path}`),
   ),
 ];
 const settings = join(root, ".codemap/pyrightconfig.json");
