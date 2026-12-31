@@ -127,6 +127,50 @@ fn an_older_index_has_no_look() {
     }
 }
 
+/// With the same content, but as another file of the disk.
+#[test]
+fn neither_file_can_be_replaced_by_its_copy() {
+    let (world, starts) = indexed();
+    for name in ["index.db", "index.db.seen"] {
+        assert_eq!(looks_during(&starts, || drop(world.files_as_usual())), 0);
+        let place = world.at("app/.codemap").join(name);
+        let copied = world.at("copy");
+        copy(&place, &copied);
+        fs::rename(copied, place).unwrap();
+        assert!(looks_during(&starts, || drop(world.files_as_usual())) > 0, "{name}");
+    }
+}
+
+/// A look goes by what the one before it knew. Each of these is new since then.
+#[test]
+fn a_look_after_a_look_finds_what_is_new() {
+    let (world, _) = indexed();
+    let steps: [&dyn Fn(); 7] = [
+        &|| world.write("app/src/extra.ts", ""),
+        &|| world.git("app", &["config", "core.excludesFile", "../ignored"]),
+        &|| world.write("ignored", "extra.ts\n"),
+        &|| world.write("app/.gitignore", "made/\n"),
+        &|| world.write("app/made/text.txt", ""),
+        // From here on, Git lists what is in that folder.
+        &|| world.write("app/.gitignore", "nothing\n"),
+        &|| world.write("app/made/new.ts", ""),
+    ];
+    for (step, change) in steps.into_iter().enumerate() {
+        change();
+        for _ in 0..2 {
+            thread::sleep(Duration::from_millis(30));
+            let answer = world.files_as_usual();
+            // Beside, so that the next one goes by the same.
+            let [seen, aside] = [SEEN, "aside"].map(|path| world.at(path));
+            fs::rename(&seen, &aside).unwrap();
+            assert_eq!(answer, world.files_as_usual(), "{step}");
+            fs::rename(&aside, &seen).unwrap();
+        }
+    }
+    let last = world.files();
+    assert!(last.contains("made/new.ts") && !last.contains("extra.ts"), "{last}");
+}
+
 /// Somebody else's file must never be able to say that nothing has changed.
 #[test]
 fn a_state_folder_that_was_checked_in_says_nothing() {

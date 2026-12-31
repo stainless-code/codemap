@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
-use crate::threads::map_quick;
+use crate::threads::{map_quick, sort};
 use crate::{Note, Notes, Was, note_as};
 
 /// What changes whenever a file changes, or a name in a folder.
@@ -74,6 +74,13 @@ impl State {
                 .map_or(i128::MAX, |since| i128::try_from(since.as_nanos()).unwrap_or(i128::MAX)),
             is_folder: found.is_dir(),
         }
+    }
+
+    fn newest(self) -> i128 {
+        #[cfg(unix)]
+        return self.modified.max(self.changed);
+        #[cfg(not(unix))]
+        return self.modified;
     }
 
     /// Nothing for a link, where what it leads to counts as well.
@@ -209,7 +216,7 @@ impl Remembered {
         }
         let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Note)> = notes.paths.into_iter().collect();
-        notes.sort_unstable_by(|(a, _), (b, _)| in_order(a, b));
+        sort(&mut notes, |(a, _), (b, _)| in_order(a, b));
         let places = map_quick(&notes, |(path, Note { was, state })| {
             let known = state.filter(|_| *was == Was::There);
             let place = match known {
@@ -234,8 +241,15 @@ impl Remembered {
 
     /// Looks at everything again, but reads nothing, and only until something differs.
     pub fn is_same(&self) -> bool {
+        /// So many at first, because people edit the same files again and again.
+        const NEWEST: usize = 256;
         let is_same = AtomicBool::new(true);
-        map_quick(&self.places, |(path, place)| {
+        let mut places: Vec<&(Box<Path>, Place)> = self.places.iter().collect();
+        if places.len() > NEWEST {
+            let age = |(_, place): &&(_, Place)| cmp::Reverse(place.own.map(State::newest));
+            places.select_nth_unstable_by_key(NEWEST, age);
+        }
+        map_quick(&places, |(path, place)| {
             if is_same.load(Ordering::Relaxed) && Place::now(path, place.has_names) != *place {
                 is_same.store(false, Ordering::Relaxed);
             }
