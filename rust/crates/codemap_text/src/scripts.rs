@@ -13,6 +13,11 @@ pub fn is_python_manifest(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|name| PYTHON_MANIFESTS.contains(&name))
 }
 
+/// Whether a file has one of the names that decide where imports in Go lead.
+pub fn is_go_manifest(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|name| matches!(name, "go.mod" | "go.work"))
+}
+
 /// Deno reads the first one that is there.
 pub const DENO_CONFIGS: [&str; 2] = ["deno.json", "deno.jsonc"];
 

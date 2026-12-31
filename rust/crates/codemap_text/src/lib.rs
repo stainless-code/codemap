@@ -23,7 +23,8 @@ pub use near::{did_you_mean, near_pattern};
 pub use python::{PLAIN_DECORATORS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};
 pub use scripts::{
-    DENO_CONFIGS, has_python_ending, is_deno_config, is_python_manifest, runs_python,
+    DENO_CONFIGS, has_python_ending, is_deno_config, is_go_manifest, is_python_manifest,
+    runs_python,
 };
 
 /// The tokens of a file as the index stores them, for finding copied code.

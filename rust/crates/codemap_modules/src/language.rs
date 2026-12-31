@@ -3,7 +3,7 @@
 
 use rusqlite::Connection;
 
-use crate::go::{is_go_manifest, what_counts};
+use crate::go::what_counts;
 use crate::python::{is_python, layout_as_text};
 
 /// Where an import leads.
@@ -112,7 +112,7 @@ pub static PYTHON: Language = Language {
 pub static GO: Language = Language {
     name: "go",
     has: |path| path.ends_with(".go"),
-    is_manifest: is_go_manifest,
+    is_manifest: codemap_text::is_go_manifest,
     what_counts: |_, text| what_counts(text),
     // The names that a file uses decide which files of a package it needs.
     resolves_while_reading: true,
