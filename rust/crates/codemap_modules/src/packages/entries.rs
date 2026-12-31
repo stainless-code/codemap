@@ -18,7 +18,10 @@ pub(super) fn write_entries(
     is_in_workspace: bool,
 ) -> rusqlite::Result<()> {
     let name = manifest.name();
-    let is_private = manifest.is_marked_private()
+    // Somebody publishes the folder of its build, and `private` only keeps this folder
+    // from being published by mistake.
+    let is_published = manifest.fields.contains_key("publishConfig");
+    let is_private = manifest.is_marked_private() && !is_published
         || name.is_none()
         || is_in_workspace && is_of_no_use_outside(manifest);
     let mut insert = db.prepare_cached(

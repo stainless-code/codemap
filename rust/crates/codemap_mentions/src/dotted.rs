@@ -43,8 +43,12 @@ pub fn find_name_mentions(
     if own.beginnings.is_empty() {
         return Ok(Vec::new());
     }
-    let mut found =
-        read_texts(config, given, |text, named_in| mentions_in(text, named_in, &own, modules))?;
+    let mut found = read_texts(
+        config,
+        given,
+        |_| true,
+        |text, named_in| mentions_in(text, named_in, &own, modules),
+    )?;
     found.sort_unstable();
     found.dedup();
     Ok(found)
