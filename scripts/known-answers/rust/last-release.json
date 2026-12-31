@@ -2,15 +2,15 @@
   "version": "0.0.0",
   "cases": {
     "rg-affected-own-tests": {
-      "right": 1,
+      "right": 2,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "rg-affected-version": {
-      "right": 0,
+      "right": 1,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "rg-around-a-text": {
@@ -23,7 +23,7 @@
       "right": 1,
       "warned": 0,
       "silent": 0,
-      "wrong": 21
+      "wrong": 0
     },
     "rg-callers-hidden-path": {
       "right": 3,
@@ -32,9 +32,9 @@
       "wrong": 0
     },
     "rg-callers-human-size": {
-      "right": 8,
+      "right": 9,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "rg-callers-in-own-macro": {
@@ -44,15 +44,15 @@
       "wrong": 0
     },
     "rg-callers-locate": {
-      "right": 1,
+      "right": 4,
       "warned": 0,
-      "silent": 3,
+      "silent": 0,
       "wrong": 0
     },
     "rg-callers-new-of-a-type": {
-      "right": 0,
+      "right": 2,
       "warned": 0,
-      "silent": 2,
+      "silent": 0,
       "wrong": 0
     },
     "rg-callers-of-a-trait-method": {
@@ -65,13 +65,13 @@
       "right": 1,
       "warned": 0,
       "silent": 0,
-      "wrong": 1
+      "wrong": 0
     },
     "rg-callers-renamed-by-pub-use": {
-      "right": 0,
+      "right": 1,
       "warned": 0,
-      "silent": 1,
-      "wrong": 1
+      "silent": 0,
+      "wrong": 0
     },
     "rg-callers-replace-all": {
       "right": 2,
@@ -83,12 +83,12 @@
       "right": 2,
       "warned": 0,
       "silent": 0,
-      "wrong": 4
+      "wrong": 0
     },
     "rg-callers-through-pub-use": {
-      "right": 1,
+      "right": 2,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "rg-deprecated": {
@@ -116,21 +116,21 @@
       "wrong": 0
     },
     "rg-importers-of-macros": {
-      "right": 0,
+      "right": 6,
       "warned": 0,
-      "silent": 6,
+      "silent": 0,
       "wrong": 0
     },
     "rg-importers-overrides": {
-      "right": 0,
+      "right": 6,
       "warned": 0,
-      "silent": 6,
+      "silent": 0,
       "wrong": 0
     },
     "rg-importers-printer-util": {
-      "right": 0,
+      "right": 8,
       "warned": 0,
-      "silent": 8,
+      "silent": 0,
       "wrong": 0
     },
     "rg-imports-memchr": {
@@ -176,9 +176,9 @@
       "wrong": 0
     },
     "rg-ring-of-searcher": {
-      "right": 0,
+      "right": 5,
       "warned": 0,
-      "silent": 5,
+      "silent": 0,
       "wrong": 0
     },
     "rg-structs-of-printer": {
@@ -206,21 +206,21 @@
       "wrong": 0
     },
     "tokio-affected-bytes-codec": {
-      "right": 0,
+      "right": 2,
       "warned": 0,
-      "silent": 2,
-      "wrong": 0
+      "silent": 0,
+      "wrong": 1
     },
     "tokio-affected-pending": {
-      "right": 0,
+      "right": 2,
       "warned": 0,
-      "silent": 2,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-affected-read-guard": {
-      "right": 0,
+      "right": 5,
       "warned": 0,
-      "silent": 5,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-async-of-file": {
@@ -230,46 +230,46 @@
       "wrong": 0
     },
     "tokio-callers-enter-runtime": {
-      "right": 0,
+      "right": 5,
       "warned": 0,
-      "silent": 5,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-callers-in-pin": {
-      "right": 2,
+      "right": 6,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-callers-new-handed-on": {
       "right": 0,
       "warned": 0,
       "silent": 3,
-      "wrong": 14
+      "wrong": 0
     },
     "tokio-callers-num-alive-tasks": {
       "right": 2,
       "warned": 0,
       "silent": 0,
-      "wrong": 4
+      "wrong": 0
     },
     "tokio-callers-poll-write-buf": {
       "right": 1,
       "warned": 0,
       "silent": 0,
-      "wrong": 1
+      "wrong": 0
     },
     "tokio-callers-safe-delay": {
       "right": 3,
       "warned": 0,
       "silent": 0,
-      "wrong": 2
+      "wrong": 0
     },
     "tokio-callers-wheel-insert": {
       "right": 1,
       "warned": 0,
       "silent": 0,
-      "wrong": 78
+      "wrong": 0
     },
     "tokio-functions-in-a-macro": {
       "right": 2,
@@ -284,21 +284,21 @@
       "wrong": 0
     },
     "tokio-importers-repeat": {
-      "right": 0,
+      "right": 6,
       "warned": 0,
-      "silent": 5,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-importers-rwlock": {
-      "right": 0,
+      "right": 10,
       "warned": 0,
-      "silent": 10,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-importers-unconstrained": {
-      "right": 0,
+      "right": 7,
       "warned": 0,
-      "silent": 7,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-macros-of-cfg": {
@@ -326,9 +326,9 @@
       "wrong": 0
     },
     "crates-callers-by-owner-kind": {
-      "right": 0,
+      "right": 8,
       "warned": 0,
-      "silent": 8,
+      "silent": 0,
       "wrong": 0
     },
     "crates-callers-in-assert-of-a-crate": {
@@ -338,9 +338,9 @@
       "wrong": 0
     },
     "crates-callers-super-path": {
-      "right": 0,
+      "right": 3,
       "warned": 0,
-      "silent": 3,
+      "silent": 0,
       "wrong": 0
     },
     "crates-callers-version-not-found": {
@@ -350,9 +350,9 @@
       "wrong": 0
     },
     "crates-callers-workflow-filename": {
-      "right": 1,
+      "right": 2,
       "warned": 0,
-      "silent": 1,
+      "silent": 0,
       "wrong": 0
     },
     "crates-calls-by-name": {
@@ -374,21 +374,21 @@
       "wrong": 0
     },
     "crates-importers-delete-crate": {
-      "right": 0,
+      "right": 4,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "crates-importers-request-helpers": {
-      "right": 0,
+      "right": 12,
       "warned": 0,
-      "silent": 12,
-      "wrong": 0
+      "silent": 0,
+      "wrong": 1
     },
     "crates-importers-validation": {
-      "right": 0,
+      "right": 5,
       "warned": 0,
-      "silent": 5,
+      "silent": 0,
       "wrong": 0
     },
     "crates-no-unreached-files": {
@@ -416,16 +416,16 @@
       "wrong": 0
     },
     "codemap-affected-agent-tools": {
-      "right": 0,
+      "right": 2,
       "warned": 0,
-      "silent": 2,
+      "silent": 0,
       "wrong": 0
     },
     "codemap-callers-group-of": {
       "right": 7,
       "warned": 0,
       "silent": 0,
-      "wrong": 10
+      "wrong": 0
     },
     "codemap-callers-in-format": {
       "right": 4,
@@ -437,13 +437,13 @@
       "right": 2,
       "warned": 0,
       "silent": 0,
-      "wrong": 11
+      "wrong": 0
     },
     "codemap-callers-language-of": {
       "right": 6,
       "warned": 0,
       "silent": 0,
-      "wrong": 11
+      "wrong": 0
     },
     "codemap-callers-nothing-affected": {
       "right": 3,
@@ -452,15 +452,15 @@
       "wrong": 0
     },
     "codemap-callers-sql-tokens": {
-      "right": 3,
+      "right": 10,
       "warned": 0,
-      "silent": 7,
-      "wrong": 1
+      "silent": 0,
+      "wrong": 0
     },
     "codemap-callers-tsconfigs-new": {
-      "right": 0,
+      "right": 3,
       "warned": 0,
-      "silent": 3,
+      "silent": 0,
       "wrong": 0
     },
     "codemap-implementers-language": {
@@ -476,15 +476,15 @@
       "wrong": 0
     },
     "codemap-importers-frontmatter": {
-      "right": 0,
+      "right": 8,
       "warned": 0,
-      "silent": 8,
+      "silent": 0,
       "wrong": 0
     },
     "codemap-importers-lock": {
-      "right": 0,
+      "right": 8,
       "warned": 0,
-      "silent": 8,
+      "silent": 0,
       "wrong": 0
     },
     "codemap-no-unreached-files": {

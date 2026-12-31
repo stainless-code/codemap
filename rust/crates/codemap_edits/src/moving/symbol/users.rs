@@ -578,7 +578,7 @@ impl Users<'_> {
     }
 }
 
-fn check_stuck(stuck: &[String], keeps_export: bool) -> Result<(), Problem> {
+pub(super) fn check_stuck(stuck: &[String], keeps_export: bool) -> Result<(), Problem> {
     const MOST: usize = 3;
     if stuck.is_empty() {
         return Ok(());

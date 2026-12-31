@@ -100,16 +100,8 @@ impl Plan {
         Ok(plan)
     }
 
-    /// "Nothing is left to check" would be wrong for a file whose users nobody corrects.
     fn check_languages(&self, ask: &Ask) -> Result<(), Problem> {
-        for MovedFile { from, .. } in &self.files {
-            if let Some(language) = ask.unmoved_language(from) {
-                return refuse(format!(
-                    "{from}: codemap can't say yet what else has to change when a {language} file moves."
-                ));
-            }
-        }
-        Ok(())
+        self.files.iter().try_for_each(|file| check_language(ask, &file.from))
     }
 
     /// Nobody would find a file there again. One that Git tracks although a rule
@@ -282,4 +274,13 @@ fn is_hollow(folder: &Path) -> bool {
 /// Git lists the folder of one, and nothing in it.
 fn is_repository(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
+}
+
+/// "Nothing is left to check" would be wrong for a file whose users nobody corrects.
+pub(super) fn check_language(ask: &Ask, from: &str) -> Result<(), Problem> {
+    ask.unmoved_language(from).map_or(Ok(()), |language| {
+        refuse(format!(
+            "{from}: codemap can't say yet what else has to change when a {language} file moves."
+        ))
+    })
 }

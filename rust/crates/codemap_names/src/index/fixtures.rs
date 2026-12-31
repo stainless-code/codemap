@@ -82,6 +82,20 @@ impl Fixtures {
         Ok(())
     }
 
+    /// The file, and the modules that it names in `pytest_plugins`. Each of them can name
+    /// more.
+    fn with_plugins(&self, file: File) -> Vec<File> {
+        let mut all = vec![file];
+        let mut at = 0;
+        while let Some(module) = all.get(at) {
+            let plugins = self.plugins.get(module).into_iter().flatten();
+            let new: Vec<File> = plugins.filter(|one| !all.contains(one)).copied().collect();
+            all.extend(new);
+            at += 1;
+        }
+        all
+    }
+
     /// Those that count for a file, the nearest one first.
     fn settings_above(&self, path: &str) -> impl Iterator<Item = File> {
         let ends = path.match_indices('/').map(|(at, _)| at + 1).rev().chain([0]);
@@ -122,8 +136,7 @@ impl<'a> Index {
             return Some(found);
         }
         for file in std::iter::once(file).chain(self.fixtures.settings_above(texts.path(file))) {
-            let plugins = self.fixtures.plugins.get(&file).into_iter().flatten().copied();
-            for module in std::iter::once(file).chain(plugins) {
+            for module in self.fixtures.with_plugins(file) {
                 if let Some(found) = self.fixture_of(module, name, 0, look).filter(is_other) {
                     return Some(found);
                 }

@@ -10,6 +10,7 @@ mod mentions;
 mod names;
 mod pieces;
 mod plan;
+mod python;
 mod source;
 mod staying;
 mod taken;
@@ -61,11 +62,14 @@ pub(super) fn move_symbols(
     from: &str,
     symbols: &[&str],
 ) -> Result<MoveAnswer, Problem> {
-    let MoveRequest { config, to, mode, commits, keeps_export, .. } = *request;
+    let MoveRequest { config, to, keeps_export, .. } = *request;
     let _moment = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
     let ask = Ask::new(db);
     let root = paths::canonical(&config.root);
     let plan = Plan::of(&ask, config, from, symbols, to)?;
+    if ask.unfollowed_language(&plan.from) == Some("Python") {
+        return python::move_symbols(ask, request, &root, &plan);
+    }
     let modules = if plan.is_new {
         let (like, new) = (root.join(&plan.from), root.join(&plan.to));
         modules_after(config, Planned::with_file(&like, &new))
@@ -132,33 +136,53 @@ pub(super) fn move_symbols(
     }
     left_alone.extend(mentions::find(config, &root, &plan, &left_alone)?);
 
-    let conflicts = conflicts_of(&ask, &texts);
-    ask.finish()?;
-    left_alone.sort_unstable();
-    left_alone.dedup();
-    let moved: Vec<MovedFile> = leaving
-        .symbols
-        .iter()
-        .map(|symbol| MovedFile {
+    let names = leaving.symbols.iter().map(|symbol| old.name(*symbol));
+    let done = Done { texts: &texts, new_file, left_alone };
+    done.write(ask, request, &root, &plan, names)
+}
+
+/// Everything that a move changes.
+struct Done<'c> {
+    texts: &'c [(&'c Changed<'c>, String)],
+    new_file: Option<String>,
+    left_alone: Vec<LeftAlone>,
+}
+
+impl Done<'_> {
+    /// The answer, and the files if they are to be written.
+    fn write<'n>(
+        self,
+        ask: Ask,
+        request: &MoveRequest,
+        root: &Path,
+        plan: &Plan,
+        names: impl Iterator<Item = &'n str>,
+    ) -> Result<MoveAnswer, Problem> {
+        let Self { texts, new_file, mut left_alone } = self;
+        let MoveRequest { config, mode, commits, .. } = *request;
+        left_alone.sort_unstable();
+        left_alone.dedup();
+        let conflicts = conflicts_of(&ask, texts);
+        ask.finish()?;
+        let moved = names.map(|name| MovedFile {
             from: plan.from.clone(),
             to: plan.to.clone(),
-            symbol: Some(old.name(*symbol).to_owned()),
-        })
-        .collect();
-    let answer = answer_of(mode, moved, changed_names(&texts), left_alone, conflicts);
-    if !answer.conflicts.is_empty() {
-        return Ok(answer);
+            symbol: Some(name.to_owned()),
+        });
+        let answer = answer_of(mode, moved.collect(), changed_names(texts), left_alone, conflicts);
+        if !answer.conflicts.is_empty() {
+            return Ok(answer);
+        }
+        if commits {
+            let mut paths: Vec<&str> = texts.iter().map(|(file, _)| &*file.path).collect();
+            paths.extend(plan.is_new.then_some(&*plan.to));
+            check_is_clean(&config.root, &paths, &FxHashSet::default(), mode)?;
+        }
+        if mode == Mode::DryRun {
+            return Ok(answer);
+        }
+        write(root, texts, new_file.map(|text| (&*plan.to, text)), answer)
     }
-    if commits {
-        let mut paths: Vec<&str> = changed.iter().map(|file| &*file.path).collect();
-        paths.extend(plan.is_new.then_some(&*plan.to));
-        check_is_clean(&config.root, &paths, &FxHashSet::default(), mode)?;
-    }
-    if mode == Mode::DryRun {
-        return Ok(answer);
-    }
-    let new_file = new_file.map(|text| (&*plan.to, text));
-    write(&root, &texts, new_file, answer)
 }
 
 fn changed_names(texts: &[(&Changed, String)]) -> Vec<ChangedName> {

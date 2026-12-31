@@ -3,6 +3,7 @@
 use codemap_facts::Await;
 use ra_ap_syntax::ast::{self, AstNode, HasArgList, HasGenericArgs, HasLoopBody};
 use ra_ap_syntax::{SyntaxKind, SyntaxNode};
+use serde_json::Value;
 
 use crate::complexity::{Complexity, logic_of};
 use crate::walk::Walk;
@@ -17,7 +18,7 @@ impl Walk<'_> {
             }};
         }
         match node.kind() {
-            SyntaxKind::BLOCK_EXPR => self.block(|walk| walk.children(node)),
+            SyntaxKind::BLOCK_EXPR => self.block(|walk| walk.code(node)),
             SyntaxKind::LET_STMT => read!(LetStmt, Self::let_statement),
             SyntaxKind::LET_EXPR => read!(LetExpr, Self::let_expression),
             SyntaxKind::IF_EXPR => read!(IfExpr, Self::if_expression),
@@ -34,7 +35,9 @@ impl Walk<'_> {
                 walk.nested(|walk| walk.maybe(one.loop_body().as_ref()));
             }),
             SyntaxKind::FOR_EXPR => read!(ForExpr, Self::for_loop),
-            SyntaxKind::CLOSURE_EXPR => read!(ClosureExpr, Self::closure),
+            SyntaxKind::CLOSURE_EXPR => {
+                read!(ClosureExpr, |walk: &mut Self, one| walk.closure(one, None));
+            }
             SyntaxKind::BIN_EXPR => read!(BinExpr, Self::binary),
             SyntaxKind::CALL_EXPR => read!(CallExpr, Self::call),
             SyntaxKind::METHOD_CALL_EXPR => read!(MethodCallExpr, Self::method_call),
@@ -55,17 +58,39 @@ impl Walk<'_> {
         true
     }
 
+    /// What a block declares counts only in it. That of a function is a scope already.
+    fn code(&mut self, node: &SyntaxNode) {
+        let kind = self.facts.scopes[self.innermost().scope as usize].kind;
+        if matches!(kind, "module" | "namespace" | "class" | "interface") {
+            let lines = self.lines_of(node);
+            self.push("block", None, None, lines);
+            self.children(node);
+            self.around.pop();
+        } else {
+            self.children(node);
+        }
+    }
+
     fn let_statement(&mut self, one: &ast::LetStmt) {
         self.maybe(one.ty().as_ref());
         self.maybe(one.initializer().as_ref());
         self.maybe(one.let_else().as_ref());
-        self.maybe(one.pat().as_ref());
+        let given = match one.ty() {
+            Some(typ) => self.typ(&typ),
+            None => one.initializer().and_then(|value| self.value(&value)),
+        };
+        if let Some(pattern) = one.pat() {
+            self.pattern(&pattern, given.as_ref());
+        }
     }
 
     /// `if let Some(store) = find()`. The names live as long as the block around it.
     fn let_expression(&mut self, one: &ast::LetExpr) {
         self.maybe(one.expr().as_ref());
-        self.maybe(one.pat().as_ref());
+        let given = one.expr().and_then(|value| self.value(&value));
+        if let Some(pattern) = one.pat() {
+            self.pattern(&pattern, given.as_ref());
+        }
     }
 
     fn if_expression(&mut self, one: &ast::IfExpr) {
@@ -114,6 +139,7 @@ impl Walk<'_> {
 
     fn match_expression(&mut self, one: &ast::MatchExpr) {
         self.maybe(one.expr().as_ref());
+        let given = one.expr().and_then(|value| self.value(&value));
         self.count(Complexity::structure);
         self.nested(|walk| {
             for arm in one.match_arm_list().iter().flat_map(ast::MatchArmList::arms) {
@@ -121,7 +147,9 @@ impl Walk<'_> {
                     walk.count(|complexity| complexity.branches += 1);
                 }
                 walk.block(|walk| {
-                    walk.maybe(arm.pat().as_ref());
+                    if let Some(pattern) = arm.pat() {
+                        walk.pattern(&pattern, given.as_ref());
+                    }
                     walk.maybe(arm.guard().as_ref());
                     walk.maybe(arm.expr().as_ref());
                 });
@@ -131,18 +159,25 @@ impl Walk<'_> {
 
     fn for_loop(&mut self, one: &ast::ForExpr) {
         self.maybe(one.iterable().as_ref());
+        let given = one.iterable().and_then(|list| self.element(&list));
         self.branch();
         self.nested(|walk| {
-            walk.maybe(one.pat().as_ref());
+            if let Some(pattern) = one.pat() {
+                walk.pattern(&pattern, given.as_ref());
+            }
             walk.maybe(one.loop_body().as_ref());
         });
     }
 
-    fn closure(&mut self, one: &ast::ClosureExpr) {
+    /// `given` is what it gets.
+    fn closure(&mut self, one: &ast::ClosureExpr, given: Option<&Value>) {
         self.nested(|walk| {
             for param in one.param_list().iter().flat_map(ast::ParamList::params) {
                 walk.maybe(param.ty().as_ref());
-                walk.maybe(param.pat().as_ref());
+                let written = param.ty().and_then(|typ| walk.typ(&typ));
+                if let Some(pattern) = param.pat() {
+                    walk.pattern(&pattern, written.as_ref().or(given));
+                }
             }
             walk.maybe(one.ret_type().as_ref());
             walk.maybe(one.body().as_ref());
@@ -177,7 +212,14 @@ impl Walk<'_> {
             self.refer(name.syntax().text_range(), "member", false);
         }
         self.maybe(one.generic_arg_list().as_ref());
-        self.maybe(one.arg_list().as_ref());
+        for arg in one.arg_list().iter().flat_map(ast::ArgList::args) {
+            if let ast::Expr::ClosureExpr(inner) = &arg {
+                let given = self.each_of(one);
+                self.closure(inner, given.as_ref());
+            } else {
+                self.node(arg.syntax());
+            }
+        }
     }
 
     fn field(&mut self, one: &ast::FieldExpr) {

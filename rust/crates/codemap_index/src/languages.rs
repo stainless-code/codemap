@@ -244,7 +244,8 @@ impl Language for Rust {
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
-        codemap_rust::add_imports_and_tests(file.source, rows, place);
+        // Its names say which files it needs.
+        codemap_rust::extract(file.source, rows, place, false);
     }
 }
 

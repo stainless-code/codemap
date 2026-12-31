@@ -195,7 +195,7 @@ impl Modules {
                 changed.insert(file);
             }
         }
-        for file in &changed {
+        for file in changed.iter().filter(|file| !self.resolver.has_edges_from_names(file)) {
             write_edges(db, file)?;
             if self.resolver.has_platforms(file) {
                 imports::write_platform_edges(db, file, &indexed)?;

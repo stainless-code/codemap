@@ -168,7 +168,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
     -- `tool = "app.cli:main"` says what it takes, and tests are read by pytest.
     AND m.path NOT IN (
-      SELECT path FROM temp.name_mentions WHERE is_note = 0 AND name IS NOT NULL AND name <> '*'
+      SELECT path FROM temp.name_mentions
+      WHERE is_note = 0 AND name IS NOT NULL AND name <> '*' AND named_in <> path
     )
     AND m.place NOT GLOB '*/conftest.py'
     AND NOT (

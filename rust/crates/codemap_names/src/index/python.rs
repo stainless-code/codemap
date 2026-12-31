@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use codemap_text::PYTHON_BUILTINS;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -52,12 +53,13 @@ pub(crate) enum Thing<'a> {
 
 const SPECIFIERS: &str = "
     SELECT s.file_path, s.local_name, s.source, s.imported_name, i.resolved_path,
-           coalesce((
+           -- Only a lazy import stands in a function.
+           IIF(i.kind <> 'lazy', 0, coalesce((
              SELECT o.local_id FROM scopes o
              WHERE o.file_path = s.file_path AND o.kind IN ('function', 'method')
                AND i.line_number BETWEEN o.line_start AND o.line_end
              ORDER BY o.line_start DESC, o.local_id DESC LIMIT 1
-           ), 0)
+           ), 0))
     FROM files f
     CROSS JOIN import_specifiers s ON s.file_path = f.path
     CROSS JOIN imports i ON i.id = s.import_id
@@ -71,7 +73,7 @@ impl Python {
             imports: FxHashMap::default(),
             stars: FxHashMap::default(),
             stubs: None,
-            builtins: BUILTINS.iter().map(|name| texts.name(name)).collect(),
+            builtins: PYTHON_BUILTINS.iter().map(|name| texts.name(name)).collect(),
             loaded: Rc::clone(loaded),
         }
     }
@@ -251,32 +253,3 @@ impl<'a> Index {
         at_top.clone().find(is_code).or_else(|| at_top.next())
     }
 }
-
-#[rustfmt::skip]
-const BUILTINS: &[&str] = &[
-    "ArithmeticError", "AssertionError", "AttributeError", "BaseException", "BaseExceptionGroup",
-    "BlockingIOError", "BrokenPipeError", "BufferError", "BytesWarning", "ChildProcessError",
-    "ConnectionAbortedError", "ConnectionError", "ConnectionRefusedError", "ConnectionResetError",
-    "DeprecationWarning", "EOFError", "Ellipsis", "EncodingWarning", "EnvironmentError",
-    "Exception", "ExceptionGroup", "False", "FileExistsError", "FileNotFoundError",
-    "FloatingPointError", "FutureWarning", "GeneratorExit", "IOError", "ImportError",
-    "ImportWarning", "IndentationError", "IndexError", "InterruptedError", "IsADirectoryError",
-    "KeyError", "KeyboardInterrupt", "LookupError", "MemoryError", "ModuleNotFoundError",
-    "NameError", "None", "NotADirectoryError", "NotImplemented", "NotImplementedError", "OSError",
-    "OverflowError", "PendingDeprecationWarning", "PermissionError", "ProcessLookupError",
-    "PythonFinalizationError", "RecursionError", "ReferenceError", "ResourceWarning",
-    "RuntimeError", "RuntimeWarning", "StopAsyncIteration", "StopIteration", "SyntaxError",
-    "SyntaxWarning", "SystemError", "SystemExit", "TabError", "TimeoutError", "True", "TypeError",
-    "UnboundLocalError", "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeError",
-    "UnicodeTranslateError", "UnicodeWarning", "UserWarning", "ValueError", "Warning",
-    "WindowsError", "ZeroDivisionError", "__build_class__", "__debug__", "__doc__", "__file__",
-    "__import__", "__loader__", "__name__", "__package__", "__path__", "__spec__", "abs", "aiter",
-    "all", "anext", "any", "ascii", "bin", "bool", "breakpoint", "bytearray", "bytes", "callable",
-    "chr", "classmethod", "compile", "complex", "copyright", "credits", "delattr", "dict", "dir",
-    "divmod", "enumerate", "eval", "exec", "exit", "filter", "float", "format", "frozenset",
-    "getattr", "globals", "hasattr", "hash", "help", "hex", "id", "input", "int", "isinstance",
-    "issubclass", "iter", "len", "license", "list", "locals", "map", "max", "memoryview", "min",
-    "next", "object", "oct", "open", "ord", "pow", "print", "property", "quit", "range",
-    "reveal_type", "repr", "reversed", "round", "set", "setattr", "slice", "sorted",
-    "staticmethod", "str", "sum", "super", "tuple", "type", "vars", "zip",
-];

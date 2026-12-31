@@ -185,6 +185,28 @@ fn a_folder_that_the_settings_add_counts_for_all() {
     assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
 }
 
+/// `server/server.py` is started, and nothing says so.
+#[test]
+fn a_module_is_found_from_the_folder_where_a_program_starts() {
+    let user = "from utils.engine import make\nimport redis\ndef run():\n    make()\n    redis.connect()\n";
+    let (_folder, root) = project(&[
+        ("server/server.py", "from utils.run import run\nrun()\n"),
+        ("server/utils/run.py", user),
+        ("server/utils/engine.py", "def make():\n    pass\n"),
+        // Of `src`, all folders are packages.
+        ("src/tool/proto/redis/__init__.py", "def connect():\n    pass\n"),
+        ("src/tool/proto/redis/use.py", "import redis\ndef more():\n    redis.connect()\n"),
+        ("pyproject.toml", "[tool.setuptools.packages.find]\nwhere = [\"src\"]\n"),
+        // A package around the file is no such folder.
+        ("lib/__init__.py", ""),
+        ("lib/redis.py", "def connect():\n    pass\n"),
+        ("lib/deep/__init__.py", ""),
+        ("lib/deep/use.py", "import redis\ndef go():\n    redis.connect()\n"),
+    ]);
+    assert_eq!(callers(&root, "make"), ["server/server.py <module>", "server/utils/run.py run"]);
+    assert_eq!(callers(&root, "connect"), [""; 0]);
+}
+
 /// Such tests are started in their own folder.
 #[test]
 fn a_path_above_counts_from_the_folder_of_the_file() {
@@ -262,6 +284,15 @@ fn a_test_uses_the_fixtures_that_its_parameters_name() {
     assert_eq!(callers(&root, "mail"), [""; 0]);
     write(&root, "conftest.py", "pytest_plugins = [\"tests.more\"]\n");
     assert_eq!(callers(&root, "mail"), ["tests/test_mail.py test_mail"]);
+
+    // A module that is named there names more of them.
+    write(&root, "tests/deep.py", "import pytest\n@pytest.fixture\ndef stamp(mail): pass\n");
+    write(&root, "tests/test_stamp.py", "def test_stamp(stamp): pass\n");
+    assert_eq!(callers(&root, "stamp"), [""; 0]);
+    let more =
+        "import pytest\npytest_plugins = [\"tests.deep\"]\n@pytest.fixture\ndef mail(): pass\n";
+    write(&root, "tests/more.py", more);
+    assert_eq!(callers(&root, "stamp"), ["tests/test_stamp.py test_stamp"]);
 
     // A new conftest.py comes between, and goes again.
     write(&root, "tests/web/more/conftest.py", "");

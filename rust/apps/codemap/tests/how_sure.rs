@@ -813,3 +813,82 @@ fn a_build_can_have_a_folder_for_each_format() {
     assert_eq!(list(&root, "unreached-files", "", &of_files), ["src/dead.ts no no_use_found"]);
     assert_eq!(list(&root, "unimported-exports", "", &["name", "used"]), ["more no"]);
 }
+
+/// Both lists know it, also behind a file that only passes everything on.
+#[test]
+fn a_module_that_is_offered_as_a_name_offers_what_it_passes_on() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"lists","main":"index.ts","files":["index.ts"]}"#,
+        "index.ts": "export * from \"./keys\";\n",
+        "keys.ts": "export * as helpers from \"./helpers\";\n",
+        "helpers/index.ts": "export * from \"./has\";\nexport function own() {}\n",
+        "helpers/has.ts": "export function has() {}\n",
+        "dead.ts": "export function dead() {}\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport \".\";\nimport \"./dead\";\ntest(\"a\", () => {});\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let words = &["file_path", "name", "used"];
+        assert_eq!(list(&root, recipe, "", words), ["dead.ts dead no"], "{recipe}");
+    }
+}
+
+/// Through two barrels, `inner.lib.used()` says what it takes, and `print(inner.lib)`
+/// doesn't. An export that nobody takes is in both lists in either case.
+#[test]
+fn what_nobody_takes_from_a_module_in_a_module_is_in_both_lists() {
+    let (_folder, root) = project(&json!({
+        "sure/lib.ts": "export function used() {}\nexport function spare() {}\n",
+        "sure/inner.ts": "export * as lib from \"./lib\";\n",
+        "sure/index.ts": "export * as inner from \"./inner\";\n",
+        "open/lib.ts": "export function some() {}\n",
+        "open/inner.ts": "export * as lib from \"./lib\";\n",
+        "open/index.ts": "export * as inner from \"./inner\";\n",
+        "app.ts": "import { inner } from \"./sure\";\nimport { inner as other } from \"./open\";\ninner.lib.used();\nconsole.log(other.lib);\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let words = &["file_path", "name", "used", "why", "seen_at"];
+        let expected =
+            ["open/lib.ts some unknown handed_on app.ts:4", "sure/lib.ts spare no no_use_found -"];
+        assert_eq!(list(&root, recipe, "include_uncertain=1", words), expected, "{recipe}");
+    }
+}
+
+/// Its folder is loaded by the tool, and the test imports only one of the two.
+#[test]
+fn a_migration_runs_both_ways() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "db/migrations/1-visits.ts": "export function up() {}\nexport function down() {}\nexport function help() {}\n",
+        "db/other.ts": "export function up() {}\nexport function down() {}\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport { up } from \"./db/migrations/1-visits\";\nimport { up as other } from \"./db/other\";\ntest(\"a\", () => { up(); other(); });\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let words = &["file_path", "name", "used"];
+        assert_eq!(
+            list(&root, recipe, "", words),
+            ["db/migrations/1-visits.ts help no", "db/other.ts down no"],
+            "{recipe}"
+        );
+    }
+}
+
+/// Its folder is empty in a clone, and codemap never reads it.
+#[test]
+fn a_list_of_unused_code_names_the_submodules() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        ".gitmodules": "[submodule \"ee\"]\n\tpath = src/ee\n\turl = https://example.com/ee\n",
+        "src/a.ts": "export const a = 1;\n",
+    }));
+    let commit = "160000,bfd3616d748c40c55abcc674c3caae6a63271841,src/ee";
+    let git = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["update-index", "--add", "--cacheinfo", commit])
+        .output();
+    assert!(git.unwrap().status.success());
+    let expected = "This list is unsafe: `src/ee` is a submodule of Git, whose code codemap doesn't read, so what only it uses is listed as unused.";
+    let answer = codemap(&root, &["query", "--recipe", "unreached-files"]);
+    assert!(answer.err.contains(expected), "{}", answer.err);
+    let answer = codemap(&root, &["query", "--recipe", "files-largest"]);
+    assert!(!answer.err.contains("submodule"), "{}", answer.err);
+}

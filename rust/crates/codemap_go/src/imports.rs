@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use codemap_facts::{Import, ImportKind, ImportedName};
 use gosyn::ast;
+use rustc_hash::FxHashSet;
 
 use crate::names::Package;
 use crate::walk::Walk;
@@ -110,7 +111,37 @@ impl<'a> Walk<'a> {
             kind,
         });
         let import = self.facts.imports.len() - 1;
-        self.packages.insert(local, Package { path: source, import });
+        if local == "*" {
+            self.dot_imports.push(import);
+        } else {
+            self.packages.insert(local, Package { path: source, import });
+        }
+    }
+
+    /// `import . "x"` brings the public names of a package, and nothing at a use of one
+    /// says where it is from. Those that no package of the project has can be from any.
+    pub(crate) fn add_names_of_dot_imports(&mut self, package: &str) {
+        if self.dot_imports.is_empty() {
+            return;
+        }
+        let own = self.facts.symbols.iter().filter(|one| one.parent.is_none() && one.scope == 0);
+        let own: FxHashSet<&str> = own.map(|one| one.name).collect();
+        let mut names: Vec<&str> = self.own_names.iter().copied().collect();
+        names.retain(|name| name.starts_with(char::is_uppercase) && !own.contains(name));
+        names.sort_unstable();
+        for name in names {
+            if !self.project.siblings_with(package, name).is_empty() {
+                continue;
+            }
+            let source = |import: usize| &*self.facts.imports[import].source;
+            let declares =
+                |&import: &usize| !self.project.files_with(source(import), name).is_empty();
+            let mut from: Vec<usize> = self.dot_imports.iter().copied().filter(declares).collect();
+            if from.is_empty() {
+                from.clone_from(&self.dot_imports);
+            }
+            self.taken.extend(from.into_iter().map(|import| (import, name, name)));
+        }
     }
 
     /// The files that this one needs: those behind its imports, and those of its own
