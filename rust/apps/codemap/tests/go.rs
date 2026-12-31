@@ -81,6 +81,20 @@ fn what_needs_links_says_that_nobody_follows_them() {
     }
 }
 
+/// A `package` clause and the imports of others would have to change with it.
+#[test]
+fn files_of_go_do_not_move() {
+    let (_folder, root) = GO.project(true);
+    for (from, to) in [("app/save.go", "api/save.go"), ("app", "api")] {
+        for how in ["--yes", "--dry-run"] {
+            let answer = codemap(&root, &["move", from, to, how]);
+            assert_eq!(answer.code, Some(1), "{from} {how}: {}", answer.out);
+            assert!(answer.err.contains("when a Go file moves"), "{from}: {}", answer.err);
+        }
+    }
+    assert!(root.join("app/save.go").exists() && !root.join("api").exists());
+}
+
 #[test]
 fn files_of_go_are_not_edited() {
     let (_folder, root) = GO.project(true);

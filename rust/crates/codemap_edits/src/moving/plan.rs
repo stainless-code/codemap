@@ -74,7 +74,7 @@ impl Plan {
             return refuse(format!("{to} is there already."));
         }
         let mut plan = Self {
-            files: vec![MovedFile { from: from.clone(), to: to.clone() }],
+            files: vec![MovedFile { from: from.clone(), to: to.clone(), symbol: None }],
             from,
             to,
             is_folder,
@@ -93,10 +93,23 @@ impl Plan {
         } else {
             plan.check_is_free(&real)?;
         }
+        plan.check_languages(ask)?;
         plan.check_ignored(&real)?;
         let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
         plan.new_places = places.collect();
         Ok(plan)
+    }
+
+    /// "Nothing is left to check" would be wrong for a file whose users nobody corrects.
+    fn check_languages(&self, ask: &Ask) -> Result<(), Problem> {
+        for MovedFile { from, .. } in &self.files {
+            if let Some(language) = ask.unmoved_language(from) {
+                return refuse(format!(
+                    "{from}: codemap can't say yet what else has to change when a {language} file moves."
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Nobody would find a file there again. One that Git tracks although a rule
@@ -136,8 +149,11 @@ impl Plan {
         if let Some(inner) = listed.iter().find(|path| is_repository(&real.join(path))) {
             return refuse(format!("{inner} is a Git repository of its own."));
         }
-        let new_place =
-            |path: String| MovedFile { to: format!("{to}{}", &path[from.len()..]), from: path };
+        let new_place = |path: String| MovedFile {
+            to: format!("{to}{}", &path[from.len()..]),
+            from: path,
+            symbol: None,
+        };
         self.files = listed.into_iter().map(new_place).collect();
         self.is_new_spelling = is_free(&real.join(from), &real.join(to)) && real.join(to).exists();
         if self.is_new_spelling {

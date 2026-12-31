@@ -2,18 +2,18 @@
   "tools": [
     {
       "name": "move",
-      "description": "Moves or renames a file or a folder and corrects every import that leads to it or is in it. The new ones are written like the old ones, by an alias or relative. All of it or nothing: look first with `dry_run`, then write with `yes`. `left_alone` names places that aren't imports, such as a path in package.json: change those yourself.",
+      "description": "Moves or renames a file or a folder and corrects every import that leads to it or is in it. With `#name` behind the file, only this declaration goes to another file, with its imports, and all importers follow (TypeScript, JavaScript). The new imports are written like the old ones, by an alias or relative. All of it or nothing: look first with `dry_run`, then write with `yes`. `left_alone` names places that aren't imports, such as a path in package.json: change those yourself.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
-            "description": "The file or the folder.",
+            "description": "The file or the folder, or `src/a.ts#name` for one declaration (several: `#one,two`).",
             "type": "string",
             "minLength": 1
           },
           "to": {
-            "description": "Its new path. A folder with / at its end keeps the name of the file.",
+            "description": "Its new path. A folder with / at its end keeps the name of the file. For a declaration, the file that gets it: new or there already.",
             "type": "string",
             "minLength": 1
           },
@@ -23,6 +23,10 @@
           },
           "yes": {
             "description": "Moves it and writes the files.",
+            "type": "boolean"
+          },
+          "keep_export": {
+            "description": "For a declaration: the old file still exports it.",
             "type": "boolean"
           },
           "commit_message": {

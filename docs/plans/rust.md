@@ -95,6 +95,20 @@ trait Language {
 | **2. Linked**    | `impact`, importers, cycles, unused code, `affected`, gates                                                     | The rules of the language for modules and names, and [known answers](../../scripts/known-answers/README.md)     |
 | **3. Typed**     | `api.save()` leads to one method                                                                                | Facts from the compiler of the language, for example an imported [SCIP](https://github.com/scip-code/scip) file |
 
+### When a language is done
+
+Quality comes before the number of languages. Each one stays behind its setting, and no public page names it, until all of this is true. The numbers stand in the README of its crate, with the date and the projects.
+
+1. **No wrong answer is stated as certain.** What codemap can't know is `possibly`, `unknown` or `null`, with the reason. A call that only has the right name never becomes a link.
+2. **Known answers by another judge** (the compiler, the language's own tools, reading) were there before the code, from real projects of different kinds, and all of them hold.
+3. **An outside check** by somebody who didn't build it, in projects that no rule was made for: at least 98 % right for `impact`, `affected` misses no test without saying so, and at least 95 % right for lists of unused code. For those lists, also how much they miss: an empty list is always right.
+4. **An update gives what a new index gives,** in random edits with this language, also with a server and with commands in a row.
+5. **What people do most, works first.** Cases are sorted by how often they occur in real projects. A curiosity gets "not sure" and a line in the README, not a rule.
+6. **It costs nothing where it isn't used,** and in its own projects the time and memory are measured.
+7. **Each answer says the level** if it is below 2, so nobody takes a list by name for a list of callers.
+
+One language at a time in each lane: the next one starts when the last one is done, or when we decide to leave it at its level.
+
 ### What a second linked language needed
 
 Python is the first language beside JavaScript whose imports and names are followed. This is what the code knew only for JavaScript, and what Go and Rust will find. What Python answers now is in [its README](../../rust/crates/codemap_python/README.md#what-works).
@@ -329,7 +343,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **New**
 
 - **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
-- **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused.
+- **`codemap move <file>#<name> <other file>`** takes one declaration to another file, with its comments and imports. Everybody who imports it follows. It refuses if the code would mean something else there, or if a value would be missing while the files load. `--keep-export` keeps the name in the old file.
+- **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused. `'#size'` and `size` both find `#size`, also in `show` and `impact`.
 - **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
 - **`./View.jsx` leads to `View.tsx`,** as in TypeScript.

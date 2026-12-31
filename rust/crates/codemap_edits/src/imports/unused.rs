@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::names::{Specifier, without};
 use super::{set, without_edit_columns};
+use crate::jsx::{Calls, Way};
 use crate::line_edits::byte_at;
 use crate::rename::skipped::uses_type_in_docs;
 use crate::rows::{Row, text, whole_number};
@@ -368,29 +369,12 @@ fn find_statement<'s, 'a>(
     is_alone.then_some(import)
 }
 
-/// `React` and what else JSX becomes a call of. Comments go before the tsconfig.
+/// `React` and what else JSX becomes a call of.
 fn names_for_jsx(comments: &str, options: &Jsx) -> FxHashSet<String> {
-    static PRAGMA: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"@(jsxRuntime|jsxImportSource|jsxFrag|jsx)\s+([\w$.@/-]+)")
-            .expect("a valid pattern")
-    });
-    let pragma = |name: &str| {
-        let mut all = PRAGMA.captures_iter(comments);
-        all.find(|found| &found[1] == name).map(|found| found[2].to_owned())
-    };
-    let runtime = pragma("jsxRuntime");
-    let factory = pragma("jsx");
-    let is_automatic = runtime.as_deref() == Some("automatic")
-        || pragma("jsxImportSource").is_some()
-        || (runtime.as_deref() != Some("classic")
-            && factory.is_none()
-            && matches!(options.mode.as_deref(), Some("react-jsx" | "react-jsxdev" | "preserve")));
-    if is_automatic {
-        return FxHashSet::default();
+    let calls = Calls::of(comments, options);
+    if calls.way == Way::Classic {
+        calls.first_names().map(str::to_owned).into_iter().collect()
+    } else {
+        FxHashSet::default()
     }
-    let namespace = options.namespace.clone().unwrap_or_else(|| "React".to_owned());
-    let factory = factory.or_else(|| options.factory.clone()).unwrap_or_else(|| namespace.clone());
-    let fragment = pragma("jsxFrag").or_else(|| options.fragment.clone()).unwrap_or(namespace);
-    let first_part = |name: String| name.split('.').next().unwrap_or_default().to_owned();
-    [factory, fragment].into_iter().map(first_part).collect()
 }

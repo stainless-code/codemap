@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -13,6 +12,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 import { CODE, Compiler, makeCopy } from "./compiler";
+import { indexFaults } from "./index-check";
 
 const [project, folder, seed, count, indexEvery = "1"] = process.argv.slice(2);
 if (!project || !folder || !seed || !count) {
@@ -30,7 +30,6 @@ Exit code 1 if something is wrong.`,
 const PROGRAM =
   process.env.CODEMAP_PROGRAM ??
   resolve(import.meta.dirname, "../target/fast/codemap");
-const COMPARE = resolve(import.meta.dirname, "compare.ts");
 mkdirSync(folder, { recursive: true });
 const root = join(realpathSync(folder), basename(project));
 const WITH_SCRIPTS = /\.(?:vue|svelte)$/;
@@ -239,30 +238,8 @@ function fault(what: string, lines: readonly string[]): void {
 }
 
 function checkIndex(what: string): void {
-  const updated = join(root, ".codemap/index.db");
-  const kept = join(resolve(folder), "updated.db");
-  execFileSync(PROGRAM, ["query", "SELECT count(*) FROM files"], {
-    cwd: root,
-    stdio: "ignore",
-  });
-  for (const end of ["", "-wal", "-shm"]) {
-    if (existsSync(updated + end)) renameSync(updated + end, kept + end);
-  }
-  execFileSync(PROGRAM, ["--full"], { cwd: root, stdio: "ignore" });
-  const { status, stdout } = spawnSync(
-    process.execPath,
-    [COMPARE, updated, kept],
-    { encoding: "utf8", maxBuffer: 2 ** 28 },
-  );
-  // Its key has the number of the element around, which an update changes.
-  const wrong = stdout
-    .split("\n")
-    .filter(
-      (line) => / differ /.test(line) && !/^\s*jsx_attributes:/.test(line),
-    );
-  if (status !== 0 && wrong.length > 0) {
-    fault(`the index after ${what}`, stdout.split("\n"));
-  }
+  const wrong = indexFaults(root, PROGRAM);
+  if (wrong.length > 0) fault(`the index after ${what}`, wrong);
 }
 
 /** Without an install, only the settings of the old place may find them. */
