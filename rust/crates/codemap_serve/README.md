@@ -49,6 +49,8 @@ An agent works in one worktree, and its server was started in another. So every 
 
 A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it. If a run was just writing there, `git worktree remove` can end with `Directory not empty`. The run ends at once, but Git has forgotten the worktree and left its files, so somebody has to delete them. If only the state folder is left, the server deletes what codemap wrote, by the names in its `.gitignore`, and then the folder if nothing else is in it. **Nothing brings a deleted worktree back:** only a command that begins, or a question, makes a state folder (`state::prepare_in`). Every run, watcher, lock and log only writes into one that is there.
 
+**The folder in which it was started** can be deleted, also on Windows: a server goes to the top of the disk as soon as it knows its paths (`program::leave_this_folder`), and a codemap that waits for a pinned one does, too. What else stands there isn't ours: the program that started the server, Node.js if it came from npm, and `codemap.exe` itself if it is installed in that folder.
+
 **Another one in the same place** is noticed by its `.git` file: when the settings were read, during a run, before the answer goes out, and with the next question. It gets settings, index and watcher of its own.
 
 **At most two index runs at once,** for all worktrees together (`runs.rs`). A run that a question waits for begins before one from a watcher.
