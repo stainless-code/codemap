@@ -301,8 +301,13 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact` names what still imports or passes on something that nobody uses,** because those lines break when it's deleted: `2 lines in 2 files still import it or pass it on, and break without it, first src/b.ts:1.`
 - **`affected` takes `a.test.mjs` for a test,** and `.cjs`, `.mts` and `.cts`, also when it has no `describe`, `it` or `test`. It used to say that no test file imports the change.
 - **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
-- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it. `changes` names such imports as possible uses, where it said "no use outside of tests found".
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
+
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
 
 **Updates of packages**
 

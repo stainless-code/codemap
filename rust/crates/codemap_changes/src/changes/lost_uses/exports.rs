@@ -8,6 +8,7 @@ use super::{Export, LostUse, Search, Users, read_grouped};
 use crate::changes::Problem;
 use crate::changes::compare::Side;
 use crate::changes::exports::PackageEntries;
+use crate::changes::open_aliases::OpenAliases;
 use crate::changes::unread::Sought;
 use crate::changes::uses::{Used, Uses, find_uses};
 use crate::sql::{list, rows};
@@ -76,7 +77,8 @@ impl Search<'_, '_> {
 
         let unused = self.find_unused(&old_places, candidates)?;
         let olds = read_declared(before.db, unused.iter().map(|unused| &unused.old))?;
-        let old_uses = find_uses(before, &used(olds.values()), &IndexSet::new())?;
+        let old_uses =
+            find_uses(before, &used(olds.values()), &IndexSet::new(), &OpenAliases::default())?;
         let old_uses: FxHashMap<&Export, Uses> =
             olds.keys().zip(old_uses.into_iter().map(|found| found.uses)).collect();
         let old_imports = Imports::read(before.db, olds.values())?;
@@ -135,8 +137,12 @@ impl Search<'_, '_> {
         if not_imported.is_empty() {
             return Ok(Vec::new());
         }
-        let uses =
-            find_uses(now, &used(not_imported.iter().map(|(_, one, _)| one)), &IndexSet::new())?;
+        let uses = find_uses(
+            now,
+            &used(not_imported.iter().map(|(_, one, _)| one)),
+            &IndexSet::new(),
+            &OpenAliases::default(),
+        )?;
         let unused = not_imported.into_iter().zip(uses).filter_map(|(one, found)| {
             let (old, declared, importers) = one;
             let users = Users::new(now, paths_of(&found.uses).chain(importers));
