@@ -130,8 +130,7 @@ impl<'a> Resolver<'a> {
             }
             Thing::Outside(importer, source) => {
                 let texts = &*self.receivers.members.texts;
-                let (importer, source) = (texts.path(importer), texts.name_text(source));
-                let is_library = self.libraries.is_library(importer, source);
+                let is_library = self.libraries.has_module(importer, source, texts);
                 Answer { kind: Some(if is_library { "library" } else { "unresolved" }), ..UNKNOWN }
             }
             // A module can't be called.
