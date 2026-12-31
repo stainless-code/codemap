@@ -381,6 +381,11 @@ interface Uses {
 interface PossibleUses {
   count: number;
   first: Place[];
+  /**
+   * Imports such as `$lib/api` that lead to no file. The uses are there if they
+   * mean this one.
+   */
+  through_unresolved?: string[];
 }
 
 /** Which test comes next to code that no test uses. */
@@ -406,7 +411,10 @@ interface UnknownFacts {
   not_parsed: string[];
   not_in_base_index: string[];
   outside_project: number;
+  /** In the changed files. */
   unresolved_imports: UnresolvedImport[];
+  /** In other files, and they may mean a changed one. */
+  may_import_change?: UnresolvedImport[];
   is_coverage_measured: boolean;
 }
 

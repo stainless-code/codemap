@@ -411,7 +411,7 @@ With `--json`, the entries are in `list`. `left_out` says how many `--limit` cut
 | Renamed | `renamed_from` | Only for a class with methods. A function with another name is one removed and one added |
 | Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
 | Uses | `used_in` | `places` has each place that calls or names it, with `file_path` and `line_start`, without tests and imports. `files_outside_change` counts the files that the change doesn't touch. `through` names the base class or interface whose uses count too |
-| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module. `count` says how many, and `first` has some of the places |
+| Possible uses | `possible_uses` | Calls of that name on an unknown class, files that take the whole module, or imports that lead to no file and may mean this one. `count` says how many, and `first` has some of the places. `through_unresolved` has the texts of those imports, such as `$lib/api` before an install |
 | Size | `lines`, `cognitive_complexity` | `base` and `now`. `position_pct` is the [part of the functions](#numbers-with-context) outside of tests with a smaller value |
 | Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file: its `file_path`, and how many `imports` away it is |
 | Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
@@ -433,7 +433,7 @@ Beside the list, JSON has:
 | `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
 
 ### Which settings count
 

@@ -30,7 +30,7 @@ pub struct NearestTest {
 #[serde(untagged)]
 #[schemars(with = "Option<NearestTest>")]
 pub enum Nearest {
-    /// A test uses it, or it is a type.
+    /// A test uses it, it is a type, or nobody can tell.
     #[default]
     Unasked,
     /// No test reaches its file. `null` as JSON.

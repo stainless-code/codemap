@@ -1351,6 +1351,13 @@
           "items": {
             "$ref": "#/$defs/Place"
           }
+        },
+        "through_unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Imports such as `$lib/api` that lead to no file. The uses are there if they\nmean this one."
         }
       },
       "required": [
@@ -1454,7 +1461,15 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/UnresolvedImport"
-          }
+          },
+          "description": "In the changed files."
+        },
+        "may_import_change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnresolvedImport"
+          },
+          "description": "In other files, and they may mean a changed one."
         },
         "is_coverage_measured": {
           "type": "boolean"
