@@ -167,7 +167,7 @@ fn answer(
         let place = question.in_path.unwrap_or("the index");
         let mut nowhere = Vec::new();
         for name in missing {
-            let places = question.in_path.is_none().then(|| where_written(name, project, db));
+            let places = question.in_path.is_none().then(|| where_written(name, project, db, None));
             match places.flatten() {
                 Some(places) => {
                     warnings.push(format!("No definition of \"{name}\" in {place}, but {places}"));

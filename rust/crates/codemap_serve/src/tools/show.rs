@@ -35,6 +35,6 @@ pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<An
     if source {
         found.add_sources(&open.db, root).map_err(broken)?;
     }
-    found.explain(&lookup, &call.config, &open.db);
+    found.explain(&lookup, &call.config, &open.db, &|| open.files.get(&call.config));
     Ok(Answer::json(js::stringify(&found)).with(open))
 }

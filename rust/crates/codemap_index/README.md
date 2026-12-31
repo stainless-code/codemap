@@ -37,6 +37,8 @@ It lives only in the memory of the server. Several questions compare side by sid
 
 The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
 
+With the same state it also remembers which files Git lists (`KnownFiles`), once somebody has asked. `show` needs them for a name that no symbol has, to say which lines of code have it. If Git lists files in too many folders that codemap leaves out, such as a `vendor` that nobody ignores, nobody would notice a new one there. Then Git is asked each time.
+
 ### An answer that only needs some files
 
 ```rust
