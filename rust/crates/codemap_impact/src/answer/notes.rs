@@ -267,6 +267,8 @@ pub(super) fn unresolved_subtypes_note(name: &str, found: &[(String, Place)]) ->
     Some(format!("`{subtype}` in {place}{more} {verb} a `{name}` that codemap can't resolve."))
 }
 
+pub(super) const OFFERED_BY_NUXT: &str = "Nuxt gives all files what this one exports, without an import, and codemap doesn't see such uses.";
+
 pub(super) fn imported_by_itself_note(name: &str) -> String {
     format!(
         "Nuxt or `unplugin-auto-import` can make `{name}` known without an import, and codemap doesn't see such uses."

@@ -21,6 +21,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::affected::{name_places, possible_loads_of};
+use crate::by_framework::offered_by_nuxt;
 use crate::conditions::conditional_imports_of;
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
@@ -603,6 +604,9 @@ fn check_importers(
                 "{} may load this file too, by a name that is only known when the code runs.",
                 name_places(&loads)
             ));
+        }
+        if offered_by_nuxt(db, &[file])?.is_some() {
+            notes.push(notes::OFFERED_BY_NUXT.to_owned());
         }
         if let Some(project) = project {
             let imports = conditional_imports_of(db, &project.root, std::slice::from_ref(file))?;
