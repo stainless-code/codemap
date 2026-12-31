@@ -1,11 +1,11 @@
 """Whether the lists of unused code are right about Python, and what they miss. Without
 codemap: Python's own `ast` says who takes a name.
 
-usage: findings-python.py <program> <project folder> [--rows | --missing [count]]
+usage: findings-python.py <program> <project folder> [--rows] [--missing [count]]
 
 --rows     each row with "no", and what speaks against it
 --missing  names that look unused here and that no list has, by the reason of codemap,
-           with a random sample to read
+           with a random sample to read, or with all for a high count
 Without either, only the counts.
 """
 
@@ -49,6 +49,7 @@ class File(ast.NodeVisitor):
         self.taken = []  # (module as written, level, name)
         self.modules = {}  # local name of a module: its full name
         self.attributes = collections.Counter()
+        self.loaded = collections.defaultdict(set)  # local name: the ends of the texts that loaded it
         self.pairs = set()  # (what stands before the dot, name)
         self.names = collections.Counter()
         self.texts = set()
@@ -82,6 +83,17 @@ class File(ast.NodeVisitor):
             self.taken.append((one.name, 0, ""))
             self.modules[one.asname or one.name.split(".")[0]] = one.name
 
+    def visit_Assign(self, node: ast.Assign) -> None:
+        # `tools = load("core.tools")` and `load(ROOT / "core" / "tools.py")`
+        if isinstance(node.value, (ast.Call, ast.IfExp)) and len(node.targets) == 1:
+            target = node.targets[0]
+            name = getattr(target, "id", getattr(target, "attr", None))
+            texts = [n.value for n in ast.walk(node.value) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            named = [text for text in texts if re.fullmatch(r"[\w./-]*\.?\w+(\.py)?", text)]
+            if name and named:
+                self.loaded[name].update(re.sub(r"\.py$", "", text).replace("/", ".").split(".")[-1] for text in named)
+        self.generic_visit(node)
+
     def visit_Attribute(self, node: ast.Attribute) -> None:
         self.attributes[node.attr] += 1
         before = node.value
@@ -107,7 +119,7 @@ def read() -> tuple[dict, dict]:
     files, others = {}, collections.defaultdict(set)
     for path in out("git", "ls-files").split("\n"):
         full = os.path.join(ROOT, path)
-        if not path or not os.path.isfile(full) or os.path.getsize(full) > 1_000_000:
+        if not path or not os.path.isfile(full) or not path.endswith(".py") and os.path.getsize(full) > 1_000_000:
             continue
         try:
             text = open(full, encoding="utf-8").read()
@@ -116,11 +128,11 @@ def read() -> tuple[dict, dict]:
         if path.endswith(".py"):
             try:
                 files[path] = File(path, ast.parse(text))
-            except (SyntaxError, ValueError, RecursionError):
-                pass
-        else:
-            for word in set(re.findall(r"[A-Za-z_]\w{3,}", text)):
-                others[word].add(path)
+                continue
+            except (SyntaxError, ValueError, RecursionError) as error:
+                print("only its words are known:", path, type(error).__name__)
+        for word in set(re.findall(r"[A-Za-z_]\w{3,}", text)):
+            others[word].add(path)
     return files, others
 
 
@@ -150,6 +162,8 @@ def main() -> None:
             for before, _ in [pair for pair in f.pairs if pair[1] == name]:
                 if before == own or f.modules.get(before, "").split(".")[-1] == own:
                     found.append(f"{before}.{name} {f.path}")
+                elif own in f.loaded.get(before, ()):
+                    found.append(f"loaded {before}.{name} {f.path}")
         return found
 
     def weak(path: str, name: str) -> list[str]:
@@ -166,12 +180,14 @@ def main() -> None:
             path = row["file_path"]
             if not path.endswith(".py"):
                 continue
-            name = row.get("name") or row.get("local_name") or ""
+            name = row.get("name") or ""
             used = row.get("used", "no")
-            if used == "no":
+            if recipe == "unused-imports":
+                shown[recipe].update((path, name, row["why"]) for name in json.loads(row["unused_names"]))
+            elif used == "no":
                 shown[recipe].add((path, name, row.get("why", "")))
             else:
-                held.setdefault((path, name), f"{used} {row.get('why')}")
+                held.setdefault((path, name), (f"{used} {row.get('why')}", row.get("seen_at")))
     print("rows with no:", {recipe: len(shown[recipe]) for recipe in LISTS})
 
     if "--rows" in REST:
@@ -189,7 +205,6 @@ def main() -> None:
                 else:
                     speaks = against(path, name) + ([f"own file {files[path].names[name]}x"] if files[path].names[name] else []) + weak(path, name)
                 print(recipe[:9], path, name, why, "|", " ; ".join(speaks[:4]))
-        return
 
     seen = {(path, name) for recipe in LISTS[:2] for path, name, _ in shown[recipe]}
     unreached = {path for path, *_ in shown["unreached-files"]}
@@ -205,8 +220,8 @@ def main() -> None:
             alone = not doubt and not any(name in f.attributes or name in f.names or name in f.defined for f in files.values() if f is not file)
             nowhere += alone
             if (path, name) not in seen:
-                state = "in an unreached file" if path in unreached else held.get((path, name), "in no list")
-                missing.append((state, path, line, kind, name, "decorated" if decorated else "with a base" if based else "plain", "nowhere else" if alone else "word stands elsewhere", doubt[:2]))
+                state, at = ("in an unreached file", None) if path in unreached else held.get((path, name), ("in no list", None))
+                missing.append((state, path, line, kind, name, "decorated" if decorated else "with a base" if based else "plain", "nowhere else" if alone else "word stands elsewhere", at, doubt[:2]))
     print("unused by this check:", total, "of them the word stands nowhere else:", nowhere, "| not shown:", len(missing))
     for key, count in collections.Counter((m[0], m[5], m[6]) for m in missing).most_common(40):
         print(f"{count:5}", *key, sep=" | ")

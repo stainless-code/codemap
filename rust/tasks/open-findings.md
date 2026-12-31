@@ -32,6 +32,38 @@ A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule 
 
 In 20 of these projects, the lists `unimported-exports` and `exported-functions-without-callers` were compared for each function. Besides the 3 rows of tiptap, they differ in 29: an export that a barrel passes on to nobody is `possibly` used in the first list, because the barrel breaks without it, and has no caller in the second. Both are true.
 
+## Python: the lists of unused code
+
+Drawn by `findings-draw.py` from 409 projects with more than 3,000 stars that nobody here had used, the first five that somebody can install and the first five that are applications. Judged on 31 December 2026 over `7399942cd` with `findings-python.py`, which reads the code with Python's own `ast`, and every row with an objection by eye.
+
+| List                                 | Rows with `no` | Wrong |
+| ------------------------------------ | -------------- | ----- |
+| `unimported-exports`                 | 222            | 33    |
+| `exported-functions-without-callers` | 133            | 21    |
+| `unreached-files`                    | 6              | 4     |
+| `unused-imports`                     | 673 names      | 0     |
+
+Why a row was wrong:
+
+| Cause                                                                                                              | Rows | Projects |
+| ------------------------------------------------------------------------------------------------------------------ | ---- | -------- |
+| A module that a text loads, `tools = load("core.tools")` or `__import__(name + ".core.tools", fromlist=["cut"])`   | 36   | 1        |
+| A test of pytest in a file with another name, `_mesh_.py`, if another test imports something from that file        | 12   | 1        |
+| `from utils.a import b` in `server/utils/c.py`, if `server` has no manifest: the folder of the program isn't tried | 8    | 2        |
+| Code in a text that a program starts, `python -c "from shop.work import run"`                                      | 2    | 1        |
+
+What the lists don't show. Of the names that stand in one place of the whole project, without tests, decorators, bases and the public names of a package, about 250 aren't shown, and `unimported-exports` has 189 right rows:
+
+| Codemap's reason                | Names | What it is                                                                                                                                       |
+| ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `possibly file_not_imported`    | 81    | Scripts that somebody starts. Nothing in them is taken by a name                                                                                 |
+| `possibly named_in_text`        | 77    | 58 by one line in the settings of mypy, `"netmiko._telnetlib.telnetlib"`. Others by a word such as `'easing'` in another folder                  |
+| `unknown called_from_outside`   | 49    | Settings of Sphinx, `docs/conf.py`. Right                                                                                                        |
+| `unknown handed_on`             | 36    | Mostly `for mod in (app, tools)` in a test. A wrong one: `resource is not None`, and `monkeypatch.setattr(server.tools, "run", …)` with its name |
+| In a file that is listed itself | 5     | Right                                                                                                                                            |
+
+If the word stands elsewhere too, about 770 more plain names are open. In a sample of every ninth, most reasons were right: `register` that a loop calls on each module, `APP_NAME` of a module that a factory gets, two scripts with a `run`.
+
 ## Below the line
 
 | Finding                                                               | Projects                             | Why not                                                                                          |
