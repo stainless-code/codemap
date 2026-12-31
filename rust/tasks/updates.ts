@@ -383,7 +383,7 @@ if (isSmall) {
 
 const stateOf = (name: string) => join(folder, name);
 const NOT_COMPARED =
-  /^(indexed_at|files_listed_at|import_folders|index_settings|project_root)$/;
+  /^(indexed_at|files_listed_at|import_folders|index_settings|project_root|run)$/;
 function rowsOf(stateDir: string): Record<string, string[]> {
   const db = openCodemapDatabase(join(stateDir, "index.db"), true);
   try {

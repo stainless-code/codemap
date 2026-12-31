@@ -53,6 +53,8 @@ struct World {
     counter: u64,
     /// With settings that aren't in the project.
     options: &'static [&'static str],
+    /// For commands. A server keeps its own.
+    variables: Vec<(&'static str, PathBuf)>,
 }
 
 struct Server {
@@ -89,7 +91,8 @@ impl World {
         fs::write(&program, script).unwrap();
         fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         let path = format!("{}:{path}", tools.display());
-        let world = Self { folder, starts_of_git, path, counter: 0, options };
+        let world =
+            Self { folder, starts_of_git, path, counter: 0, options, variables: Vec::new() };
         for (path, text) in [
             ("home/.gitconfig", "[user]\nname = a\nemail = a@b\n[init]\ndefaultBranch = main\n"),
             (
@@ -153,6 +156,7 @@ impl World {
         }
         command.current_dir(self.at("app")).env("HOME", self.at("home"));
         command.env_remove("XDG_CONFIG_HOME").env("GIT_CONFIG_NOSYSTEM", "1");
+        command.envs(self.variables.iter().map(|(name, value)| (name, value)));
         command
     }
 
@@ -161,9 +165,21 @@ impl World {
         drop(self.command("git").args(args).output().unwrap());
     }
 
+    /// Without what the last look has written down. That stays for the next command.
     fn codemap(&self, args: &[&str]) -> String {
+        let [seen, aside] = ["app/.codemap/index.db.seen", "seen"].map(|path| self.at(path));
+        let has_moved = fs::rename(&seen, &aside).is_ok();
+        let said = self.codemap_as_usual(args);
+        if has_moved {
+            drop(fs::rename(&aside, &seen));
+        }
+        said
+    }
+
+    fn codemap_as_usual(&self, args: &[&str]) -> String {
         let done = self
             .command(env!("CARGO_BIN_EXE_codemap"))
+            .env("PATH", &self.path)
             .args(self.options)
             .args(args)
             .output()
@@ -623,6 +639,63 @@ fn go(seed: u64, rounds: u64, settings: &'static [&'static str], options: &[&str
         }
     }
     quick
+}
+
+/// The same with commands, which can have other variables each time. Gives how many
+/// didn't start Git.
+fn go_by_command(seed: u64, rounds: u64) -> u64 {
+    let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let mut world = World::new(&[]);
+    world.write("home/other-rules", "[core]\nexcludesFile = ~/ignored\n");
+    world.write("home/ignored", "b.ts\n");
+    world.write("other-home/.gitconfig", "[core]\nexcludesFile = ~/ignored\n");
+    world.write("other-home/ignored", "util.ts\n");
+    let environments = [
+        Vec::new(),
+        Vec::new(),
+        vec![("GIT_CONFIG_GLOBAL", world.at("home/other-rules"))],
+        vec![("HOME", world.at("other-home"))],
+    ];
+    let mut quick = 0;
+    let mut last: Vec<String> = Vec::new();
+    for round in 0..rounds {
+        thread::sleep(Duration::from_millis(
+            [0, 5, 20, 60][usize::try_from(dice.roll(4)).unwrap()],
+        ));
+        if dice.roll(3) == 0 {
+            let which = usize::try_from(dice.roll(4)).unwrap();
+            world.variables.clone_from(&environments[which]);
+            last.push(format!("environment {which}"));
+        }
+        // Often several commands follow each other.
+        for _ in 0..dice.roll(3) {
+            last.push(world.change(&mut dice));
+        }
+        for _ in 0..=dice.roll(3) {
+            fs::write(&world.starts_of_git, "").unwrap();
+            let answer = world.codemap_as_usual(&["query", "--json", ROWS]);
+            quick += u64::from(fs::read(&world.starts_of_git).unwrap().is_empty());
+            let expected = world.codemap(&["query", "--json", ROWS]);
+            assert!(
+                answer == expected,
+                "seed {seed}, round {round}, by command\nchanges: {:#?}\ncommand: {answer}\nwithout: {expected}",
+                &last[last.len().saturating_sub(8)..]
+            );
+        }
+    }
+    quick
+}
+
+#[test]
+fn a_quick_command_is_right_too() {
+    let number = |name, usual| env::var(name).map_or(usual, |given| given.parse().unwrap());
+    let (seed, rounds) = (number("SEED", 1), number("ROUNDS", 40));
+    let quick: Vec<u64> = thread::scope(|scope| {
+        let runs = [seed, seed + 1].map(|seed| scope.spawn(move || go_by_command(seed, rounds)));
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    });
+    println!("commands without Git: {quick:?} in {rounds} rounds");
+    assert!(quick.iter().all(|quick| *quick > 0), "{quick:?}");
 }
 
 #[test]

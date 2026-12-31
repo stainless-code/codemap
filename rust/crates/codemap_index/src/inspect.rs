@@ -9,6 +9,7 @@ use codemap_project::{
 use rustc_hash::FxHashSet;
 
 use crate::changes::{self, Changes, Look};
+use crate::memory::Moment;
 use crate::{fingerprint, now, settings};
 
 #[derive(Debug)]
@@ -92,16 +93,17 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    inspect_with(db, config, needs_churn, None).map(|(state, _)| state)
+    inspect_with(db, config, needs_churn, None, None).map(|(state, _)| state)
 }
 
 /// `known` is what Git has just said, if nothing has changed since. Then somebody else
-/// notes the folders. Gives what Git said.
+/// notes the folders. `earlier` is a look from before. Gives what Git said.
 pub(crate) fn inspect_with(
     db: &Connection,
     config: &Config,
     needs_churn: bool,
     known: Option<GitTree>,
+    earlier: Option<&Moment>,
 ) -> rusqlite::Result<(State, Option<GitTree>)> {
     let has_noted = known.is_some();
     let (Ok(snapshot), tree) = look_with(db, config, known)? else {
@@ -114,7 +116,7 @@ pub(crate) fn inspect_with(
         Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
         if !has_noted {
-            note_the_folders(config, tree.as_ref());
+            note_the_folders(config, tree.as_ref(), earlier);
         }
         Ok((State::Current { commit: snapshot.commit }, tree))
     }
@@ -122,15 +124,18 @@ pub(crate) fn inspect_with(
 
 /// Git opens all folders already, and this does it once more. So it is only for a look
 /// that somebody remembers: one that found nothing to do.
-fn note_the_folders(config: &Config, tree: Option<&GitTree>) {
+fn note_the_folders(config: &Config, tree: Option<&GitTree>, earlier: Option<&Moment>) {
     if !codemap_disk::is_noting() {
         return;
     }
-    match tree {
-        Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
-        Some(_) => codemap_disk::doubt(),
-        None => look_at_folders(config, &[]),
-    }
+    let Some(closed) = closed_in(tree) else { return codemap_disk::doubt() };
+    let known = earlier.and_then(|earlier| earlier.folders(config, closed));
+    look_at_folders(config, closed, known.as_ref());
+}
+
+/// The folders in which Git lists nothing. Nothing if it didn't say which.
+pub(crate) fn closed_in(tree: Option<&GitTree>) -> Option<&[String]> {
+    tree.map_or(Some(&[]), |tree| tree.closed.as_deref())
 }
 
 /// Whether the index knows the files and imports as they are now. Settings that

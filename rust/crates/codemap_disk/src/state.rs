@@ -1,19 +1,22 @@
 //! Whether everything that somebody looked at is still the same.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::threads::map_quick;
-use crate::{Notes, Was};
+use crate::{Note, Notes, Was, note_as};
 
 /// What changes whenever a file changes, or a name in a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-struct State {
+pub(crate) struct State {
     /// The disk and the number of the file on it.
     #[cfg(unix)]
     file: (u64, u64),
@@ -23,7 +26,7 @@ struct State {
     /// People can set the time above, but not this one.
     #[cfg(unix)]
     changed: i128,
-    is_folder: bool,
+    pub(crate) is_folder: bool,
 }
 
 const NANOSECONDS: i128 = 1_000_000_000;
@@ -72,6 +75,44 @@ impl State {
         }
     }
 
+    /// Nothing for a link, where what it leads to counts as well.
+    pub(crate) fn to_keep(found: &Metadata) -> Option<Self> {
+        (!found.is_symlink()).then(|| Self::of(found))
+    }
+
+    /// All but the last field, for a file. Nothing for a time that is centuries away.
+    pub(crate) fn numbers(self) -> Option<Vec<i64>> {
+        #[cfg(unix)]
+        let file = [self.file.0.cast_signed(), self.file.1.cast_signed()];
+        #[cfg(not(unix))]
+        let file = [];
+        #[cfg(unix)]
+        let times = [self.modified, self.changed];
+        #[cfg(not(unix))]
+        let times = [self.modified];
+        let mut numbers = file.to_vec();
+        numbers.push(self.size.cast_signed());
+        for time in times {
+            numbers.push(i64::try_from(time).ok()?);
+        }
+        Some(numbers)
+    }
+
+    pub(crate) fn from_numbers(
+        mut next: impl FnMut() -> Option<i64>,
+        is_folder: bool,
+    ) -> Option<Self> {
+        Some(Self {
+            #[cfg(unix)]
+            file: (next()?.cast_unsigned(), next()?.cast_unsigned()),
+            size: next()?.cast_unsigned(),
+            modified: next()?.into(),
+            #[cfg(unix)]
+            changed: next()?.into(),
+            is_folder,
+        })
+    }
+
     /// Without what changes together with the names in a folder.
     fn without_names(self) -> Self {
         if !self.is_folder {
@@ -86,10 +127,10 @@ impl State {
 
 /// A path, and behind a link also what it leads to. Nothing for what is missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Place {
-    own: Option<State>,
-    target: Option<State>,
-    has_names: bool,
+pub(crate) struct Place {
+    pub(crate) own: Option<State>,
+    pub(crate) target: Option<State>,
+    pub(crate) has_names: bool,
 }
 
 impl Place {
@@ -144,8 +185,9 @@ impl Clock {
 /// Everything that a look depended on, as it was then.
 #[derive(Debug)]
 pub struct Remembered {
-    places: Vec<(Box<Path>, Place)>,
-    has_left_out: bool,
+    /// By path.
+    pub(crate) places: Vec<(Box<Path>, Place)>,
+    pub(crate) has_left_out: bool,
 }
 
 impl Remembered {
@@ -165,10 +207,14 @@ impl Remembered {
             return None;
         }
         let has_left_out = notes.has_left_out;
-        let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
+        let mut notes: Vec<(PathBuf, Note)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-        let places = map_quick(&notes, |(path, was)| {
-            let place = Place::now(path, *was != Was::Folder);
+        let places = map_quick(&notes, |(path, Note { was, state })| {
+            let known = state.filter(|_| *was == Was::There);
+            let place = match known {
+                Some(state) => Place { own: Some(state), target: None, has_names: true },
+                None => Place::now(path, *was != Was::Folder),
+            };
             let is_sure = match (was, &place.own) {
                 (Was::Folder, _) if !place.is_folder() => false,
                 (Was::There | Was::Folder, Some(own)) => {
@@ -185,9 +231,15 @@ impl Remembered {
         Some(Self { places: places.collect::<Option<_>>()?, has_left_out })
     }
 
-    /// Looks at everything again, but reads nothing.
+    /// Looks at everything again, but reads nothing, and only until something differs.
     pub fn is_same(&self) -> bool {
-        self.changed().is_empty()
+        let is_same = AtomicBool::new(true);
+        map_quick(&self.places, |(path, place)| {
+            if is_same.load(Ordering::Relaxed) && Place::now(path, place.has_names) != *place {
+                is_same.store(false, Ordering::Relaxed);
+            }
+        });
+        is_same.into_inner()
     }
 
     /// As [`Self::is_same`]. Gives every path that isn't as it was.
@@ -196,6 +248,23 @@ impl Remembered {
             map_quick(&self.places, |(path, place)| Place::now(path, place.has_names) == *place);
         let places = self.places.iter().zip(are_same);
         places.filter(|(_, is_same)| !is_same).map(|((path, _), _)| &**path).collect()
+    }
+
+    /// The folders whose names somebody has read, each with the folders in it that are
+    /// here as well.
+    pub fn folders(&self) -> Folders<'_> {
+        let is_folder = |place: &Place| place.has_names && place.is_folder();
+        let mut folders: FxHashMap<&Path, (&Place, Vec<&OsStr>)> = FxHashMap::default();
+        for (path, place) in self.places.iter().filter(|(_, place)| is_folder(place)) {
+            // The ones above come first.
+            if let Some((above, name)) = path.parent().zip(path.file_name())
+                && let Some((_, inside)) = folders.get_mut(above)
+            {
+                inside.push(name);
+            }
+            folders.insert(path, (place, Vec::new()));
+        }
+        Folders { folders, all: self }
     }
 
     /// Whether there are files that can come and go without anybody noticing here.
@@ -209,6 +278,40 @@ impl Remembered {
 
     pub fn is_empty(&self) -> bool {
         self.places.is_empty()
+    }
+}
+
+/// See [`Remembered::folders`].
+#[derive(Debug)]
+pub struct Folders<'a> {
+    folders: FxHashMap<&'a Path, (&'a Place, Vec<&'a OsStr>)>,
+    all: &'a Remembered,
+}
+
+impl Folders<'_> {
+    /// The folders in one that is as it was, which is noted as if somebody had read it.
+    /// Nothing if it has changed, or if nobody knows it.
+    pub fn inside(&self, folder: &Path) -> Option<&[&OsStr]> {
+        let (place, inside) = self.folders.get(folder)?;
+        if Place::now(folder, true) != **place {
+            return None;
+        }
+        note_as(folder, Ok(()), |()| Note { was: Was::There, state: place.known() }).ok()?;
+        Some(inside)
+    }
+
+    /// Whether something was there, if somebody has asked.
+    pub fn has(&self, path: &Path) -> bool {
+        let places = &self.all.places;
+        let found = places.binary_search_by(|(other, _)| (**other).cmp(path));
+        found.is_ok_and(|at| places[at].1.own.is_some())
+    }
+}
+
+impl Place {
+    /// Nothing for a link.
+    fn known(&self) -> Option<State> {
+        self.own.filter(|_| self.target.is_none())
     }
 }
 

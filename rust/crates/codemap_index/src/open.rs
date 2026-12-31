@@ -13,13 +13,13 @@ use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::hand_over::{HandOver, Looks};
 use crate::imports_only::read_imports_until;
-use crate::inspect::State;
-use crate::memory::{Current, Memory};
+use crate::inspect::{State, closed_in, inspect_with};
+use crate::memory::{self, Current, Memory, Moment};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
 use crate::update::{Plan, write_changes, write_part};
-use crate::{Line, settings, worktree};
+use crate::{Line, on_disk, settings, worktree};
 
 const ABSENT: &str = "There is no index. Run `codemap --full`.";
 const OUTDATED: &str = "The index is from an older build. Run `codemap --full`.";
@@ -56,7 +56,7 @@ pub fn open_current(
     need: &Need,
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
-    open_with(config, need, None, &mut Looks::default(), report)
+    open_with(config, need, None, Looks::for_next_command(), report).map(|(opened, _)| opened)
 }
 
 /// Brings the index up to date for the server that has started this program. `tell`
@@ -68,8 +68,8 @@ pub fn update_for_server(
     tell: impl FnOnce(Option<AutoIndexed>),
     report: &mut dyn FnMut(Line),
 ) -> Result<Option<HandOver>, Problem> {
-    let mut looks = Looks::noted();
-    let Opened { db, freshness } = open_with(config, need, None, &mut looks, report)?;
+    let (Opened { db, freshness }, looks) =
+        open_with(config, need, None, Looks::for_server(), report)?;
     tell(freshness.and_then(|freshness| freshness.auto_indexed));
     Ok(looks.hand_over(&db, config, need.churn))
 }
@@ -84,21 +84,28 @@ pub fn open_part(
     report: &mut dyn FnMut(Line),
 ) -> Result<Opened, Problem> {
     // Such an index has no churn.
-    let looks = &mut Looks::default();
-    open_with(config, need, (!need.churn).then_some(choose), looks, report)
+    let looks = Looks::for_next_command();
+    let choose = (!need.churn).then_some(choose);
+    open_with(config, need, choose, looks, report).map(|(opened, _)| opened)
 }
 
 fn open_with(
     config: &Config,
     need: &Need,
     choose: Option<Choose>,
-    looks: &mut Looks,
+    mut looks: Looks,
     report: &mut dyn FnMut(Line),
-) -> Result<Opened, Problem> {
+) -> Result<(Opened, Looks), Problem> {
     if need.no_update || !config.auto_index {
-        return open_as_it_is(config, need, choose);
+        return open_as_it_is(config, need, choose).map(|opened| (opened, looks));
     }
-    let seen = match Seen::now(config, need, looks) {
+    if looks.are_for_next_command() {
+        looks.earlier = on_disk::load(config);
+        if let Some(db) = looks.earlier.as_ref().and_then(|earlier| earlier.recall(config, need)) {
+            return Ok((Opened { db, freshness: None }, looks));
+        }
+    }
+    let seen = match Seen::now(config, need, &mut looks) {
         // The run that follows replaces it.
         Err(error) if can_replace(config, &error) => None,
         Err(error) => {
@@ -107,12 +114,19 @@ fn open_with(
         }
         Ok(seen) => seen,
     };
-    if let Some(Seen { state: State::Current { .. }, db }) = seen {
-        return Ok(Opened { db, freshness: None });
+    if let Some(Seen { state: State::Current { .. }, db, .. }) = seen {
+        if looks.are_for_next_command() {
+            looks.keep(&db, config, need.churn);
+            looks = Looks::default();
+        }
+        return Ok((Opened { db, freshness: None }, looks));
     }
 
     let started = Instant::now();
-    let indexed = update(config, need, seen, choose, looks, report)?;
+    let indexed = update(config, need, seen, choose, &mut looks, report)?;
+    if looks.are_for_next_command() && matches!(indexed, Some((Mode::Full, _))) {
+        look_for_next_command(config);
+    }
     let db = open(&config.database)?;
     let freshness = match indexed {
         None => None,
@@ -122,7 +136,19 @@ fn open_with(
             Some(Freshness { auto_indexed, ..Freshness::read(&db, config)? })
         }
     };
-    Ok(Opened { db, freshness })
+    Ok((Opened { db, freshness }, looks))
+}
+
+/// After a new index. Beside that, one more look takes no time.
+pub(crate) fn look_for_next_command(config: &Config) {
+    let need = Need { reader: "codemap", churn: true, no_update: false };
+    let mut looks = Looks::for_next_command();
+    if looks.are_for_next_command()
+        && let Ok(Some(Seen { state: State::Current { .. }, db, .. })) =
+            Seen::now(config, &need, &mut looks)
+    {
+        looks.keep(&db, config, need.churn);
+    }
 }
 
 /// As [`open_current`], for a question that only follows imports. Without a
@@ -166,12 +192,18 @@ pub fn open_if_current(
     need: &Need,
     memory: &Memory,
 ) -> Result<Option<Current>, Problem> {
-    let look = || match Seen::now(config, need, &mut Looks::default()) {
-        Err(error) if can_replace(config, &error) => Ok(None),
-        seen => Ok(seen?.and_then(|Seen { state, db }| match state {
-            State::Current { commit } => Some((db, commit)),
+    let look = |earlier: Option<&Moment>| {
+        let seen = match Seen::look(config, |db, config| {
+            let (state, tree) = inspect_with(db, config, need.churn, None, earlier)?;
+            Ok((state, closed_in(tree.as_ref()).unwrap_or_default().to_vec()))
+        }) {
+            Err(error) if can_replace(config, &error) => None,
+            seen => seen?,
+        };
+        Ok(seen.and_then(|Seen { state, db, closed }| match state {
+            State::Current { commit } => Some(memory::Seen { db, commit, closed }),
             State::Behind(_) | State::Unusable => None,
-        })),
+        }))
     };
     memory.recall_or(config, need, look)
 }
@@ -201,11 +233,19 @@ pub fn count_files(database: &Path) -> usize {
 struct Seen {
     state: State,
     db: Connection,
+    closed: Vec<String>,
 }
 
 impl Seen {
     /// Nothing without a complete index.
     fn now(config: &Config, need: &Need, looks: &mut Looks) -> rusqlite::Result<Option<Self>> {
+        Self::look(config, |db, config| looks.inspect(db, config, need.churn))
+    }
+
+    fn look(
+        config: &Config,
+        inspect: impl FnOnce(&Connection, &Config) -> rusqlite::Result<(State, Vec<String>)>,
+    ) -> rusqlite::Result<Option<Self>> {
         if !config.database.exists() {
             return Ok(None);
         }
@@ -213,8 +253,8 @@ impl Seen {
         if !is_complete(&db)? {
             return Ok(None);
         }
-        let state = looks.inspect(&db, &settings::with_stored(&db, config), need.churn)?;
-        Ok(Some(Self { state, db }))
+        let (state, closed) = inspect(&db, &settings::with_stored(&db, config))?;
+        Ok(Some(Self { state, db, closed }))
     }
 
     /// Every run leaves its time in `meta`.
@@ -262,7 +302,7 @@ fn update_once(
         let config = settings::with_stored(&db, config);
         let state = match seen {
             Some(seen) if !session.has_waited() && seen.is_still_true(&db)? => seen.state,
-            _ => looks.inspect(&db, &config, need.churn)?,
+            _ => looks.inspect(&db, &config, need.churn)?.0,
         };
         let done = match state {
             State::Unusable => None,
