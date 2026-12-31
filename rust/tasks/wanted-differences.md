@@ -294,10 +294,6 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 
 ### src/cli/cmd-apply.test.ts
 
-- codemap apply <recipe-id> — CLI integration > a file that somebody saves while apply writes the others > apply names the written files and the one it left alone: It puts code into the TypeScript process that changes a file between two writes. Rust then leaves all files as they were: `a_file_that_changed_keeps_all_files_as_they_were` and `what_was_replaced_already_is_changed_back` in `codemap_edits`.
-- codemap apply <recipe-id> — CLI integration > a file that somebody saves while apply writes the others > rename names them too: The same.
-- codemap apply <recipe-id> — CLI integration > a file that somebody saves while apply writes the others > --until-empty names the files of all passes and the pass that stopped: The same.
-
 ### src/cli/cmd-cli-parity-e2e.test.ts
 
 - CLI parity e2e — fixtures/minimal > schema returns the same JSON as codemap://schema: Compares the command with the TypeScript process. The Rust program lists the table `uncertain_uses` too, which only it fills.
@@ -347,13 +343,8 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 
 ### src/cli/cmd-index-killed-update.test.ts
 
-- an update that is killed > leaves the previous index (incremental, at `INSERT INTO bindings`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- an update that is killed > leaves the previous index (incremental, at `UPDATE calls`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- an update that is killed > leaves the previous index (incremental, at `INTO file_churn`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- an update that is killed > leaves the previous index (files, at `INSERT INTO bindings`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- an update that is killed > leaves the previous index (files, at `UPDATE calls`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- an update that is killed > leaves the previous index (files, at `INTO file_churn`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
-- a killed run keeps rows and what the index says about them together > for --files on a partial index: It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (incremental, at `DELETE FROM symbols`): It kills an update of the TypeScript code on an index that Rust has made, with settings that this code doesn't know, so it starts a new index instead. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (files, at `DELETE FROM symbols`): It kills an update of the TypeScript code on an index that Rust has made, with settings that this code doesn't know, so it starts a new index instead. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
 
 ### src/cli/cmd-query-plan.test.ts
 

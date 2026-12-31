@@ -4,6 +4,9 @@ import * as childProcess from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { DEFAULT_INCLUDE_PATTERNS } from "../../src/config";
+import { SCHEMA_VERSION } from "../../src/db";
+import * as hash from "../../src/hash";
 import { noteEachTest } from "./note-start";
 import { giveToRust, giveToTest, PlainDatabase } from "./one-index";
 import { useServersOf } from "./servers-in-rust";
@@ -24,6 +27,20 @@ useServersOf(program, CODEMAP_VERSION);
 // For the few tests that expect something else of this version.
 process.env["CODEMAP_IN_RUST"] = "1";
 noteEachTest();
+
+/** Rust reads Go too, so an index of the TypeScript version would be an old one for it. */
+(DEFAULT_INCLUDE_PATTERNS as unknown as string[]).push(
+  "**/*.go",
+  "!**/vendor/*/**/*.go",
+);
+const { hashContent } = hash;
+const isOfSettings = (text: string): boolean =>
+  text.startsWith(`[${SCHEMA_VERSION},[`);
+mock.module("../../src/hash", () => ({
+  ...hash,
+  hashContent: (text: string) =>
+    hashContent(isOfSettings(text) ? `${text.slice(0, -1)},["go"]]` : text),
+}));
 
 type Command = readonly string[];
 
