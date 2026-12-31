@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `DeleteExpiredKeys` of `store` (server/etcdserver/api/v2store/store.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "store.DeleteExpiredKeys",
+      "--in",
+      "server/etcdserver/api/v2store/store.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "server/etcdserver/api/v2store/stats_test.go#TestStoreStatsExpireCount",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestMinExpireTime",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreRecoverWithExpiration",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreUpdateDirTTL",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreUpdateValueTTL",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreWatchExpire",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreWatchExpireEmptyRefresh",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreWatchExpireRefresh",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreWatchExpireWithHiddenKey",
+    "server/etcdserver/api/v2store/store_ttl_test.go#TestStoreWatchNoRefresh"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

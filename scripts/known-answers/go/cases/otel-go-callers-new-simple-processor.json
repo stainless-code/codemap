@@ -1,0 +1,37 @@
+{
+  "kind": "callers",
+  "question": "Who calls `NewSimpleProcessor` (sdk/log/simple.go), with tests and in files for any system?",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "NewSimpleProcessor",
+      "--in",
+      "sdk/log/simple.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "exporters/stdout/stdoutlog/example_test.go#Example",
+    "sdk/log/bench_test.go#BenchmarkProcessor",
+    [
+      "sdk/log/simple_test.go#BenchmarkSimpleProcessorObservability",
+      "sdk/log/simple_test.go#BenchmarkSimpleProcessorObservability.run"
+    ],
+    "sdk/log/simple_test.go#BenchmarkSimpleProcessorOnEmit",
+    "sdk/log/simple_test.go#TestSimpleLogProcessorObservability",
+    "sdk/log/simple_test.go#TestSimpleProcessorConcurrentSafe",
+    "sdk/log/simple_test.go#TestSimpleProcessorEnabled",
+    "sdk/log/simple_test.go#TestSimpleProcessorForceFlush",
+    "sdk/log/simple_test.go#TestSimpleProcessorOnEmit",
+    "sdk/log/simple_test.go#TestSimpleProcessorProcessedBeforeExport",
+    "sdk/log/simple_test.go#TestSimpleProcessorShutdown"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

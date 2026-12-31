@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `RunListener` of `Engine` (gin.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Engine.RunListener",
+      "--in",
+      "gin.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gin.go#Engine.RunFd",
+    "gin_integration_test.go#TestBadListener",
+    "gin_integration_test.go#TestListener"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}

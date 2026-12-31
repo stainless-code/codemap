@@ -1,0 +1,31 @@
+{
+  "kind": "imports",
+  "question": "Which files use a function, type, variable or constant that fsnotify.go declares at its top level, in the same package or in another one, with tests?",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=fsnotify.go,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "backend_inotify.go",
+    "backend_inotify_test.go",
+    "backend_kqueue.go",
+    "backend_windows.go",
+    "cmd/fsnotify/dedup.go",
+    "cmd/fsnotify/file.go",
+    "cmd/fsnotify/watch.go",
+    "fsnotify_test.go",
+    "helpers_test.go",
+    "shared.go",
+    "synctest_test.go"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}

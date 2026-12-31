@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `NewBufferedWatcher` (fsnotify.go), with tests and in files for any system?",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": [
+      "impact",
+      "NewBufferedWatcher",
+      "--in",
+      "fsnotify.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "fsnotify_test.go#BenchmarkAddRemove",
+    "fsnotify_test.go#BenchmarkWatch",
+    "fsnotify_test.go#TestClose",
+    "fsnotify_test.go#TestNewWatcher",
+    "helpers_test.go#newWatcher"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}
