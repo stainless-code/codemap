@@ -33,6 +33,12 @@ pub(super) struct Carried {
     pub(super) doubt: Option<String>,
 }
 
+/// Whether another file could be imported like this one. `./a.js?worker` says how to
+/// load that one file.
+pub(super) fn is_example(module: &str, target: &str) -> bool {
+    is_code(target) && !module.contains('?')
+}
+
 impl Names<'_> {
     pub(super) fn led(&self, file: &str, module: &str, kind: ImportKind) -> Option<String> {
         self.modules.resolve(file, module, kind)
@@ -125,8 +131,7 @@ impl Names<'_> {
             (start, is_near, takes_aliases),
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );
-        // `./a.js?worker` says how to load that one file.
-        all.retain(|(_, name, led)| is_code(led) && !name.contains('?'));
+        all.retain(|(_, name, led)| is_example(name, led));
         all
     }
 

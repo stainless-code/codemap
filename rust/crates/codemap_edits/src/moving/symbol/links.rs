@@ -266,12 +266,16 @@ impl Link {
         edits.replace(self.module_place.clone(), format!("{quote}{module}{quote}"));
     }
 
+    /// With the comment that belongs to it.
+    pub(super) fn start(&self) -> usize {
+        self.note.as_ref().map_or(self.place.start, |note| note.start)
+    }
+
     /// `gone` are places in the list of names. The statement goes with its last one.
     pub(super) fn remove(&self, gone: &[usize], text: &str, edits: &mut Edits) {
         let stays = |at: &usize| !gone.contains(at);
         if !(0..self.names.len()).any(|at| stays(&at)) {
-            let start = self.note.as_ref().map_or(self.place.start, |note| note.start);
-            edits.remove(whole_lines(text, start..self.place.end));
+            edits.remove(whole_lines(text, self.start()..self.place.end));
             return;
         }
         let in_braces: Vec<usize> =

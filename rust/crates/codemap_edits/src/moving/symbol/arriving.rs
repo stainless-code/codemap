@@ -9,14 +9,13 @@ use codemap_modules::{Example, ImportKind, split_ending};
 use codemap_text::{count, js};
 
 use super::super::answer::LeftAlone;
-use super::super::mentions::is_code;
 use super::super::plan::refuse;
 use super::code::{Code, JsxIn, Use};
 use super::edits::{Edits, range};
 use super::links::{
     Link, Name, Open, Style, Taken, Wanted, Way, extend, insert_behind, links_of, lists_of,
 };
-use super::names::Names;
+use super::names::{Names, is_example};
 use super::pieces::{line_break, line_start, pieces_of, settings_of};
 use super::plan::Plan;
 use super::source::{Leaving, check_module};
@@ -632,7 +631,7 @@ pub(super) fn add_statements(
     }
     if let Some(open) = imports.next() {
         // In the place of the last one.
-        let start = line_start(text, open.link.place.start);
+        let start = line_start(text, open.link.start());
         if !statements.is_empty() {
             edits.insert(start, statements.join(style.line_end) + style.line_end);
         }
@@ -672,7 +671,9 @@ pub(super) fn name_between(
         .iter()
         .filter(|link| !is_back && plan.is_new && (!is_near || link.module.starts_with('.')))
         .filter_map(|link| Some((&*link.module, names.led_by(old, link)?)))
-        .filter(|(_, led)| is_code(led) && names.modules.package_folder(led) == own_package);
+        .filter(|(name, led)| {
+            is_example(name, led) && names.modules.package_folder(led) == own_package
+        });
     let example = examples.next();
     let example = example.as_ref();
     let example = example.map(|(specifier, target)| Example { file: old, specifier, target });

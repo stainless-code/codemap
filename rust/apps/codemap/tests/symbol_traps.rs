@@ -361,6 +361,22 @@ fn a_type_can_be_exported_and_its_value_not() {
 }
 
 #[test]
+fn a_new_import_can_replace_one_with_a_comment() {
+    let files = [
+        ("src/client.ts", "export class Client {}\n"),
+        (
+            "src/a.ts",
+            "// About this file.\n\n// eslint-disable-next-line\nimport { Client } from \"./client\";\n\nconst make = () => new Client();\n\nexport const it = make();\n",
+        ),
+    ];
+    let done = moved(&files, "src/a.ts#make", "src/new.ts");
+    assert_eq!(
+        done.read("src/a.ts"),
+        "// About this file.\n\nimport { make } from \"./new\";\n\nexport const it = make();\n"
+    );
+}
+
+#[test]
 fn react_without_an_import_is_the_same_one() {
     let react = "declare namespace React { type Node = string; const version: string; }\nexport = React;\nexport as namespace React;\n";
     let files = [
@@ -410,6 +426,8 @@ fn a_new_import_looks_like_those_around() {
     ];
     let new = Project::new(&worker).check_symbol(&["a.js#one", "b.js"]).project;
     assert!(new.read("a.js").contains("import { one } from './b.js';"), "{}", new.read("a.js"));
+    let new = Project::new(&worker).check_symbol(&["a.js#two", "b.js"]).project;
+    assert!(new.read("b.js").contains("import { one } from './a.js';"), "{}", new.read("b.js"));
     let done = done.check_symbol(&["src/tail.ts#old", "src/bare.ts"]).project;
     assert_eq!(done.read("src/bare.ts"), "export const bare = 0\r\n\r\nexport const old = 1;\r\n");
 }
