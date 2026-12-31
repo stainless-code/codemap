@@ -5,13 +5,14 @@
 //! `__all__`. Then each changed file is read again. Every name has to mean the same
 //! as before, or nothing is renamed.
 
+mod fixtures;
 mod follow;
 mod mentions;
 
 use std::path::Path;
 
 use codemap_modules::{PythonModules, Target};
-use codemap_python::{NameUse, Places, is_keyword, is_name, places};
+use codemap_python::{NameUse, Places, is_keyword, is_name, places, places_with_variables};
 use codemap_text::{Lines, count, hash};
 use rayon::prelude::*;
 use rusqlite::params;
@@ -22,8 +23,11 @@ use crate::Place;
 use crate::ask::Ask;
 use crate::rows::Row;
 use crate::sources::read_text;
+use fixtures::Asks;
+pub(crate) use fixtures::{has_tests, reaches};
+pub(crate) use follow::module_of_object;
 use follow::{Edited, Follow};
-use mentions::{Look, Mentions};
+pub(crate) use mentions::{Look, Mentions};
 
 pub(crate) struct PythonRename<'a> {
     pub(crate) ask: &'a Ask<'a>,
@@ -90,18 +94,24 @@ impl PythonRename<'_> {
         let Rename { old_name, new_name, .. } = self.rename;
         self.check_question()?;
         let symbol = self.find_symbol()?;
-        let files = self.read_files();
-        let edited = Follow::new(self, &files, &symbol)?.run()?;
+        let files = self.read_files(symbol.is_fixture);
+        let asks =
+            if symbol.is_fixture { self.asks_for(&symbol, &files)? } else { Asks::default() };
+        let edited = Follow::new(self, &files, &symbol, &asks)?.run()?;
         let mut rows = Vec::new();
         for (file, edits) in files.iter().zip(&edited.edits) {
             if edits.is_empty() {
                 continue;
             }
-            check_result(file, edits, old_name, new_name)?;
+            check_result(file, edits, old_name, new_name, symbol.is_fixture)?;
             let hash = hash(&file.text);
             rows.extend(edits.iter().map(|(at, (end, new))| file.row(*at..*end, new, &hash)));
         }
-        let skipped = self.mentions(&files, &edited);
+        let mut skipped = self.mentions(&files, &edited, symbol.is_fixture);
+        if symbol.is_fixture {
+            skipped.retain(|place| fixtures::may_be_one(&files, place));
+            skipped.extend(self.open_asks());
+        }
         Ok(Renamed { rows, skipped })
     }
 
@@ -192,12 +202,6 @@ impl PythonRename<'_> {
                 list.join(", ")
             ));
         }
-        if all.iter().any(|it| it.is_fixture) {
-            return Err(format!(
-                "{}:{} is a fixture of pytest. Tests ask for it with a parameter of this name, which codemap doesn't change yet.",
-                first.file, first.line
-            ));
-        }
         Ok(all.swap_remove(0))
     }
 
@@ -209,7 +213,7 @@ impl PythonRename<'_> {
         format!("no {what} named \"{old_name}\"{file}{line}.")
     }
 
-    fn read_files(&self) -> Vec<File> {
+    fn read_files(&self, has_variables: bool) -> Vec<File> {
         let Rename { old_name, .. } = self.rename;
         let paths =
             self.ask.texts("SELECT path FROM files WHERE language = 'python' ORDER BY path", []);
@@ -219,7 +223,7 @@ impl PythonRename<'_> {
             if !text.contains(&**old_name) && !text.contains("import *") {
                 return None;
             }
-            let places = places(&text, &path);
+            let places = read_places(&text, &path, has_variables);
             Some(File { lines: Lines::of(&text), places, path, text })
         };
         paths.into_par_iter().filter_map(read).collect()
@@ -229,7 +233,7 @@ impl PythonRename<'_> {
         find_module(self.modules, file, name)
     }
 
-    fn mentions(&self, files: &[File], edited: &Edited) -> Vec<Place> {
+    fn mentions(&self, files: &[File], edited: &Edited, is_fixture: bool) -> Vec<Place> {
         let mentions = Mentions {
             ask: self.ask,
             root: self.root,
@@ -246,7 +250,7 @@ impl PythonRename<'_> {
                 lines: &file.lines,
                 places: file.places.as_ref(),
                 is_known: &|at| edits.contains_key(&at),
-                is_related: !edits.is_empty(),
+                is_related: !edits.is_empty() || is_fixture && fixtures::asks_by_text(file),
             }));
         }
         found.extend(mentions.in_manifests());
@@ -273,12 +277,17 @@ impl File {
     }
 }
 
+fn read_places(text: &str, path: &str, has_variables: bool) -> Option<Places> {
+    if has_variables { places_with_variables(text, path) } else { places(text, path) }
+}
+
 /// Reads the file as it would be. Each name has to belong to the same scope as before.
 fn check_result(
     file: &File,
     edits: &follow::Edits,
     old_name: &str,
     new_name: &str,
+    has_variables: bool,
 ) -> Result<(), String> {
     let Some(before) = &file.places else { return Ok(()) };
     let mut text = String::with_capacity(file.text.len());
@@ -295,7 +304,7 @@ fn check_result(
             file.place(at)
         )
     };
-    let Some(after) = places(&text, &file.path) else {
+    let Some(after) = read_places(&text, &file.path, has_variables) else {
         return Err(format!("{} would have a syntax error.", file.path));
     };
     let expected = |name: &NameUse| {

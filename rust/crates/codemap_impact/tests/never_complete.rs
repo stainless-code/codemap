@@ -90,7 +90,11 @@ impl Arrives {
         } else {
             format!("export async function user() {{\n  {statement}\n  {code}\n}}")
         };
-        if file == "use.vue" { format!("<script>\n{code}\n</script>") } else { code }
+        if file == "use.vue" {
+            format!("<script>\n{code}\n</script>\n<template lang=\"pug\"></template>")
+        } else {
+            code
+        }
     }
 }
 

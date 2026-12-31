@@ -73,6 +73,22 @@ impl Edits {
         self.0.append(&mut gone);
     }
 
+    /// Two gaps that overlap are one.
+    pub(super) fn merge_gaps(&mut self) {
+        let (mut gone, rest): (Vec<Claim>, Vec<Claim>) =
+            self.0.drain(..).partition(|claim| claim.after.is_empty() && !claim.place.is_empty());
+        gone.sort_by_key(|claim| claim.place.start);
+        gone.dedup_by(|next, claim| {
+            let is_one = next.place.start < claim.place.end;
+            if is_one {
+                claim.place.end = claim.place.end.max(next.place.end);
+            }
+            is_one
+        });
+        self.0 = rest;
+        self.0.append(&mut gone);
+    }
+
     pub(super) const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

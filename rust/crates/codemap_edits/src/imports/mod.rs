@@ -5,6 +5,7 @@ mod names;
 mod sources;
 mod unused;
 
+use codemap_js::has_script_parts;
 use codemap_modules::Modules;
 use codemap_text::hash;
 use rustc_hash::FxHashMap;
@@ -104,7 +105,8 @@ impl<'a> Fill<'a> {
             return File::NotEdited;
         }
         if recipe == RECIPES[0] {
-            let has_jsx = self.ask.has("SELECT 1 FROM jsx_elements WHERE file_path = ?", [path]);
+            let has_jsx = !has_script_parts(path)
+                && self.ask.has("SELECT 1 FROM jsx_elements WHERE file_path = ?", [path]);
             let jsx = || (self.modules)().jsx_for(path);
             File::Unused(UnusedImports::of(path, text, self.modules, has_jsx.then_some(&jsx)))
         } else {

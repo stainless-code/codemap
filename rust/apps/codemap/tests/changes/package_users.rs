@@ -92,7 +92,10 @@ fn another_thing_with_the_name_goes_first() {
 fn what_may_be_missing_is_named() {
     let project = project(&[
         ("src/z.ts", "export { z } from \"zod\";\n"),
-        ("src/page.vue", "<script setup>\nimport { z } from \"zod\";\nz.any();\n</script>\n"),
+        (
+            "src/page.vue",
+            "<script setup>\nimport { z } from \"zod\";\nz.any();\n</script>\n<template lang=\"pug\"></template>\n",
+        ),
         ("src/load.ts", "export const load = () => loadPackage(\"mqtt\");\n"),
     ]);
     let text = project.codemap(&["impact", "zod"]).out;

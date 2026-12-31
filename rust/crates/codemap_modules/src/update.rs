@@ -452,8 +452,9 @@ pub struct ModuleLinks {
     pub edges: Vec<(String, String, Option<String>)>,
     /// The names that it takes from each.
     pub brought: Vec<Brought>,
-    /// What stands in its imports and re-exports, and where that leads.
-    pub specifiers: Vec<(String, Option<String>)>,
+    /// What stands in its imports and re-exports, and where that leads. Only some
+    /// kinds are counted, so each has its own.
+    pub specifiers: Vec<(String, String, Option<String>)>,
 }
 
 impl ModuleLinks {
@@ -473,14 +474,14 @@ impl ModuleLinks {
             .collect::<rusqlite::Result<_>>()?;
         let specifiers = db
             .prepare_cached(
-                "SELECT source, resolved_path FROM imports WHERE file_path = ?1
-                 UNION ALL SELECT source_text, resolved_path
+                "SELECT 'import', source, resolved_path FROM imports WHERE file_path = ?1
+                 UNION ALL SELECT 'dynamic', source_text, resolved_path
                  FROM dynamic_imports WHERE file_path = ?1 AND source_text IS NOT NULL
-                 UNION ALL SELECT re_export_source, re_export_resolved_path
+                 UNION ALL SELECT 'export', re_export_source, re_export_resolved_path
                  FROM exports WHERE file_path = ?1 AND re_export_source IS NOT NULL
-                 ORDER BY 1, 2",
+                 ORDER BY 1, 2, 3",
             )?
-            .query_map([path], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map([path], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let mut brought = brought_names(db, std::iter::once(path))?;
         brought.sort_unstable();
