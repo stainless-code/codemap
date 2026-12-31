@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ReflectionAccessFilterHelper.getFilterResult` (gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ReflectionAccessFilterHelper.getFilterResult",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java#ConstructorConstructor.get",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java#ReflectiveTypeAdapterFactory.create",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java#ReflectiveTypeAdapterFactory.getBoundFields"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

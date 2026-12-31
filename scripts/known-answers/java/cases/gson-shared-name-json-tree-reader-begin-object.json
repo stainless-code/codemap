@@ -1,0 +1,40 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonTreeReader.beginObject` (gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonTreeReader.beginObject",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementReaderTest.java#JsonElementReaderTest.testEmptyObject",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementReaderTest.java#JsonElementReaderTest.testNestedObjects",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementReaderTest.java#JsonElementReaderTest.testNextJsonElement",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementReaderTest.java#JsonElementReaderTest.testObject",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementReaderTest.java#JsonElementReaderTest.testWrongType",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testHasNext_endOfDocument",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextDoubleNumberFormatExceptionContainsLocation",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextIntAndLongAcceptAsciiDigitsInString",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextIntNumberFormatExceptionContainsLocation",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextIntRejectsNonAsciiDigits",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextLongNumberFormatExceptionContainsLocation",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testNextLongRejectsNonAsciiDigits",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_afterEndOfDocument",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_atObjectEnd",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testSkipValue_name"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

@@ -1,0 +1,21 @@
+{
+  "kind": "structure",
+  "question": "Which constructors of the library take four or more parameters?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.name = s.parent_name AND s.param_count >= 4 AND s.file_path LIKE 'gson/src/main/%'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/LinkedTreeMap.java:478",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:67",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java:63",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java:78",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java:169"
+  ],
+  "found": "javac 17's parser"
+}

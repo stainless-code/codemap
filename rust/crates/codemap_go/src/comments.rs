@@ -38,6 +38,16 @@ impl<'a> Comments<'a> {
         Self { source, all }
     }
 
+    /// The comments that speak to a tool: `embed` for `//go:embed`, with what stands
+    /// behind it, and the byte where the comment starts.
+    pub(crate) fn directives(&self, name: &str) -> impl Iterator<Item = (u32, &'a str)> {
+        self.all.iter().filter_map(move |comment| {
+            let text = &self.source[comment.place.start as usize..comment.place.end as usize];
+            let rest = text.strip_prefix("//go:")?.strip_prefix(name)?;
+            rest.starts_with([' ', '\t']).then_some((comment.place.start, rest))
+        })
+    }
+
     pub(crate) fn places(&self) -> Vec<Range<u32>> {
         self.all.iter().map(|comment| comment.place.clone()).collect()
     }

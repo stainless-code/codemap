@@ -25,6 +25,7 @@ pub(crate) use not_checked::ModulePassedOn;
 pub use not_checked::NotChecked;
 pub(crate) use not_checked::{Creator, OwnVersion};
 pub use outside_callers::OutsideCaller;
+pub(crate) use outside_callers::Outsider;
 pub use places::{PossibleCallPlace, PossibleCalls};
 
 /// A function of an answer whose callers were looked for.
@@ -101,6 +102,8 @@ pub(crate) struct OpenCalls<'db> {
     pub(crate) property: Vec<WalkStep>,
     pub(crate) creators: Vec<Creator>,
     pub(crate) own_versions: Vec<OwnVersion>,
+    /// Lines of texts that may mean the target, `{{.Title}}` for a method of Go.
+    pub(crate) in_texts: Vec<Place>,
 }
 
 impl OpenCalls<'_> {
@@ -254,7 +257,8 @@ pub(crate) fn find_possible_calls(
         .map(|UseWithoutCall { step, place, .. }| StepUse { step, place })
         .collect();
     let targets: Vec<_> = steps.iter().filter(|step| step.is_target).collect();
-    let passed_on_from_object = names::find_passed_on_from_object(db, &targets)?;
+    let in_texts = std::mem::take(&mut open.in_texts);
+    let passed_on_from_object = names::find_passed_on_from_object(db, &targets, in_texts)?;
     let mut list =
         not_checked::List::new(db, steps, targets.iter().map(|step| &*step.name).collect());
     list.same_name(uses_of_names.others(&placed_calls, &passed_on_from_object));
@@ -264,8 +268,8 @@ pub(crate) fn find_possible_calls(
     objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
     list.module_passed_on(&objects_passed_on)?;
     list.in_unnamed_objects(&unnamed)?;
+    list.outside_callers(outside_callers::find(db, open, languages)?);
     if languages != Languages::Others {
-        list.outside_callers(outside_callers::find(db, open)?);
         // Only scripts have `import(path)`.
         let from_unknown_files =
             unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
@@ -343,7 +347,8 @@ fn find_passed_on(
 ) -> rusqlite::Result<Vec<(UseWithoutCall, bool)>> {
     let ids = steps.iter().map(|WalkStep { ids, holder, .. }| match holder.as_deref() {
         Some("") => PassedOnIds { ids: &[], unnamed_ids: ids },
-        // Also of a class, whose body can name its methods in Python: `items = _items`.
+        // Of members, only methods that are a value there are bound: `h.list` in Go, and
+        // `items = _items` in a class of Python.
         _ => PassedOnIds { ids, unnamed_ids: &[] },
     });
     rows(db, &PASSED_ON, [json(&ids.collect::<Vec<_>>())], |row| {

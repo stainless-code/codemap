@@ -1,0 +1,449 @@
+//! Who uses what in Go: the cases that a project meets every day.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+#[expect(dead_code, reason = "other tests use the rest")]
+mod project;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use project::codemap;
+use serde_json::Value;
+use tempfile::TempDir;
+
+/// A module `example.com/app` with these files, and an index of them.
+fn project(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
+    let (folder, root) = project::make(false);
+    let settings =
+        [(".codemap/config.json", r#"{"go":true}"#), ("go.mod", "module example.com/app\n")];
+    for (path, text) in settings.iter().chain(files) {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let run = codemap(&root, &["--full"]);
+    assert_eq!(run.code, Some(0), "{}", run.err);
+    (folder, root)
+}
+
+fn ask(root: &Path, question: &str) -> Value {
+    let answer = codemap(root, &question.split(' ').collect::<Vec<_>>());
+    serde_json::from_str(&answer.out).unwrap_or_else(|_| panic!("{}{}", answer.out, answer.err))
+}
+
+/// Each call of a file with the function that it leads to: `s.Save store/store.go:5`.
+/// Without one, with what codemap knows instead.
+fn calls(root: &Path, file: &str) -> Vec<String> {
+    let sql = format!(
+        "SELECT c.callee_name || ' ' || coalesce(s.file_path || ':' || s.line_start, c.callee_resolution_kind, 'unknown') AS found
+         FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+         WHERE c.file_path = '{file}' ORDER BY c.line_start, c.column_start"
+    );
+    let answer = codemap(root, &["query", "--json", &sql]);
+    let rows: Value = serde_json::from_str(&answer.out).unwrap();
+    let found = rows.as_array().unwrap().iter();
+    found.map(|row| row["found"].as_str().unwrap().to_owned()).collect()
+}
+
+const STORE: (&str, &str) = (
+    "store/store.go",
+    "package store
+
+type Store struct{ log Log }
+
+func New() (*Store, error) { return &Store{}, nil }
+
+func (s *Store) Save() error { return helper() }
+
+type Saver interface{ Save() error }
+",
+);
+
+/// One package is one unit, however many files it has.
+#[test]
+fn functions_lead_to_their_file() {
+    let (_folder, root) = project(&[
+        STORE,
+        (
+            "store/helper.go",
+            "package store\n\ntype Log struct{}\n\nfunc (l Log) Print() {}\n\nfunc helper() error { return nil }\n",
+        ),
+        (
+            "main.go",
+            "package main\n\nimport (\n\t\"net/http\"\n\n\tdb \"example.com/app/store\"\n)\n\nfunc main() {\n\ts, err := db.New()\n\ts.Save()\n\terr.Error()\n\tresp, _ := http.Get(\"x\")\n\tresp.Body.Close()\n\tprintln(len(\"x\"))\n}\n",
+        ),
+    ]);
+    assert_eq!(calls(&root, "store/store.go"), ["helper store/helper.go:7"]);
+    assert_eq!(
+        calls(&root, "main.go"),
+        [
+            "db.New store/store.go:5",
+            "s.Save store/store.go:7",
+            "err.Error library",
+            "http.Get library",
+            "resp.Body.Close library",
+            "println global",
+            "len global",
+        ]
+    );
+}
+
+/// `s.repo.Save()`: the type of the field says whose method it is.
+#[test]
+fn a_field_leads_to_the_method_of_its_type() {
+    let (_folder, root) = project(&[
+        STORE,
+        (
+            "store/helper.go",
+            "package store\n\ntype Log struct{}\n\nfunc helper() error { return nil }\n",
+        ),
+        (
+            "api/server.go",
+            "package api\n\nimport \"example.com/app/store\"\n\ntype Server struct {\n\trepo *store.Store\n\tany  store.Saver\n}\n",
+        ),
+        (
+            "api/serve.go",
+            "package api\n\nfunc (s *Server) Run() {\n\ts.repo.Save()\n\ts.any.Save()\n}\n\nfunc other(s any) { s.Save() }\n",
+        ),
+    ]);
+    assert_eq!(
+        calls(&root, "api/serve.go"),
+        ["s.repo.Save store/store.go:7", "s.any.Save store/store.go:9", "s.Save unknown"]
+    );
+    // The type that fits the interface may be the one behind `s.any`.
+    let found = ask(&root, "impact Store.Save --direction up --depth 1 --json");
+    let matches = found["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 1, "{found:#}");
+    assert_eq!(matches[0]["name"], "Run");
+    assert_eq!(found["possible_calls"]["places"][0]["caller_name"], "other", "{found:#}");
+    let fitting = ask(&root, "impact Saver --json");
+    assert_eq!(fitting["matches"][0]["name"], "Store", "{fitting:#}");
+    assert_eq!(fitting["matches"][0]["edge"], "implemented_by");
+}
+
+#[test]
+fn a_type_fits_an_interface_by_its_signatures() {
+    let (_folder, root) = project(&[
+        (
+            "job/job.go",
+            "package job\n\nimport \"context\"\n\ntype Job interface {\n\tRun(ctx context.Context, names ...string) (n int, err error)\n\tio\n}\n\ntype io interface{ Close() }\n",
+        ),
+        (
+            "work/work.go",
+            "package work\n\nimport std \"context\"\n\ntype Base struct{}\n\nfunc (Base) Close() {}\n\ntype Good struct{ Base }\n\nfunc (g *Good) Run(c std.Context, all ...string) (int, error) { return 0, nil }\n\ntype List struct{ Base }\n\nfunc (l List) Run(c std.Context, all []string) (int, error) { return 0, nil }\n\ntype Hidden struct {\n\tBase\n\tClose int\n}\n\nfunc (h Hidden) Run(c std.Context, all ...string) (int, error) { return 0, nil }\n",
+        ),
+    ]);
+    let found = ask(&root, "impact Job --in job/job.go --json");
+    let names: Vec<_> =
+        found["matches"].as_array().unwrap().iter().map(|one| &one["name"]).collect();
+    assert_eq!(names, ["Good"], "{found:#}");
+}
+
+/// `handle("/", h.list)` and `RunE: run` are uses, although nobody calls there.
+#[test]
+fn a_function_can_be_a_value() {
+    let (_folder, root) = project(&[(
+        "web/web.go",
+        "package web\n\nimport \"net/http\"\n\ntype H struct{}\n\nfunc (h *H) list(w http.ResponseWriter, r *http.Request) {}\n\nfunc run() {}\n\ntype cmd struct{ Run func() }\n\nfunc Routes(h *H) {\n\thttp.HandleFunc(\"/\", h.list)\n\t_ = cmd{Run: run}\n}\n\nfunc unused() {}\n",
+    )]);
+    for (name, line) in [("H.list", 14), ("run", 15)] {
+        let found = ask(&root, &format!("impact {name} --json"));
+        assert_eq!(found["matches"][0]["edge"], "used_by", "{found:#}");
+        assert_eq!(found["matches"][0]["line_start"], line, "{found:#}");
+    }
+    let unused = ask(&root, "query --json --recipe exported-functions-without-callers");
+    assert_eq!(unused.as_array().unwrap().len(), 1, "{unused:#}");
+    assert_eq!(unused[0]["name"], "unused");
+}
+
+/// `(*testing.T).Run` isn't the `Run` of the project, and a variable hides a function.
+#[test]
+fn a_name_alone_is_no_link() {
+    let (_folder, root) = project(&[
+        (
+            "app/app.go",
+            "package app\n\ntype App struct{}\n\nfunc (a *App) Run() {}\n\nfunc run() {}\n",
+        ),
+        (
+            "app/app_test.go",
+            "package app\n\nimport \"testing\"\n\nfunc TestApp(t *testing.T) {\n\tt.Run(\"x\", func(t *testing.T) {})\n\trun := func() {}\n\trun()\n}\n",
+        ),
+    ]);
+    let found = ask(&root, "impact App.Run --json");
+    assert_eq!(found["matches"].as_array().unwrap().len(), 0, "{found:#}");
+    assert!(
+        found.get("possible_calls").is_none() && found.get("not_checked").is_none(),
+        "{found:#}"
+    );
+    assert_eq!(calls(&root, "app/app_test.go"), ["t.Run library", "run app/app_test.go:7"]);
+}
+
+/// Go calls these, or a package that knows an interface with them.
+#[test]
+fn a_method_for_others_says_so() {
+    let (_folder, root) = project(&[(
+        "level/level.go",
+        "package level\n\ntype Level int\n\nfunc (l Level) String() string { return \"\" }\n",
+    )]);
+    let found = codemap(&root, &["impact", "Level.String"]).out;
+    assert!(found.contains("`String` is also a method of `fmt.Stringer`"), "{found}");
+}
+
+#[test]
+fn types_with_other_names_and_parts() {
+    let (_folder, root) = project(&[(
+        "a/a.go",
+        "package a
+
+type Item struct{}
+
+func (i *Item) Do() {}
+
+type All []Item
+
+func (a All) Do() {}
+
+type Same = Item
+
+type Outer struct{ *Item }
+
+const (
+	First Level = iota
+	Second
+)
+
+type Level int
+
+func (l Level) Do() {}
+
+func Make[T any]() *Box[T] { return nil }
+
+type Box[T any] struct{}
+
+func (b *Box[T]) Do() {}
+
+func use(all All, same *Same, outer Outer, byName map[string]*Item) {
+	all.Do()
+	all[0].Do()
+	same.Do()
+	outer.Do()
+	Second.Do()
+	Make[int]().Do()
+	for _, one := range byName {
+		one.Do()
+	}
+	for _, test := range []struct {
+		name string
+		item *Item
+	}{{\"x\", nil}} {
+		test.item.Do()
+	}
+	make := func() (*Item, error) { return nil, nil }
+	made, _ := make()
+	made.Do()
+}
+",
+    )]);
+    let lines = [
+        "all.Do a/a.go:9",
+        "*.Do a/a.go:5",
+        "same.Do a/a.go:5",
+        "outer.Do a/a.go:5",
+        "Second.Do a/a.go:22",
+        "Make a/a.go:24",
+        "Make().Do a/a.go:28",
+        "one.Do a/a.go:5",
+        "test.item.Do a/a.go:5",
+        "make a/a.go:46",
+        "made.Do a/a.go:5",
+    ];
+    assert_eq!(calls(&root, "a/a.go"), lines);
+}
+
+/// The name of a package stands in its first line, not in its path. Tests of a package
+/// can hand things to those beside it, and nobody else sees them.
+#[test]
+fn packages_have_names_of_their_own() {
+    let (_folder, root) = project(&[
+        ("store/v2/store.go", "package store\n\nfunc New() {}\n"),
+        ("store/v2/export_test.go", "package store\n\nfunc ForTests() {}\n\nfunc New2() {}\n"),
+        (
+            "store/v2/store_test.go",
+            "package store_test\n\nimport \"example.com/app/store/v2\"\n\nfunc use() {\n\tstore.New()\n\tstore.ForTests()\n}\n",
+        ),
+        (
+            "main.go",
+            "package main\n\nimport (\n\t\"example.com/app/store/v2\"\n\tfar \"example.org/app/store/v2\"\n)\n\nfunc main() {\n\tstore.New()\n\tstore.New2()\n\tfar.New()\n}\n",
+        ),
+    ]);
+    assert_eq!(
+        calls(&root, "store/v2/store_test.go"),
+        ["store.New store/v2/store.go:3", "store.ForTests store/v2/export_test.go:3"]
+    );
+    assert_eq!(
+        calls(&root, "main.go"),
+        ["store.New store/v2/store.go:3", "store.New2 unresolved", "far.New library"]
+    );
+}
+
+/// A function for each system: a call means both, and neither is unused.
+#[test]
+fn a_function_for_each_system() {
+    let (_folder, root) = project(&[
+        ("run_unix.go", "//go:build unix\n\npackage main\n\nfunc open() {}\n"),
+        ("run_windows.go", "package main\n\nfunc open() {}\n"),
+        ("main.go", "package main\n\nfunc init() {}\n\nfunc init() {}\n\nfunc main() { open() }\n"),
+    ]);
+    let unused = ask(&root, "query --json --recipe exported-functions-without-callers");
+    assert_eq!(unused.as_array().unwrap().len(), 0, "{unused:#}");
+    for file in ["run_unix.go", "run_windows.go"] {
+        let found = ask(&root, &format!("impact open --in {file} --json"));
+        assert_eq!(found["matches"][0]["name"], "main", "{file}: {found:#}");
+    }
+}
+
+/// Those in the package have no import, and use it all the same.
+#[test]
+fn the_users_of_a_file() {
+    let (_folder, root) = project(&[
+        STORE,
+        ("store/helper.go", "package store\n\nfunc helper() error { return nil }\n"),
+        ("store/all.go", "package store\n\nvar all []*Store\n"),
+        (
+            "main.go",
+            "package main\n\nimport \"example.com/app/store\"\n\nfunc main() { store.New() }\n",
+        ),
+    ]);
+    let found =
+        ask(&root, "query --json --recipe importers-of-file --params target=store/store.go");
+    let found: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| {
+            format!("{} {} {}", one["file_path"], one["kind"], one["names"]).replace('"', "")
+        })
+        .collect();
+    assert_eq!(found, ["main.go import New", "store/all.go package Store"]);
+}
+
+/// Go builds and tests a package as a whole.
+#[test]
+fn a_change_concerns_the_tests_of_the_package() {
+    let (_folder, root) = project(&[
+        STORE,
+        ("store/other.go", "package store\n\nfunc other() {}\n"),
+        (
+            "store/other_test.go",
+            "package store\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) { other() }\n",
+        ),
+        (
+            "api/api.go",
+            "package api\n\nimport \"example.com/app/store\"\n\nfunc Get() { store.New() }\n",
+        ),
+        (
+            "api/api_test.go",
+            "package api_test\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n",
+        ),
+        ("far/far.go", "package far\n"),
+        ("far/far_test.go", "package far\n\nimport \"testing\"\n\nfunc TestFar(t *testing.T) {}\n"),
+    ]);
+    for (file, expected) in [
+        ("store/store.go", &["api/api_test.go", "store/other_test.go"][..]),
+        ("store/other_test.go", &["store/other_test.go"]),
+        ("far/far.go", &["far/far_test.go"]),
+    ] {
+        let found = ask(&root, &format!("affected {file} --json"));
+        let mut found: Vec<_> = found
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one["test_path"].as_str().unwrap())
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, expected, "{file}");
+    }
+}
+
+/// `//go:embed` puts files into the program, whole folders too.
+#[test]
+fn a_file_uses_what_it_embeds() {
+    let test = "package pages\n\nimport \"testing\"\n\nfunc TestPages(t *testing.T) { Show() }\n";
+    let (_folder, root) = project(&[
+        (
+            "pages/pages.go",
+            "package pages\n\nimport \"embed\"\n\n//go:embed all:texts *.tpl \"a file.sql\"\nvar all embed.FS\n\nfunc Show() { all.Open(\"x\") }\n",
+        ),
+        ("pages/pages_test.go", test),
+        ("pages/texts/deep/one.txt", "x"),
+        ("pages/two.tpl", "x"),
+        ("pages/a file.sql", "x"),
+        ("pages/not.txt", "x"),
+    ]);
+    for (file, is_used) in [
+        ("pages/texts/deep/one.txt", true),
+        ("pages/two.tpl", true),
+        ("pages/a file.sql", true),
+        ("pages/not.txt", false),
+    ] {
+        let found = codemap(&root, &["affected", file, "--json"]).out;
+        assert_eq!(found.contains("pages/pages_test.go"), is_used, "{file}: {found}");
+    }
+    let used = codemap(&root, &["impact", "pages/two.tpl", "--json"]).out;
+    assert!(used.contains("pages/pages.go"), "{used}");
+}
+
+/// A template and `reflect` find a method by its name, and only a text has it.
+#[test]
+fn a_method_that_only_a_text_names() {
+    let (_folder, root) = project(&[
+        (
+            "page/page.go",
+            "package page\n\ntype Page struct{}\n\nfunc (Page) Title() string { return \"\" }\n\nfunc (Page) Body() string { return \"\" }\n\nfunc (Page) Hidden() {}\n\nfunc (Page) Alone() {}\n\nconst text = `<h1>\n{{if .Title}}x{{end}}`\n",
+        ),
+        (
+            "page/call.go",
+            "package page\n\nimport \"reflect\"\n\nfunc call(p Page) { reflect.ValueOf(p).MethodByName(\"Hidden\").Call(nil) }\n",
+        ),
+        ("page/body.tpl", "Alone\n{{range .Pages}}{{$.Page.Body | html}}{{end}} Alone\n"),
+    ]);
+    for (name, place) in
+        [("Title", "page/page.go:14"), ("Hidden", "page/call.go:5"), ("Body", "page/body.tpl:2")]
+    {
+        let found = ask(&root, &format!("impact Page.{name} --json"));
+        let same_name = &found["not_checked"]["same_name"][0];
+        assert_eq!(same_name["places"], serde_json::json!([place]), "{found:#}");
+        let answer = found["answer"].as_str().unwrap();
+        assert!(!answer.contains("knows of no place"), "{answer}");
+    }
+    let alone = ask(&root, "impact Page.Alone --json");
+    assert!(alone.get("not_checked").is_none(), "{alone:#}");
+}
+
+/// Nobody uses a name of it, but it runs wherever the package is loaded.
+#[test]
+fn a_file_with_only_init_concerns_who_loads_the_package() {
+    let test = |package: &str, import: &str| {
+        format!(
+            "package {package}\n\nimport (\n\t\"testing\"\n\t{import}\n)\n\nfunc TestIt(t *testing.T) {{}}\n"
+        )
+    };
+    let (_folder, root) = project(&[
+        ("db/register.go", "package db\n\nfunc init() {}\n"),
+        ("db/open.go", "package db\n\nfunc Open() {}\n"),
+        ("only/init.go", "package only\n\nfunc init() {}\n"),
+        (
+            "use/use.go",
+            "package use\n\nimport \"example.com/app/db\"\n\nfunc Use() { db.Open() }\n",
+        ),
+        ("use/use_test.go", &test("use", "_ \"example.com/app/only\"")),
+    ]);
+    for file in ["db/register.go", "only/init.go"] {
+        let found = codemap(&root, &["affected", file, "--json"]).out;
+        assert!(found.contains("use/use_test.go"), "{file}: {found}");
+    }
+    let found = codemap(&root, &["affected", "go.mod"]);
+    let said = format!("{}{}", found.out, found.err);
+    assert!(said.contains("can't tell which tests concern `go.mod`"), "{said}");
+}

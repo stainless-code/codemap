@@ -12,11 +12,10 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 
 ## Above the line
 
-| Finding                                                           | Smallest example                                           | What a user sees today                                                                 | Projects                                     | Next step                                          |
-| ----------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------- |
-| Nuxt gives names to all files without an import                   | `useCart()` of `app/composables/useCart.ts` in a component | `affected` and `impact` say that uses may be missing. The uses themselves aren't there | 5 with Nuxt, 3 of them with 1,297 such files | "components": the links, after the written imports |
-| What a `.vue`, `.svelte` or `.astro` file defines and calls       | a function in `<script setup>`, `@click="save"`            | Said: "Functions are unknown in .vue files"                                            | 22, with 5,902 files                         | "components", in work                              |
-| A method called on a value whose type the code doesn't write down | `const s = make(); s.run()`, with a `make` from a package  | Said: the place is named as one that may call it                                       | All                                          | Large. Nobody has it yet for TypeScript            |
+| Finding                                                           | Smallest example                                          | What a user sees today                           | Projects             | Next step                               |
+| ----------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------ | -------------------- | --------------------------------------- |
+| What a `.vue`, `.svelte` or `.astro` file defines and calls       | a function in `<script setup>`, `@click="save"`           | Said: "Functions are unknown in .vue files"      | 22, with 5,902 files | "components", in work                   |
+| A method called on a value whose type the code doesn't write down | `const s = make(); s.run()`, with a `make` from a package | Said: the place is named as one that may call it | All                  | Large. Nobody has it yet for TypeScript |
 
 ## How often a row with `no` is wrong
 

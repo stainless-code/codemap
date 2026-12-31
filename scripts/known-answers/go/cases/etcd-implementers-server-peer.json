@@ -9,7 +9,7 @@
       "--recipe",
       "type-descendants",
       "--params",
-      "symbol_name=ServerPeer,file_path=server/etcdserver/server.go,kind=interface,max_depth=1,row_limit=-1"
+      "symbol_name=ServerPeer,file_path=server/etcdserver/server.go,max_depth=1"
     ]
   },
   "unit": "functions",

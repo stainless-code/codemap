@@ -21,6 +21,8 @@ pub struct Changes<'db> {
     replaced: Vec<Replacement>,
     /// What `declare module "x"` in one of the files declared or adds to.
     quoted: Paths,
+    /// What files in Go declared before, by the folder of their package.
+    packages: FxHashMap<String, Paths>,
 }
 
 /// The files whose names have to be linked again.
@@ -46,12 +48,14 @@ impl<'db> Changes<'db> {
             left_behind: Paths::default(),
             replaced: Vec::new(),
             quoted: Paths::default(),
+            packages: FxHashMap::default(),
         }
     }
 
     /// Before the rows of a new file are added, or those of an old one deleted.
     pub fn come_or_go(&mut self, path: &str) -> rusqlite::Result<()> {
         self.come_or_gone.insert(path.to_owned());
+        add_names_of_package(self.db, path, &mut self.packages)?;
         self.left_behind.extend(importers(self.db, std::iter::once(path.to_owned()).collect())?);
         self.quoted.extend(quoted_modules(self.db, &Chosen::only(std::iter::once(path)))?);
         Ok(())
@@ -81,7 +85,20 @@ impl<'db> Changes<'db> {
         let mut seen_by_name: FxHashMap<&str, &Paths> = FxHashMap::default();
         let mut modules: Paths = Paths::default();
         let mut callers: Paths = Paths::default();
+        let mut packages = self.packages;
+        #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]
+        for path in &self.come_or_gone {
+            add_names_of_package(db, path, &mut packages)?;
+        }
         for change in &changes {
+            if let Some(names) = &change.of_package {
+                let known = packages.entry(folder_of(&change.path).to_owned()).or_default();
+                known.extend(names.iter().cloned());
+                if change.are_types_changed {
+                    modules.insert(change.path.clone());
+                }
+                continue;
+            }
             let Names::These(names) = &change.names else {
                 seen_by_all.insert(change.path.clone());
                 continue;
@@ -101,6 +118,10 @@ impl<'db> Changes<'db> {
         let mut own: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
         own.extend(changes.iter().map(|change| change.path.clone()));
         own.extend(importers_of_names(db, &follow(db, &seen_by_name)?)?);
+        // A call can go through any type or variable that is written with one of the names.
+        let users = users_in_go(db, &packages)?;
+        modules.extend(users.iter().cloned());
+        own.extend(users);
         let mut quoted = self.quoted;
         // It decides whose declarations a file sees.
         let has_package_moved = self.come_or_gone.iter().any(|path| path.ends_with("package.json"));
@@ -202,6 +223,51 @@ fn below_test_settings<'a>(
         }
     }
     Ok(tests)
+}
+
+/// The folder around a file, `""` for the root.
+fn folder_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// What a file in Go declares at its top, if the index has it. A method belongs to its type.
+fn add_names_of_package(
+    db: &Connection,
+    path: &str,
+    packages: &mut FxHashMap<String, Paths>,
+) -> rusqlite::Result<()> {
+    if !codemap_text::has_go_ending(path) {
+        return Ok(());
+    }
+    let sql = "SELECT DISTINCT coalesce(parent_name, name) FROM symbols
+               WHERE file_path = ? AND scope_local_id = 0";
+    let names = ask(db, sql, &[path.to_owned()])?;
+    packages.entry(folder_of(path).to_owned()).or_default().extend(names);
+    Ok(())
+}
+
+/// Files in Go that write one of the names, in the folder itself or behind an import.
+fn users_in_go(db: &Connection, packages: &FxHashMap<String, Paths>) -> rusqlite::Result<Paths> {
+    let sql = "
+        WITH package(path) AS MATERIALIZED (
+          SELECT path FROM files
+          WHERE language = 'go' AND path GLOB ?1 || '*.go' AND path NOT GLOB ?1 || '*/*'
+        ), name(name) AS (SELECT value FROM json_each(?2))
+        SELECT path FROM package WHERE EXISTS (
+          SELECT 1 FROM name CROSS JOIN \"references\" r
+          ON r.name = name.name AND r.file_path = package.path
+        )
+        UNION
+        SELECT i.file_path FROM package
+        CROSS JOIN imports i ON i.resolved_path = package.path
+        CROSS JOIN import_specifiers s ON s.import_id = i.id
+        WHERE s.imported_name = '*' OR s.imported_name IN (SELECT name FROM name)";
+    let mut users = Paths::default();
+    for (folder, names) in packages.iter().filter(|(_, names)| !names.is_empty()) {
+        let start = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+        users.extend(ask(db, sql, &[codemap_text::escaped_glob(&start), json(names)])?);
+    }
+    Ok(users)
 }
 
 /// The names of `declare module "x"` in these files.

@@ -144,10 +144,12 @@ impl UsesOfNames {
 
 const PASSED_ON_FROM_OBJECT: &str = include_str!("passed_on_from_object.sql");
 
-/// `const { save } = store`, and then `save` as a value.
+/// `const { save } = store`, and then `save` as a value. `in_texts` are the lines of texts
+/// that may mean the first target.
 pub(super) fn find_passed_on_from_object(
     db: &Connection,
     targets: &[&WalkStep],
+    in_texts: Vec<Place>,
 ) -> rusqlite::Result<FxHashMap<String, Vec<Place>>> {
     let in_objects = targets.iter().filter(|step| step.is_in_object());
     let names: IndexSet<_> = in_objects.map(|step| &*step.name).collect();
@@ -159,6 +161,9 @@ pub(super) fn find_passed_on_from_object(
     let mut found: FxHashMap<String, Vec<Place>> = FxHashMap::default();
     for (name, place) in uses {
         found.entry(name).or_default().push(place);
+    }
+    if let Some(target) = targets.first().filter(|_| !in_texts.is_empty()) {
+        found.entry(target.name.clone()).or_default().extend(in_texts);
     }
     Ok(found)
 }

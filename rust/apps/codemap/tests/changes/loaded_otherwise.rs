@@ -383,3 +383,31 @@ fn an_index_keeps_up_with_what_loads_a_file() {
         assert_eq!(project.affected(&[changed, "--state-dir", state]), *tests, "{step}, new");
     }
 }
+
+#[test]
+fn a_name_in_a_text_loads_a_module_in_python() {
+    let project = Project::new(&[
+        (".codemap/config.json", "{ \"python\": true }"),
+        ("app/__init__.py", ""),
+        ("app/mail.py", "def send(): ...\n"),
+        ("app/queue.py", "class Queue: ...\n"),
+        ("app/main.py", "queue = \"app.queue:Queue\"\n"),
+        ("app/lonely.py", "def alone(): ...\n"),
+        (
+            "tests/test_mail.py",
+            "from unittest.mock import patch\n\n@patch(\n    \"app.mail.send\"\n)\ndef test_mail(send):\n    pass\n",
+        ),
+        ("tests/test_main.py", "import app.main\n\ndef test_main():\n    pass\n"),
+        // Neither of them is the whole name.
+        (
+            "tests/test_other.py",
+            "# \"app.lonely\"\ndef test_other():\n    assert \"see app.lonely\"\n",
+        ),
+    ]);
+    assert_eq!(project.affected(&["app/mail.py"]), ["tests/test_mail.py"]);
+    assert_eq!(project.affected(&["app/queue.py"]), ["tests/test_main.py"]);
+    assert_eq!(project.affected(&["app/lonely.py"]), NOTHING);
+
+    std::fs::remove_file(project.root.join("app/mail.py")).unwrap();
+    assert_eq!(project.affected(&["app/mail.py"]), ["tests/test_mail.py"]);
+}

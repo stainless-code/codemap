@@ -376,7 +376,7 @@ fn find_statement<'s, 'a>(
 /// `React` and what else JSX becomes a call of.
 fn names_for_jsx(comments: &str, options: &Jsx) -> FxHashSet<String> {
     let calls = Calls::of(comments, options);
-    if calls.way == Way::Classic {
+    if matches!(calls.way, Way::Classic | Way::Unsaid) {
         calls.first_names().map(str::to_owned).into_iter().collect()
     } else {
         FxHashSet::default()

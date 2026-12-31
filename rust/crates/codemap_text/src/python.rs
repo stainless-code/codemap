@@ -113,6 +113,10 @@ fn literal(text: &str) -> Option<(String, &str)> {
         return Some((parts.fold(first, |name, part| name + "*" + part), ""));
     }
     let is_filled = prefix.eq_ignore_ascii_case("f") || after.starts_with(".format(");
+    if !is_filled && after.starts_with('.') {
+        // `".".join(parts)`
+        return Some(("*".to_owned(), &after[after.find('+').unwrap_or(after.len())..]));
+    }
     if !is_filled {
         return Some((inside.to_owned(), after));
     }
@@ -140,6 +144,7 @@ mod tests {
             (r#"f"{app}.management.commands.{name}""#, Some("*/management/commands/*")),
             (r#"f"plugins.{name}""#, Some("*/plugins/*")),
             (r#""plugins." + name"#, Some("*/plugins/*")),
+            (r#""plugins." + ".".join(words)"#, Some("*/plugins/*")),
             (r#"base + ".urls""#, Some("*/urls")),
             ("'{}.models'.format(app)", Some("*/models")),
             (r#"f".{name}""#, Some("/shop/web/*")),

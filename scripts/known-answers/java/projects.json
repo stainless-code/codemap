@@ -1,0 +1,14 @@
+{
+  "gson": {
+    "url": "https://github.com/google/gson.git",
+    "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd"
+  },
+  "junit": {
+    "url": "https://github.com/junit-team/junit-framework.git",
+    "commit": "fcc7053c2ae3c5ddc65beb0e7e3e0b1f44eac6b9"
+  },
+  "commons-lang": {
+    "url": "https://github.com/apache/commons-lang.git",
+    "commit": "b27fdbfbc626a65df28591199245c06a81da8848"
+  }
+}

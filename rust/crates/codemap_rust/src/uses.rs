@@ -94,6 +94,7 @@ impl<'a> Walk<'a> {
             kind,
         });
         self.facts.imports.push(Import {
+            target: None,
             source: source.into(),
             names: serde_json::json!([shown]).to_string(),
             kind: ImportKind::Import,
@@ -130,6 +131,7 @@ impl<'a> Walk<'a> {
         let imports: Vec<_> = sources
             .chain(usual)
             .map(|source| Import {
+                target: None,
                 source: source.into(),
                 names: "[]".to_owned(),
                 kind: ImportKind::Mod,

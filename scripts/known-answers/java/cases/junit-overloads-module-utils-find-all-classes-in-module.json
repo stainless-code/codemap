@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `ModuleUtils.findAllClassesInModule` (junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ModuleUtils.findAllClassesInModule",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils.findAllClassesInModule"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

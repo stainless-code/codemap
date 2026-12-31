@@ -1,0 +1,36 @@
+{
+  "kind": "callers",
+  "question": "Who calls `TestDescriptor.getTags` (junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java) or passes it on as `Type::method`, with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TestDescriptor.getTags",
+      "--in",
+      "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/AbstractExtensionContext.java#AbstractExtensionContext.AbstractExtensionContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/MethodBasedTestDescriptor.java#MethodBasedTestDescriptor.getTags",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/NestedClassTestDescriptor.java#NestedClassTestDescriptor.getTags",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/TagFilter.java#TagFilter.excludeMatching",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/TagFilter.java#TagFilter.includeMatching",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/TestIdentifier.java#TestIdentifier.from",
+    "junit-vintage-engine/src/main/java/org/junit/vintage/engine/descriptor/VintageTestDescriptor.java#VintageTestDescriptor.addTagsFromParent",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/VintageTestEngineDiscoveryTests.java#VintageTestEngineDiscoveryTests.resolvesCategoriesIntoTags",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/ClassTemplateInvocationTests.java#ClassTemplateInvocationTests.propagatesTagsFromEnclosingClassesToNestedClassTemplates",
+    "platform-tests/src/test/java/org/junit/platform/engine/support/descriptor/DemoMethodTestDescriptor.java#DemoMethodTestDescriptor.getTags",
+    "platform-tests/src/test/java/org/junit/platform/launcher/TestPostDiscoveryTagFilter.java#TestPostDiscoveryTagFilter.apply"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

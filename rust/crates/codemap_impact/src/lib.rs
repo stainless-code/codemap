@@ -11,6 +11,7 @@ mod coverage;
 mod explore;
 mod folders;
 mod glob;
+mod go_types;
 mod languages;
 mod left_out;
 mod line_code;
@@ -29,6 +30,7 @@ mod target_kind;
 mod test_files;
 mod trace;
 mod untied_uses;
+mod unused_lists;
 mod uses_as_type;
 mod walk;
 mod words;
@@ -67,6 +69,7 @@ pub use still_named::StillNamed;
 pub use target_kind::PropertyKind;
 pub use trace::{Hop, PathVia, Trace, TraceQuestion, TraceTruncation, trace};
 pub use untied_uses::{ListOfUses, untied_uses};
+pub use unused_lists::{Doubt, UnusedLists};
 pub use walk::{
     Backend, BaseMember, Direction, Directions, Edge, Kind, SkippedBackend, Target, Termination,
     Via,

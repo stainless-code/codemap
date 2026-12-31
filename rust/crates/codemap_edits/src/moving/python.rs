@@ -8,7 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use codemap_modules::paths::{folder_of, name_of};
-use codemap_modules::{Planned, PythonModules, Target, folders_on_search_path};
+use codemap_modules::{
+    LanguageModules as _, Planned, PythonModules, Target, folders_on_search_path,
+};
 use codemap_project::Config;
 use codemap_python::{ImportStatement, NamePlace, import_statements, is_name};
 use codemap_text::{Lines, count, hash, js};
