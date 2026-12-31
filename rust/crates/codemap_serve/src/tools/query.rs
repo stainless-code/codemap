@@ -194,7 +194,7 @@ impl<'a> Statement<'a> {
             ..Question::default()
         }
         .prepare(&open.db, config)?;
-        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let Notices { messages, left_out, not_measured, .. } = question.notices()?;
         let found = self.show(config, &question, not_measured.is_none(), left_out)?;
         Ok(Found { messages, ..found })
     }

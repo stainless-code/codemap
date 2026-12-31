@@ -210,9 +210,22 @@ A gate can't run when Codemap doesn't have what the question needs:
 - `clones` is asked, and the detection of copied code is off.
 - No coverage is loaded, or there is no Git history.
 - A recipe asks about exports, and more files use `module.exports` or `exports.name` than ES exports.
-- `rule-violations` is asked, and the config has no `boundaries` or `rules`.
+- `rule-violations` is asked, and the config has no `boundaries` or `rules`, or [none of them can find anything](#a-pattern-that-matches-no-file).
+- A path in its `params` leads nowhere, such as a `path_prefix` that no file starts with.
 
 In your own SQL, a table after `LEFT JOIN` may be empty. `exported-functions-without-callers` works without coverage too.
+
+### A pattern that matches no file
+
+A rule whose pattern matches no indexed file never finds anything, so a typo looks like clean code. The answer names the pattern, and what it probably means:
+
+```text
+fail  walls (error)  can't run: recipe: The boundary rule "ui" can't find anything: its "from_glob" pattern "src/iu/**" matches no indexed file. Did you mean `src/ui/**`? Fix or remove it in the Codemap config.
+```
+
+- **When other rules still work,** it is a message, and the gate counts what they find.
+- **Rename a folder and its pattern in the same pull request.** The old pattern counts until the merge, but because the change replaces it, the gate says so and passes.
+- **`codemap` and `codemap --full`** check every pattern of `boundaries`, `rules`, `entryFiles` and `testReads`.
 
 ## Output formats
 

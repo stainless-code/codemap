@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use codemap_project::config::TestReads;
-use codemap_text::js;
+use codemap_text::{js, near_pattern};
 
 use super::TestFilter;
 use crate::glob;
@@ -33,13 +33,15 @@ pub(super) fn assess(
     for Link { test, globs } in settings.iter().filter_map(link_of) {
         let is_there = root.join(&test).exists();
         if !is_there {
-            found.warnings.push(format!("testReads entry for {test}: test file not found"));
+            let hint = near_on_disk(root, &test);
+            found.warnings.push(format!("testReads entry for {test}: test file not found.{hint}"));
         }
         let is_read = globs.iter().any(|glob| changed.iter().any(|path| glob::matches(glob, path)));
         if !is_read {
             let missing = globs.iter().filter(|glob| !matches_any_on_disk(root, glob));
             found.warnings.extend(missing.map(|glob| {
-                format!("testReads entry for {test}: glob \"{glob}\" matches no file")
+                let hint = near_on_disk(root, glob);
+                format!("testReads entry for {test}: glob \"{glob}\" matches no file.{hint}")
             }));
         } else if is_there {
             found.has_any = true;
@@ -78,7 +80,26 @@ fn link_of(TestReads { test, globs }: &TestReads) -> Option<Link> {
     Some(Link { test, globs })
 }
 
+/// What the setting says about files that aren't there.
+pub fn wrong_test_reads(root: &Path, settings: &[TestReads]) -> Vec<String> {
+    assess(root, settings, &[], &TestFilter::default()).warnings
+}
+
 fn matches_any_on_disk(root: &Path, glob: &str) -> bool {
+    has_on_disk(root, |path| glob::matches(glob, path))
+}
+
+fn near_on_disk(root: &Path, pattern: &str) -> String {
+    let mut files = Vec::new();
+    has_on_disk(root, |path| {
+        files.push(path.to_owned());
+        false
+    });
+    near_pattern(pattern, &files.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// Whether one of the files is it.
+fn has_on_disk(root: &Path, mut is_it: impl FnMut(&str) -> bool) -> bool {
     let mut open = vec![String::new()];
     while let Some(folder) = open.pop() {
         let entries = fs::read_dir(root.join(&folder)).into_iter().flatten().flatten();
@@ -89,7 +110,7 @@ fn matches_any_on_disk(root: &Path, glob: &str) -> bool {
                 if !matches!(&*name, ".git" | "node_modules") {
                     open.push(path);
                 }
-            } else if glob::matches(glob, &path) {
+            } else if is_it(&path) {
                 return true;
             }
         }

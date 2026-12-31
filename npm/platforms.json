@@ -5,7 +5,7 @@
     "cpu": "arm64",
     "required": true,
     "archive": "darwin_arm64",
-    "runner": "macos-latest"
+    "runner": "macos-26-intel"
   },
   {
     "target": "x86_64-apple-darwin",
@@ -13,7 +13,7 @@
     "cpu": "x64",
     "required": true,
     "archive": "darwin_amd64",
-    "runner": "macos-latest"
+    "runner": "macos-26-intel"
   },
   {
     "target": "aarch64-unknown-linux-gnu",

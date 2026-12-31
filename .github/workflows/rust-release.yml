@@ -85,8 +85,10 @@ jobs:
   build:
     name: Build ${{ matrix.platform.target }}
     needs: platforms
+    # GitHub is often short of Macs with Apple Silicon, and gives up after 15 minutes.
+    # So Intel Macs build for both. They take longer.
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     continue-on-error: ${{ !matrix.platform.required }}
     strategy:
       fail-fast: false
@@ -131,9 +133,8 @@ jobs:
           OHOS_SDK_NATIVE: ${{ steps.ohos.outputs.ohos_sdk_native }}
         run: npm/build.sh "$TARGET"
 
-      # A Mac with Apple Silicon runs only signed programs. The compiler does
-      # that for its own kind, this one is for the other.
-      - name: Sign it for this machine
+      # A Mac with Apple Silicon runs only signed programs.
+      - name: Sign it
         if: matrix.platform.os == 'darwin'
         run: codesign --force --sign - "rust/target/$TARGET/release/codemap"
 
@@ -159,8 +160,9 @@ jobs:
           container="$(docker create --platform "linux/$CPU" "$IMAGE" true)"
           docker cp "$container:$FROM" "target-system/$TO"
 
+      # An Intel Mac can't start the one for Apple Silicon. The trial install does.
       - name: Start it
-        if: matrix.platform.os != 'freebsd'
+        if: matrix.platform.os != 'freebsd' && matrix.platform.target != 'aarch64-apple-darwin'
         env:
           EMULATOR: ${{ matrix.platform.emulator }}
           FILE: ${{ matrix.platform.os == 'win32' && 'codemap.exe' || 'codemap' }}

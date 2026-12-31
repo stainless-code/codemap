@@ -3,11 +3,15 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
-use codemap_index::{Line, is_indexed, is_known_extension, run_files, run_full, run_update};
+use codemap_impact::wrong_test_reads;
+use codemap_index::{Line, Need, is_indexed, is_known_extension, run_files, run_full, run_update};
 use codemap_project::{Config, DiskSpelling, Refusal, TypedPaths, git, paths};
+
+use codemap_query::wrong_patterns;
 
 use crate::Project;
 use crate::args::{self, IndexOptions, Run, refusal};
+use crate::open::find_index;
 use crate::output::{note, print};
 
 pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
@@ -26,7 +30,23 @@ pub(crate) fn run(project: &Project) -> Result<ExitCode, Refusal> {
         },
     };
     done.map_err(|problem| Refusal(problem.to_string()))?;
+    check_patterns(&config)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Who has just written a config runs this command, and a pattern with a typo
+/// never finds anything.
+fn check_patterns(config: &Config) -> Result<(), Refusal> {
+    let has_rules = !(config.boundaries.is_empty() && config.rules.is_empty());
+    if has_rules || !config.entry_files.is_empty() {
+        let need = Need { reader: "codemap", churn: false, no_update: true };
+        let db = find_index(config, &need)?.db;
+        let wrong = wrong_patterns(&db)
+            .map_err(|error| Refusal(codemap_answers::errors::message(&error)))?;
+        wrong.iter().for_each(note);
+    }
+    wrong_test_reads(&config.root, &config.test_reads).iter().for_each(note);
+    Ok(())
 }
 
 /// The files that somebody named, as paths below the project. Also those that

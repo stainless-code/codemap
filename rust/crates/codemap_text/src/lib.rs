@@ -16,7 +16,7 @@ pub use lines::{Lines, Position};
 pub use load_pattern::{LoadPattern, escaped_glob};
 pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
-pub use near::did_you_mean;
+pub use near::{did_you_mean, near_pattern};
 pub use removed::{removed_message, renamed_message};
 pub use scripts::{has_python_ending, is_python_manifest, runs_python};
 
