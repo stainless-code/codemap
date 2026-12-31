@@ -1,0 +1,44 @@
+{
+  "kind": "imports",
+  "question": "Which packages does discovery/install/install.go import only for what they do when they load, with the name `_`?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT source AS name FROM import_specifiers WHERE kind = 'side-effect' AND file_path = 'discovery/install/install.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "github.com/prometheus/prometheus/discovery/aws",
+    "github.com/prometheus/prometheus/discovery/azure",
+    "github.com/prometheus/prometheus/discovery/consul",
+    "github.com/prometheus/prometheus/discovery/digitalocean",
+    "github.com/prometheus/prometheus/discovery/dns",
+    "github.com/prometheus/prometheus/discovery/eureka",
+    "github.com/prometheus/prometheus/discovery/file",
+    "github.com/prometheus/prometheus/discovery/gce",
+    "github.com/prometheus/prometheus/discovery/hetzner",
+    "github.com/prometheus/prometheus/discovery/http",
+    "github.com/prometheus/prometheus/discovery/ionos",
+    "github.com/prometheus/prometheus/discovery/kubernetes",
+    "github.com/prometheus/prometheus/discovery/linode",
+    "github.com/prometheus/prometheus/discovery/marathon",
+    "github.com/prometheus/prometheus/discovery/moby",
+    "github.com/prometheus/prometheus/discovery/nomad",
+    "github.com/prometheus/prometheus/discovery/oci",
+    "github.com/prometheus/prometheus/discovery/openstack",
+    "github.com/prometheus/prometheus/discovery/outscale",
+    "github.com/prometheus/prometheus/discovery/ovhcloud",
+    "github.com/prometheus/prometheus/discovery/puppetdb",
+    "github.com/prometheus/prometheus/discovery/scaleway",
+    "github.com/prometheus/prometheus/discovery/stackit",
+    "github.com/prometheus/prometheus/discovery/triton",
+    "github.com/prometheus/prometheus/discovery/uyuni",
+    "github.com/prometheus/prometheus/discovery/vultr",
+    "github.com/prometheus/prometheus/discovery/xds",
+    "github.com/prometheus/prometheus/discovery/zookeeper"
+  ],
+  "found": "go/ast"
+}

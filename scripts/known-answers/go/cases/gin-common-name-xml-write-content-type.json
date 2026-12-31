@@ -1,0 +1,22 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `WriteContentType` of `XML` (render/xml.go), with tests and in files for any system? A call through an interface isn't one of this type. 18 types of the project have a method of this name.",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "XML.WriteContentType",
+      "--in",
+      "render/xml.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": ["render/render_test.go#TestRenderXML", "render/xml.go#XML.Render"],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}
