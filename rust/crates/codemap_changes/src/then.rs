@@ -1,10 +1,15 @@
 //! The project where the change starts.
 
 use codemap_commits::{Base, BaseIndex};
-use codemap_project::Refusal;
+use codemap_project::{Config, Refusal};
+use codemap_query::Texts;
 
+#[derive(Debug)]
 pub(crate) struct Then {
     pub(crate) index: BaseIndex,
+    /// The project as it is now.
+    project: Config,
+    commit: String,
     /// All files, if somebody reads those that the index doesn't have.
     pub(crate) files: Option<Vec<String>>,
 }
@@ -28,6 +33,13 @@ impl Then {
             .with_all_files
             .then(|| index.write_all_files(base.config, base.commit))
             .transpose()?;
-        Ok(Self { index, files })
+        Ok(Self { index, project: base.config.clone(), commit: base.commit.to_owned(), files })
+    }
+}
+
+impl Texts for Then {
+    fn write(&self, paths: &[&str]) -> Result<(), String> {
+        let written = self.index.write_files(&self.project, &self.commit, paths.iter().copied());
+        written.map_err(|Refusal(reason)| reason)
     }
 }

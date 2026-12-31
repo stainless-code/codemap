@@ -308,7 +308,7 @@ pub(crate) fn to_write(config: &Config) -> Refusable<Connection> {
         return Err(newer);
     }
     let open = || {
-        let db = codemap_db::open(&config.database)?;
+        let db = codemap_db::open_existing(&config.database)?;
         db.busy_timeout(WRITE_PATIENCE)?;
         Ok(db)
     };

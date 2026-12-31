@@ -1,0 +1,122 @@
+{
+  "files": {
+    "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"module\": \"NodeNext\",\n    \"moduleResolution\": \"NodeNext\"\n  }\n}\n",
+    "src/Button.tsx": "export const Button = () => null;\n",
+    "src/plain.ts": "export const plain = 1;\n",
+    "src/Old.jsx": "export const Old = () => null;\n",
+    "src/both.tsx": "export const both = 1;\n",
+    "src/both.jsx": "export const both = 2;\n",
+    "src/module.mts": "export const module = 1;\n",
+    "src/common.cts": "export const common = 1;\n",
+    "src/index.ts": "import { Button } from \"./Button.jsx\";\nimport { Button as B } from \"./Button.js\";\nimport { plain } from \"./plain.jsx\";\nimport { Old } from \"./Old.js\";\nimport { both } from \"./both.jsx\";\nimport { module } from \"./module.mjs\";\nimport { common } from \"./common.cjs\";\nexport const all = [Button, B, plain, Old, both, module, common];\n",
+    "src/index.js": "import { Button } from \"./Button.jsx\";\nimport { both } from \"./both.jsx\";\nimport { Old } from \"./Old.js\";\nexport const all = [Button, both, Old];\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 10,
+      "resolved": 5,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 5,
+      "unresolved_ratio": 0.5,
+      "top_unresolved": [
+        {
+          "specifier": "./Button.jsx",
+          "count": 2
+        },
+        {
+          "specifier": "./Old.js",
+          "count": 2
+        },
+        {
+          "specifier": "./plain.jsx",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "d5a7fa3a4b0a7faeebf1fe11cb6a4a31ebaa4ec84edfa09e107cc28f85eba7de"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["src/Button.tsx","tsx",0],
+      ["src/Old.jsx","jsx",0],
+      ["src/both.jsx","jsx",0],
+      ["src/both.tsx","tsx",0],
+      ["src/common.cts","cts",0],
+      ["src/index.js","js",0],
+      ["src/index.ts","ts",0],
+      ["src/module.mts","mts",0],
+      ["src/plain.ts","ts",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/Button.tsx","Button","function",0],
+      ["src/Old.jsx","Old","function",0],
+      ["src/both.jsx","both","const",0],
+      ["src/both.tsx","both","const",0],
+      ["src/common.cts","common","const",0],
+      ["src/index.js","all","const",0],
+      ["src/index.ts","all","const",0],
+      ["src/module.mts","module","const",0],
+      ["src/plain.ts","plain","const",0]
+    ],
+    "imports": [
+      [1,"src/index.js","./Button.jsx","import",0,null],
+      [2,"src/index.js","./both.jsx","import",0,"src/both.jsx"],
+      [3,"src/index.js","./Old.js","import",0,null],
+      [4,"src/index.ts","./Button.jsx","import",0,null],
+      [5,"src/index.ts","./Button.js","import",0,"src/Button.tsx"],
+      [6,"src/index.ts","./plain.jsx","import",0,null],
+      [7,"src/index.ts","./Old.js","import",0,null],
+      [8,"src/index.ts","./both.jsx","import",0,"src/both.jsx"],
+      [9,"src/index.ts","./module.mjs","import",0,"src/module.mts"],
+      [10,"src/index.ts","./common.cjs","import",0,"src/common.cts"]
+    ],
+    "import_specifiers": [
+      ["src/index.js",1,"Button","Button","named",0],
+      ["src/index.js",2,"both","both","named",0],
+      ["src/index.js",3,"Old","Old","named",0],
+      ["src/index.ts",4,"Button","Button","named",0],
+      ["src/index.ts",5,"Button","B","named",0],
+      ["src/index.ts",6,"plain","plain","named",0],
+      ["src/index.ts",7,"Old","Old","named",0],
+      ["src/index.ts",8,"both","both","named",0],
+      ["src/index.ts",9,"module","module","named",0],
+      ["src/index.ts",10,"common","common","named",0]
+    ],
+    "exports": [
+      [1,"src/Button.tsx","Button",0,0,null,null,null],
+      [2,"src/Old.jsx","Old",0,0,null,null,null],
+      [3,"src/both.jsx","both",0,0,null,null,null],
+      [4,"src/both.tsx","both",0,0,null,null,null],
+      [5,"src/common.cts","common",0,0,null,null,null],
+      [6,"src/index.js","all",0,0,null,null,null],
+      [7,"src/index.ts","all",0,0,null,null,null],
+      [8,"src/module.mts","module",0,0,null,null,null],
+      [9,"src/plain.ts","plain",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [
+      ["src/index.js","src/both.jsx","static"],
+      ["src/index.ts","src/Button.tsx","static"],
+      ["src/index.ts","src/both.jsx","static"],
+      ["src/index.ts","src/common.cts","static"],
+      ["src/index.ts","src/module.mts","static"]
+    ],
+    "package_entries": [],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

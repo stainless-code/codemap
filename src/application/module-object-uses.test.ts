@@ -364,7 +364,7 @@ describe("what counts as a use of a module object", () => {
     "--recipe",
     "unimported-exports",
     "--params",
-    "row_limit=-1",
+    "row_limit=-1,include_uncertain=1",
   );
 
   it.each(
@@ -372,6 +372,7 @@ describe("what counts as a use of a module object", () => {
   )("%s", (name, unused) => {
     const found = rows
       .filter(({ file_path }) => file_path === `${folderOf(name)}/lib.ts`)
+      .filter(({ used }) => used !== "unknown")
       .map((row) => String(row["name"]));
     expect(found.toSorted()).toEqual(unused.toSorted());
   });
@@ -443,7 +444,9 @@ busy();`,
     const ofFile = ask("file_path=ui/big.ts");
     expect(ofFile.notice).toBe(say("12 exports are", each));
     expect(ofFile.rows).toEqual([]);
-    expect(ask("file_path=ui/big.tsx").rows).toHaveLength(1);
+    expect(ask("file_path=ui/big.tsx,include_uncertain=1").rows).toHaveLength(
+      1,
+    );
   });
 
   it.each(["unimported-exports", "exported-functions-without-callers"])(
@@ -454,7 +457,12 @@ busy();`,
         "ui/b.ts": "export function b() {}",
       });
       const ask = (param: string) =>
-        one("--recipe", recipe, "--params", param).rows.map(({ name }) => name);
+        one(
+          "--recipe",
+          recipe,
+          "--params",
+          `${param},include_uncertain=1`,
+        ).rows.map(({ name }) => name);
       expect(ask("file_path=./ui/a.ts")).toEqual(["a"]);
       expect(ask("path_prefix=./ui/b")).toEqual(["b"]);
       expect(ask("path_prefix=./")).toEqual(["a", "b"]);
@@ -497,7 +505,8 @@ busy();`,
       "ui/a.tsx": "export function b() {}",
     });
     const recipe = ["--recipe", "exported-functions-without-callers"];
-    expect(one(...recipe, "--params", "file_path=ui/a.ts").rows).toEqual([
+    const params = "file_path=ui/a.ts,include_uncertain=1";
+    expect(one(...recipe, "--params", params).rows).toEqual([
       expect.objectContaining({ name: "a" }),
     ]);
   });
@@ -603,8 +612,8 @@ describe("a gate on unimported-exports", () => {
         ).stdout,
       ).gates[0];
     expect(gate()).toMatchObject({ status: "pass" });
-    expect(gate().warnings.join()).toContain(
-      "2 exports are left out that may be unused.",
+    expect(gate().warnings.join()).toMatch(
+      /2 (exports are left out|whose whole module)/,
     );
     commitProjectFiles(root, "unused", {
       "main.ts":

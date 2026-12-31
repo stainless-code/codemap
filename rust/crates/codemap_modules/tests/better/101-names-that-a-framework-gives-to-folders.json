@@ -1,0 +1,31 @@
+{
+  "resolution_coverage": {"total":12,"resolved":8,"external":4,"not_indexed":0,"unresolved":0,"unresolved_ratio":0,"top_unresolved":[],"top_not_indexed":[]},
+  "import_folders": [
+    "apps/kit/src",
+    "apps/kit/src/lib",
+    "apps/nuxt3",
+    "apps/nuxt4"
+  ],
+  "imports": [
+    [1,"apps/kit/src/routes/+page.ts","$lib","import",0,"apps/kit/src/lib/index.ts"],
+    [2,"apps/kit/src/routes/+page.ts","$lib/server/db","import",0,"apps/kit/src/lib/server/db.ts"],
+    [3,"apps/kit/src/routes/+page.ts","$lib/missing","import",0,null],
+    [4,"apps/kit/src/routes/+page.ts","$env/dynamic/private","import",0,null],
+    [5,"apps/nuxt3/plugins/a.ts","~/lib/api","import",0,"apps/nuxt3/lib/api.ts"],
+    [6,"apps/nuxt4/server/api/orders.ts","~/utils/money","import",0,"apps/nuxt4/app/utils/money.ts"],
+    [7,"apps/nuxt4/server/api/orders.ts","@/utils/money","import",0,"apps/nuxt4/app/utils/money.ts"],
+    [8,"apps/nuxt4/server/api/orders.ts","~~/server/db","import",0,"apps/nuxt4/server/db.ts"],
+    [9,"apps/nuxt4/server/api/orders.ts","@@/server/db","import",0,"apps/nuxt4/server/db.ts"],
+    [10,"apps/nuxt4/server/api/orders.ts","#shared/types","import",1,"apps/nuxt4/shared/types.ts"],
+    [11,"apps/other/a.ts","$lib","import",0,null],
+    [12,"apps/other/a.ts","~/src/lib","import",0,null]
+  ],
+  "dependencies": [
+    ["apps/kit/src/routes/+page.ts","apps/kit/src/lib/index.ts","static"],
+    ["apps/kit/src/routes/+page.ts","apps/kit/src/lib/server/db.ts","static"],
+    ["apps/nuxt3/plugins/a.ts","apps/nuxt3/lib/api.ts","static"],
+    ["apps/nuxt4/server/api/orders.ts","apps/nuxt4/app/utils/money.ts","static"],
+    ["apps/nuxt4/server/api/orders.ts","apps/nuxt4/server/db.ts","static"],
+    ["apps/nuxt4/server/api/orders.ts","apps/nuxt4/shared/types.ts","static"]
+  ]
+}

@@ -79,8 +79,14 @@ async function codemap(...args: string[]): Promise<string> {
 
 /** The help of a command in the Rust version, which has options of its own. */
 function rustSource(command: string): string {
-  const file = `rust/apps/codemap/src/${command.replaceAll("-", "_")}.rs`;
-  return existsSync(join(root, file)) ? read(file) : "";
+  const folder = "rust/apps/codemap/src";
+  return [
+    `${folder}/${command.replaceAll("-", "_")}.rs`,
+    `${folder}/apply/${command}-help.txt`,
+  ]
+    .filter((file) => existsSync(join(root, file)))
+    .map(read)
+    .join("");
 }
 
 async function readCli(): Promise<Cli> {
@@ -90,6 +96,7 @@ async function readCli(): Promise<Cli> {
   ]);
   const names = new Set([
     "query batch",
+    "move",
     ...[...help.matchAll(/\bcodemap ([a-z][a-z-]*)/g)].map(
       (match) => match[1]!,
     ),

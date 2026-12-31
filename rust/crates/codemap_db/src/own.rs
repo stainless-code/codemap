@@ -7,7 +7,7 @@ use std::{fmt, fs};
 use rusqlite::{Connection, ErrorCode};
 
 use crate::damage::is_damage;
-use crate::{TABLES, beside, open_read_only};
+use crate::{beside, create_tables, open_read_only};
 
 /// Marks a file as an index, whatever tables it has: `cdmp`. Versions up to
 /// 0.18.1 don't set it.
@@ -125,7 +125,7 @@ fn why_foreign(db: &Connection) -> rusqlite::Result<Option<String>> {
         return Ok(None);
     }
     let now = Connection::open_in_memory()?;
-    now.execute_batch(TABLES)?;
+    create_tables(&now)?;
     let now = tables_of(&now)?;
     if let Some(table) =
         tables.iter().find(|table| !now.contains(table) && !EARLIER.contains(&&***table))
@@ -156,7 +156,7 @@ fn tables_of(db: &Connection) -> rusqlite::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{create_tables, delete, open};
+    use crate::{delete, open};
 
     const SAVED: &str = "
         CREATE TABLE query_baselines (
@@ -184,6 +184,7 @@ mod tests {
     fn an_index_of_any_version_is_known() {
         let with_words = format!(
             "{FILES}{SAVED}CREATE TABLE meta (key TEXT, value TEXT);
+             CREATE TABLE calls (file_path TEXT);
              CREATE VIRTUAL TABLE source_fts USING fts5(file_path, content);
              CREATE VIEW test_files AS SELECT path FROM files;"
         );

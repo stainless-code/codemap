@@ -237,7 +237,7 @@ Three **mutually exclusive** CLI entry shapes; all converge on `applyDiffPayload
 
 **Coverage columns (CRAP recipes):** `symbols-by-crap-score` adds **`coverage_pct`** and **`crap_score`** from ingested coverage only; a symbol without measured coverage is not listed. Contract: [golden-queries.md § Coverage columns](./golden-queries.md#coverage-columns-crap--enrichment-recipes).
 
-**Coverage of functions without callers:** `exported-functions-without-callers` rows carry **`coverage_pct`** (measured, or null when not measured) and **`is_entry_file`**. Contract: [golden-queries.md § Coverage columns](./golden-queries.md#coverage-columns-exported-functions-without-callers).
+**Coverage of functions without callers:** `exported-functions-without-callers` rows carry **`coverage_pct`** (measured, or null when not measured) and **`used`**, **`why`** and **`seen_at`**. Contract: [golden-queries.md § Coverage columns](./golden-queries.md#coverage-columns-exported-functions-without-callers).
 
 **Recipes wiring:** **`src/application/recipes-loader.ts`** (pure transport-agnostic loader) + **`src/application/query-recipes.ts`** (cache + public API — `getQueryRecipeSql` / `getQueryRecipeActions` / `getQueryRecipeParams` / `listQueryRecipeIds` / `listQueryRecipeCatalog` / `getQueryRecipeCatalogEntry`, shared by CLI + MCP). Recipes live as file pairs: **`<id>.sql`** + optional **`<id>.md`**. The loader reads `templates/recipes/` (bundled, ships in the npm package) and `<state-dir>/recipes/` (project-local — default `.codemap/recipes/`; honors `--state-dir` / `CODEMAP_STATE_DIR`; root-only resolution per the registry plan, no walk-up). Project recipes win on id collision; entries that override a bundled id carry **`shadows: true`**. **`actions`** and recipe **`params`** declarations live in YAML frontmatter on each `<id>.md` — uniform shape across bundled + project. Param types are `string | number | boolean`; CLI passes values via repeatable `--params key=value[,key=value]`, MCP / HTTP pass nested `params: {key: value}` to `query_recipe`. Validation runs before SQL binding; missing / unknown / malformed params return the same `{error}` envelope as query failures. Hand-rolled YAML parser is scoped to block-list `actions:`, `params:`, and `identity:` (no `js-yaml` dep). Load-time validation rejects empty SQL and DML / DDL keywords (`INSERT` / `UPDATE` / `DELETE` / `DROP` / `CREATE` / `ALTER` / `ATTACH` / `DETACH` / `REPLACE` / `TRUNCATE` / `VACUUM` / `PRAGMA`) with recipe-aware error messages — defence in depth alongside the runtime `PRAGMA query_only=1` backstop in `query-engine.ts` (PR #35). A project recipe that can't be loaded is left out and named once on stderr; asking for its id returns the error, also when the id is a bundled one. A broken bundled recipe stops the command. `<state-dir>/index.db` is gitignored; `<state-dir>/recipes/` is NOT (verified via `git check-ignore`) — recipes are git-tracked source code authored for human review.
 
@@ -813,20 +813,20 @@ Every `console.*` call, `debugger` statement, `throw` statement, and `process.en
 
 Per-block extraction with skip/only/todo flags + framework detection from imports.
 
-| Column          | Type       | Description                                                                                                        |
-| --------------- | ---------- | ------------------------------------------------------------------------------------------------------------------ |
-| id              | INTEGER PK | Auto-increment row id                                                                                              |
-| file_path       | TEXT FK    | Containing file                                                                                                    |
-| name            | TEXT       | Title; its source text when not a string (then only in a test file, by function or modifier)                       |
-| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                                                   |
-| line_start      | INTEGER    | 1-based                                                                                                            |
-| line_end        | INTEGER    | 1-based                                                                                                            |
-| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                                             |
-| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                                               |
-| is_only         | INTEGER    | 1 for `.only` modifier                                                                                             |
-| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                                             |
-| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                                                  |
-| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `node-test` / `mocha` / `pytest` / `unittest` / `unknown` (detected from imports) |
+| Column          | Type       | Description                                                                                                                 |
+| --------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| id              | INTEGER PK | Auto-increment row id                                                                                                       |
+| file_path       | TEXT FK    | Containing file                                                                                                             |
+| name            | TEXT       | Title; its source text when not a string (then only in a test file, by function or modifier)                                |
+| kind            | TEXT       | `describe` / `it` / `test` / `suite` / `context`                                                                            |
+| line_start      | INTEGER    | 1-based                                                                                                                     |
+| line_end        | INTEGER    | 1-based                                                                                                                     |
+| parent_suite_id | INTEGER    | FK → `test_suites(id)` CASCADE for nested describes; NULL at top level                                                      |
+| is_skipped      | INTEGER    | 1 for `.skip`, `.fixme`, `xit`, `xtest`, `xdescribe`                                                                        |
+| is_only         | INTEGER    | 1 for `.only` modifier                                                                                                      |
+| is_todo         | INTEGER    | 1 for `.todo` modifier                                                                                                      |
+| is_conditional  | INTEGER    | 1 for `.skipIf` / `.runIf`: the condition decides whether it runs                                                           |
+| framework       | TEXT       | `vitest` / `jest` / `bun-test` / `deno` / `node-test` / `mocha` / `pytest` / `unittest` / `unknown` (detected from imports) |
 
 ### `css_variables` — CSS custom properties (design tokens) (`STRICT`)
 

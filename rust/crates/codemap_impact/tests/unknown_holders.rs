@@ -276,6 +276,7 @@ fn ask(files: &[(&str, &str)], target: &str, in_path: &str) -> String {
     let folder = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(folder.path()).unwrap();
     let state = root.join(".codemap");
+    fs::create_dir(&state).unwrap();
     for (file, code) in files {
         fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         fs::write(root.join(file), code).unwrap();

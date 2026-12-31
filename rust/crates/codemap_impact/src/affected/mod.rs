@@ -1,5 +1,6 @@
 //! Which test files a change concerns, by what they import.
 
+mod computed;
 mod gone;
 mod known;
 mod loaded;
@@ -12,7 +13,7 @@ pub use test_reads::wrong_test_reads;
 
 use codemap_db::unfollowed::FileCounts;
 use codemap_modules::load_patterns::PatternLoads;
-use codemap_modules::{Modules, PackageDependents};
+use codemap_modules::{Modules, NamedImport, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
@@ -21,12 +22,14 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::aliases::aliases_that_may_lead_to;
 use crate::coverage::ResolutionCoverage;
 use crate::module_objects::patterns::find_loads;
 use crate::place::Place;
 use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
+use computed::ComputedLoads;
 pub use gone::{GoneFiles, find_gone_files};
 use updates::Updates;
 pub use updates::{PackageUpdate, concerns_packages};
@@ -35,7 +38,7 @@ pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_wit
 const DEFAULT_MAX_DEPTH: u32 = 50;
 
 /// These alone are tests with `test_glob_only`.
-const TEST_ENDINGS: [&str; 16] = [
+const TEST_ENDINGS: [&str; 22] = [
     ".test.ts",
     ".test.tsx",
     ".spec.ts",
@@ -44,6 +47,11 @@ const TEST_ENDINGS: [&str; 16] = [
     ".spec.js",
     ".test.jsx",
     ".spec.jsx",
+    // `deno test` looks for these.
+    "_test.ts",
+    "_test.tsx",
+    "_test.js",
+    "_test.jsx",
     ".test.mts",
     ".spec.mts",
     ".test.cts",
@@ -52,6 +60,8 @@ const TEST_ENDINGS: [&str; 16] = [
     ".spec.mjs",
     ".test.cjs",
     ".spec.cjs",
+    "_test.mts",
+    "_test.mjs",
 ];
 
 pub fn has_test_name(path: &str) -> bool {
@@ -186,7 +196,7 @@ impl TestFilter<'_> {
         let is_named = match self.glob {
             Some(glob) => glob::matches(glob, file),
             // The endings with `c` and `m` count only with `test_glob_only`.
-            None => TEST_ENDINGS[..8].iter().any(|end| file.ends_with(end)),
+            None => TEST_ENDINGS[..12].iter().any(|end| file.ends_with(end)),
         };
         Ok(is_named || has_suite()?)
     }
@@ -324,6 +334,7 @@ fn answer(
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
+    open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &walk.files)?));
     open_ends.extend(updates.open_ends.iter().cloned());
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
@@ -332,7 +343,8 @@ fn answer(
         )
     }));
     let mut general = open_ends.clone();
-    general.extend(doubt.clone());
+    let doubt: Vec<String> = doubt.into_iter().chain(walk.computed.warning()).collect();
+    general.extend(doubt.iter().cloned());
     if !reads.warnings.is_empty() {
         general.push(reads.warnings.join(" "));
     }
@@ -403,7 +415,9 @@ struct Walk {
     is_cut: bool,
     /// Where such a file may be loaded, by a name that is put together.
     possible_loads: Vec<(String, Place)>,
+    computed: ComputedLoads,
     unreadable: IndexSet<String>,
+    files: Vec<String>,
 }
 
 impl Walk {
@@ -467,12 +481,15 @@ impl Walk {
         }
         let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
         walk.possible_loads = possible_loads_of(db, &loads, &reached)?;
+        walk.computed = ComputedLoads::of(db, &reached)?;
+        walk.possible_loads.append(&mut walk.computed.fitting);
         walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
         Ok(walk)
     }
 
     fn visit(&mut self, packages: &PackageDependents, file: &str, depth: u32) {
         self.deepest = self.deepest.max(depth);
+        self.files.push(file.to_owned());
         if !has_test_name(file) {
             self.unreadable.extend(packages.unreadable_around(file));
         }
@@ -508,6 +525,17 @@ fn open_ends(unmappable: &[String], unreadable: &IndexSet<String>) -> Vec<String
         ));
     }
     warnings
+}
+
+fn open_aliases(imports: &[NamedImport]) -> Option<String> {
+    let NamedImport { file, specifier, .. } = imports.first()?;
+    let lead_nowhere = match imports.len() - 1 {
+        0 => "leads to no file, and may mean one".to_owned(),
+        more => format!("and {} lead to no file, and may mean ones", count(more, "more import")),
+    };
+    Some(format!(
+        "codemap affected: `{specifier}` in {file} {lead_nowhere} that this change reaches, so tests may be missing."
+    ))
 }
 
 /// Where one of these files may be loaded, if the code gets there with its name.

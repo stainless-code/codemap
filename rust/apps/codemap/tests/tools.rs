@@ -153,10 +153,14 @@ impl Drop for Server {
     }
 }
 
+/// A recipe that the TypeScript version doesn't have.
+const OWN_RECIPE: &str = r#"{"id":"remove-export-keyword","description":"Takes the word `export` away from what nobody imports."},"#;
+
 /// Without the folder, the version, the times and the names of commits.
 fn as_shown(text: &str, root: &Path) -> String {
     let version = format!("\"{}\"", env!("CARGO_PKG_VERSION"));
     let text = without_folders(text, &[(root, "<root>")]).replace(&version, "\"<version>\"");
+    let text = text.replace(OWN_RECIPE, "");
     [
         (r#"("(?:elapsed_ms|created_at|last_run_at)":\s*)\d+"#, "${1}0"),
         (r#""[0-9a-f]{40}""#, "\"<commit>\""),

@@ -18,6 +18,8 @@ impl Repository {
         fs::write(&file, settings).unwrap();
         let user = UserConfig::read(&file, &root, &mut |line| panic!("{line}")).unwrap();
         let state_dir = root.join(".codemap");
+        // As every command does when it begins.
+        drop(fs::create_dir_all(&state_dir));
         let overrides = Overrides::default();
         let config = Config::resolve(&root, &state_dir, user, &overrides, &mut |_| {}).unwrap();
         Project { config }
@@ -567,7 +569,6 @@ mod links {
         let commit = repository.git(&["rev-parse", "HEAD"]);
         let project = repository.project("", "{}");
         let state_dir = &project.config.state_dir;
-        fs::create_dir(state_dir).unwrap();
         fs::set_permissions(state_dir, fs::Permissions::from_mode(0o555)).unwrap();
         let opened = project.base(&commit).open();
         fs::set_permissions(state_dir, fs::Permissions::from_mode(0o755)).unwrap();

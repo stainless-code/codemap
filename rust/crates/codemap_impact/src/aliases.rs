@@ -11,7 +11,7 @@ use rustc_hash::FxHashSet;
 use crate::sql::rows;
 
 /// <https://docs.npmjs.com/cli/configuring-npm/package-json#name>
-static PACKAGE_NAME: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static PACKAGE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     let name = r"(?i)^(?:@[a-z\d][A-Za-z0-9_.~-]*/)?[a-z\d][A-Za-z0-9_.-]*(?:/|$)";
     Regex::new(name).expect("a valid pattern")
 });
@@ -115,6 +115,34 @@ pub fn aliases_without_a_file(
     Ok(unresolved)
 }
 
+/// Imports that nobody could follow and that may mean one of `reached`. In order
+/// of the files that they are in, without `reached` itself.
+pub fn aliases_that_may_lead_to(
+    db: &Connection,
+    modules: &Modules,
+    reached: &[String],
+) -> rusqlite::Result<Vec<NamedImport>> {
+    let mut unresolved = unresolved_names(db)?;
+    if unresolved.is_empty() {
+        return Ok(unresolved);
+    }
+    let packages = declared_packages(db)?;
+    let paths = ends_of_paths(reached);
+    let known: FxHashSet<&str> = reached.iter().map(String::as_str).collect();
+    unresolved.retain(|NamedImport { file, specifier, .. }| {
+        let can_be_package = PACKAGE_NAME.is_match(specifier);
+        !known.contains(&**file)
+            && paths.contains(path_behind_alias(specifier))
+            && !(can_be_package && packages.contains(package_name(specifier)))
+            && (!can_be_package
+                || modules.has_alias_into_project(file, specifier)
+                || !is_built_in(specifier) && names_a_folder(specifier, reached))
+    });
+    unresolved.sort_by(|a, b| (&a.file, &a.specifier).cmp(&(&b.file, &b.specifier)));
+    unresolved.dedup_by(|a, b| (&a.file, &a.specifier) == (&b.file, &b.specifier));
+    Ok(unresolved)
+}
+
 fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
     let mut unresolved = rows(db, UNRESOLVED, [], |row| {
         let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);
@@ -129,7 +157,7 @@ fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
 /// `pg-face/table` can mean `src/pg-face/src/table.js`: a bundler has aliases
 /// that look like packages. A name alone says too little: `zod` is a package,
 /// also beside a `src/zod.ts`.
-fn names_a_folder(specifier: &str, files: &[String]) -> bool {
+pub(crate) fn names_a_folder(specifier: &str, files: &[String]) -> bool {
     let Some((folder, _)) = specifier.split_once('/') else { return false };
     let path = path_behind_alias(specifier);
     files.iter().map(|file| imported_path(file)).any(|file| {
@@ -150,12 +178,12 @@ const UNRESOLVED: &str = "
     WHERE source_kind = 'literal' AND source_text IS NOT NULL AND resolved_path IS NULL
       AND file_path NOT IN (SELECT path FROM other_language_files)";
 
-fn declared_packages(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
+pub(crate) fn declared_packages(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     let packages = rows(db, "SELECT DISTINCT package FROM declared_packages", [], |row| row.get(0));
     Ok(packages?.into_iter().collect())
 }
 
-fn all_files(db: &Connection) -> rusqlite::Result<Vec<String>> {
+pub(crate) fn all_files(db: &Connection) -> rusqlite::Result<Vec<String>> {
     rows(db, "SELECT path FROM files", [], |row| row.get(0))
 }
 
@@ -178,19 +206,19 @@ pub(crate) fn is_named_like_file(specifier: &str, file: &str) -> bool {
     name_of(imported_path(specifier)) == name_of(imported_path(file))
 }
 
-fn is_made_up(specifier: &str) -> bool {
+pub(crate) fn is_made_up(specifier: &str) -> bool {
     let start = specifier.split('/').next().unwrap_or(specifier);
     MADE_UP.contains(&start) || specifier.contains(':')
 }
 
 /// `ui/button` for `@/ui/button.tsx` and `~app/ui/button?raw`.
-fn path_behind_alias(specifier: &str) -> &str {
+pub(crate) fn path_behind_alias(specifier: &str) -> &str {
     let path = imported_path(specifier.split('?').next().unwrap_or(specifier));
     let path = path.split_once('/').map_or(path, |(_, path)| path);
     path.trim_start_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
 }
 
-fn imported_path(path: &str) -> &str {
+pub(crate) fn imported_path(path: &str) -> &str {
     without_index(without_ending(path))
 }
 
@@ -198,8 +226,9 @@ fn without_index(path: &str) -> &str {
     path.strip_suffix("/index").filter(|path| !path.is_empty()).unwrap_or(path)
 }
 
+/// `a/b` also for `a/b.svelte.ts`, which `import "./b.svelte"` means.
 fn without_ending(path: &str) -> &str {
-    ending_of(path, |ending| is_code_ending(ending) || SCRIPT_PARTS.contains(&ending))
+    ending_of(without_code_ending(path), |ending| SCRIPT_PARTS.contains(&ending))
 }
 
 /// `a/b` for `a/b.ts` and `a/b.d.ts`.
@@ -236,6 +265,7 @@ mod tests {
             assert_eq!(without_code_ending(path), stem);
         }
         assert!(is_named_like_file("@/ui/button/index.vue", "src/button.ts"));
+        assert!(is_named_like_file("$lib/stores.svelte", "src/lib/stores.svelte.ts"));
     }
 
     #[test]

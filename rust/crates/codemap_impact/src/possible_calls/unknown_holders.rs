@@ -81,11 +81,13 @@ pub(super) fn find_taken_from_unknown_files(
     Ok(uses)
 }
 
-/// The folder with the nearest `package.json`, with a `/` at its end.
+/// The folder with the nearest manifest, with a `/` at its end.
 fn package_of(db: &Connection, file: &str) -> rusqlite::Result<String> {
     let folders: Vec<_> = file.rmatch_indices('/').map(|(slash, _)| &file[..=slash]).collect();
     let nearest = "SELECT folder.value FROM json_each(?) folder
-         CROSS JOIN files f ON f.path = folder.value || 'package.json'
+         CROSS JOIN files f
+           ON f.path IN (folder.value || 'package.json', folder.value || 'deno.json',
+             folder.value || 'deno.jsonc')
          ORDER BY folder.key LIMIT 1";
     let found: Vec<String> = rows(db, nearest, [json(&folders)], |row| row.get(0))?;
     Ok(found.into_iter().next().unwrap_or_default())

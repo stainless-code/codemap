@@ -97,7 +97,7 @@ function cloneRecipeRows(db: CodemapDatabase) {
       line_start: number;
       line_end: number;
     }>(sql)
-    .all(40, 2, "", 0, 50);
+    .all(40, 2, "", 0, 0, 50);
 }
 
 function countRows(db: CodemapDatabase, table: string): number {

@@ -4,8 +4,10 @@
 #![cfg(unix)]
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
-use std::fs::{self, File};
+use std::env;
+use std::fs::{self, File, Permissions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::thread;
@@ -41,7 +43,7 @@ impl World {
 
     fn command(&self, program: &str, folder: &str) -> Command {
         let mut command = Command::new(program);
-        for (name, _) in std::env::vars_os() {
+        for (name, _) in env::vars_os() {
             if ["GIT_", "CODEMAP_"].iter().any(|start| name.to_string_lossy().starts_with(start)) {
                 command.env_remove(name);
             }
@@ -56,16 +58,28 @@ impl World {
         assert!(done.status.success(), "{args:?}: {done:?}");
     }
 
-    /// Asks, makes the change, and asks again. Gives both answers, and what a command
-    /// says that remembers nothing.
-    fn around(&self, change: impl FnOnce()) -> [String; 3] {
+    fn serve(&self) -> Server {
         let mut command = self.command(env!("CARGO_BIN_EXE_codemap"), ".");
         let command = command.arg("--root").arg(self.at("app")).args(["mcp", "--no-watch"]);
         let command = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut process = command.spawn().unwrap();
         let input = process.stdin.take().unwrap();
         let output = BufReader::new(process.stdout.take().unwrap());
-        let mut server = Server { process, input, output };
+        Server { process, input, output }
+    }
+
+    /// What a command says. It remembers nothing.
+    fn files(&self) -> String {
+        let mut command = self.command(env!("CARGO_BIN_EXE_codemap"), ".");
+        let done = command.arg("--root").arg(self.at("app")).args(["query", "--json", FILES]);
+        let files = String::from_utf8(done.output().unwrap().stdout).unwrap();
+        files.trim_ascii().to_owned()
+    }
+
+    /// Asks, makes the change, and asks again. Gives both answers, and what a command
+    /// says.
+    fn around(&self, change: impl FnOnce()) -> [String; 3] {
+        let mut server = self.serve();
         let mut before = String::new();
         // After the third one it has surely seen that nothing changes.
         for _ in 0..4 {
@@ -74,10 +88,7 @@ impl World {
         }
         change();
         let after = server.files();
-        let mut command = self.command(env!("CARGO_BIN_EXE_codemap"), ".");
-        let done = command.arg("--root").arg(self.at("app")).args(["query", "--json", FILES]);
-        let now = String::from_utf8(done.output().unwrap().stdout).unwrap();
-        [before, after, now.trim_ascii().to_owned()]
+        [before, after, self.files()]
     }
 
     /// The change has to count, and the server has to see it.
@@ -171,6 +182,69 @@ fn a_variable_names_a_file_from_the_project_on() {
     world.write("ignored", "b.ts\n");
     let own = format!("[core]\nexcludesFile = {}\n", world.at("ignored").display());
     world.sees(|| world.write("app/own", &own));
+}
+
+/// CI jobs, tests and sandboxes set this. Every program that writes to the null device
+/// gives it another time.
+#[test]
+fn settings_in_the_null_device_never_change() {
+    for (variable, setting) in [
+        (Some("GIT_CONFIG_GLOBAL"), None),
+        (Some("GIT_CONFIG_SYSTEM"), None),
+        (None, Some("core.excludesFile")),
+        (None, Some("include.path")),
+    ] {
+        let mut world = World::new(&TWO);
+        world.git("app", &["init", "-q"]);
+        if let Some(setting) = setting {
+            world.git("app", &["config", setting, "/dev/null"]);
+        }
+        let (path, starts) = (env::var("PATH").unwrap(), world.at("starts"));
+        let count = format!("echo >> '{}'", starts.display());
+        world.write("tools/git", &format!("#!/bin/sh\n{count}\nPATH='{path}' exec git \"$@\"\n"));
+        fs::set_permissions(world.at("tools/git"), Permissions::from_mode(0o755)).unwrap();
+        world.variables = vec![("PATH", format!("{}:{path}", world.at("tools").display()))];
+        world.variables.extend(variable.map(|name| (name, "/dev/null".to_owned())));
+
+        let mut server = world.serve();
+        let mut ask = || {
+            fs::write("/dev/null", "1").unwrap();
+            server.files();
+            thread::sleep(Duration::from_millis(30));
+            fs::read(&starts).unwrap().len()
+        };
+        let first = ask();
+        assert!(first > 0, "Git is counted");
+        let second = ask();
+        assert_eq!([ask(), ask(), ask()], [second; 3], "{variable:?} {setting:?}");
+    }
+}
+
+/// The variables of a server stay as they are, so only another one has new ones. It
+/// finds the index of the first.
+#[test]
+fn another_server_has_settings_instead_of_the_null_device() {
+    let mut world = World::new(&TWO);
+    world.git("app", &["init", "-q"]);
+    world.write("ignored", "b.ts\n");
+    let own = format!("[core]\nexcludesFile = {}\n", world.at("ignored").display());
+    world.write("own", &own);
+    world.variables = vec![("GIT_CONFIG_GLOBAL", "/dev/null".to_owned())];
+    let before = world.serve().files();
+    world.variables = vec![("GIT_CONFIG_GLOBAL", world.at("own").display().to_string())];
+    let after = world.serve().files();
+    assert_ne!(after, before);
+    assert_eq!(after, world.files());
+}
+
+#[test]
+fn a_setting_leads_to_a_file_instead_of_the_null_device() {
+    let world = World::new(&TWO);
+    world.git("app", &["init", "-q"]);
+    world.git("app", &["config", "core.excludesFile", "/dev/null"]);
+    world.write("ignored", "b.ts\n");
+    let ignored = world.at("ignored").display().to_string();
+    world.sees(|| world.git("app", &["config", "core.excludesFile", &ignored]));
 }
 
 #[test]

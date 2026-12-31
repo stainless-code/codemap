@@ -1,0 +1,92 @@
+{
+  "files": {
+    "package.json": "{ \"private\": true, \"workspaces\": [\"packages/*\"] }",
+    "packages/built/package.json": "{\"name\": \"built\", \"exports\": {\"acme\": \"./src/index.ts\", \"default\": \"./dist/bundle.js\"}}",
+    "packages/unbuilt/package.json": "{\"name\": \"unbuilt\", \"exports\": {\"acme\": \"./src/index.ts\", \"default\": \"./dist/bundle.js\"}}",
+    "packages/built/dist/bundle.js": "export const x = 1;\n",
+    "packages/built/src/index.ts": "export const x = 1;\n",
+    "packages/unbuilt/src/index.ts": "export const x = 1;\n",
+    "a.ts": "import { x } from \"built\";\nimport { x as y } from \"unbuilt\";\nexport const z = [x, y];\n"
+  },
+  "links": {
+    "node_modules/built": "packages/built",
+    "node_modules/unbuilt": "packages/unbuilt"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 2,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 1,
+      "unresolved_ratio": 1,
+      "top_unresolved": [
+        {
+          "specifier": "unbuilt",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "built",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "packages/built/src",
+      "packages/built/dist",
+      "packages/built",
+      "packages/unbuilt/src",
+      "packages/unbuilt"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "a9972b591f49432b9849d78f08fa68894eb013a5f5f451b5cadcc17208587e39"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["a.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/built/package.json","json",0],
+      ["packages/built/src/index.ts","ts",0],
+      ["packages/unbuilt/package.json","json",0],
+      ["packages/unbuilt/src/index.ts","ts",0]
+    ],
+    "symbols": [
+      ["a.ts","z","const",0],
+      ["packages/built/src/index.ts","x","const",0],
+      ["packages/unbuilt/src/index.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"a.ts","built","import",0,"packages/built/dist/bundle.js"],
+      [2,"a.ts","unbuilt","import",0,null]
+    ],
+    "import_specifiers": [
+      ["a.ts",1,"x","x","named",0],
+      ["a.ts",2,"x","y","named",0]
+    ],
+    "exports": [
+      [1,"a.ts","z",0,0,null,null,null],
+      [2,"packages/built/src/index.ts","x",0,0,null,null,null],
+      [3,"packages/unbuilt/src/index.ts","x",0,0,null,null,null]
+    ],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["package.json",null,1,"package",null,null],
+      ["packages/built/package.json","built",0,"export",".","packages/built/src/index.ts"],
+      ["packages/built/package.json","built",0,"package",null,null],
+      ["packages/unbuilt/package.json","unbuilt",0,"export",".","packages/unbuilt/src/index.ts"],
+      ["packages/unbuilt/package.json","unbuilt",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}

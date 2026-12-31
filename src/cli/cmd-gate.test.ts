@@ -228,7 +228,10 @@ function history(
   writeFileSync(join(stateDir, "config.json"), JSON.stringify(config));
   git("add", "-f", "--", ".codemap/config.json", ".codemap/recipes");
   writeFileSync(join(root, "entry.ts"), baseSource);
-  writeFileSync(join(root, "other.ts"), "export function findingB() {}\n");
+  writeFileSync(
+    join(root, "other.ts"),
+    'export function findingB() {}\nimport "./entry";\n',
+  );
   const base = commit("base");
   writeFileSync(join(root, "entry.ts"), headSource);
   if (addFile)
@@ -359,7 +362,7 @@ it("counts a new export without an importer, not an old one that its own file no
     config: introducedGate("unimported-exports"),
   });
   const { rows } = scopedGate(base);
-  expect(rows).toMatchObject([{ name: "added", used_in_file: 0 }]);
+  expect(rows).toMatchObject([{ name: "added", why: "no_use_found" }]);
   expect(rows).toHaveLength(1);
 });
 

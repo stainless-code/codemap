@@ -79,6 +79,8 @@ const COMMANDS: &str = "
     impact save --json
     impact src/save.ts --json --direction both
     impact Store.save --json --depth 1
+    move src/user.ts src/lib/user.ts --dry-run --json
+    move src/index.ts src/main.ts --dry-run --json
     pr-comment changes.json --json
     query --json --recipe fan-in
     query --json --recipe rename-preview --params old=save,new=store
@@ -196,6 +198,7 @@ fn tools(surface: &Value, signal: &str) -> Vec<(&'static str, Value, &'static st
         ("gate", json!({}), "gate"),
         ("impact", json!({ "target": "save", "format": "json" }), "impact"),
         ("ingest_coverage", json!({ "path": "coverage/lcov.info" }), "ingest-coverage"),
+        ("move", json!({ "from": "src/index.ts", "to": "lib/index.ts", "dry_run": true }), "move"),
         ("query", json!({ "sql": "SELECT * FROM symbols" }), "query"),
         ("query", json!({ "sql": "SELECT 1", "summary": true }), "query --summary"),
         ("query_batch", json!({ "statements": ["SELECT 1", "SELECT nope"] }), "query batch"),

@@ -6,6 +6,7 @@ mod pattern;
 
 use std::path::Path;
 
+use codemap_disk::Kind;
 use fancy_regex::Regex;
 
 /// The patterns are read once, and then match many paths.
@@ -42,24 +43,18 @@ impl Globs {
     }
 
     /// The files below `root`, in no particular order.
-    #[expect(clippy::filetype_is_file, reason = "a pipe would be read forever")]
     pub fn find(&self, root: &Path) -> Vec<String> {
         let mut files = Vec::new();
         let mut folders = vec![self.start.clone()];
         while let Some(folder) = folders.pop() {
-            // Unreadable folders hold nothing for us.
-            let Ok(entries) = codemap_disk::read_dir(&root.join(&folder)) else { continue };
-            for entry in entries.flatten() {
-                let Ok(kind) = entry.file_type() else { continue };
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                let path =
-                    if folder.is_empty() { name.into_owned() } else { format!("{folder}/{name}") };
-                if kind.is_dir() {
+            for (name, kind) in codemap_disk::entries(&root.join(&folder)) {
+                let path = if folder.is_empty() { name } else { format!("{folder}/{name}") };
+                if kind == Kind::Folder {
                     if !self.excluded.matches(&path) {
                         folders.push(path);
                     }
-                } else if kind.is_file()
+                    // A pipe would be read forever.
+                } else if kind == Kind::File
                     && self.included.matches(&path)
                     && !self.excluded.matches(&path)
                 {
