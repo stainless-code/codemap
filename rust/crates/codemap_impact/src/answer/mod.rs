@@ -135,6 +135,7 @@ pub struct Callers {
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
+#[expect(clippy::struct_excessive_bools, reason = "marks of a row in JSON")]
 pub struct ImpactMatch {
     pub depth: u32,
     pub direction: Direction,
@@ -246,26 +247,18 @@ fn answer(
     let is_indexed = target.kind == Kind::Symbol
         || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [&target.name])?;
 
-    let mut gaps: Vec<String> =
-        question.index_warning.map(notes::outdated_index_note).into_iter().collect();
-    let mut doubts = if let Some(callers) = &mut callers {
-        if let Some(project) = project {
-            gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
-        }
-        gaps.extend(python::calls_by_itself(db, &target_ids)?);
-        if !rows.is_empty() {
-            gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
-        }
-        let found = Checked { no_function: &no_function, property_uses: &property_uses, gaps };
-        check_callers(db, &walk, &rows, callers, found)?
-    } else {
-        check_importers(db, &walk, is_indexed, gaps)?
+    let found = Checked {
+        no_function: &no_function,
+        property_uses: &property_uses,
+        gaps: question.index_warning.map(notes::outdated_index_note).into_iter().collect(),
+    };
+    let mut doubts = match &mut callers {
+        Some(callers) => check_with_gaps(db, project, &walk, &rows, callers, found)?,
+        None => check_importers(db, &walk, is_indexed, found.gaps)?,
     };
 
     let mut uses = std::mem::take(&mut doubts.uses);
-    if no_function.as_ref().is_none_or(|found| found.may_hold_function) {
-        add_uses_as_type(db, &target_ids, &rows, &mut uses)?;
-    }
+    add_uses_as_type(db, &target_ids, no_function.as_ref(), &rows, &mut uses)?;
     let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
     let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
     rows.extend(uses);
@@ -461,6 +454,26 @@ fn check_uses(
     })
 }
 
+/// Also what is missing in the index.
+fn check_with_gaps(
+    db: &Connection,
+    project: Option<&Config>,
+    walk: &WalkedImpact,
+    rows: &[WalkedNode],
+    callers: &mut CallerWalk,
+    mut found: Checked,
+) -> Result<Doubts, Problem> {
+    if let Some(project) = project {
+        found.gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
+    }
+    let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
+    found.gaps.extend(python::calls_by_itself(db, &target_ids)?);
+    if !rows.is_empty() {
+        found.gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
+    }
+    check_callers(db, walk, rows, callers, found)
+}
+
 fn check_callers(
     db: &Connection,
     walk: &WalkedImpact,
@@ -565,13 +578,18 @@ fn check_callers(
     })
 }
 
-/// They hide no caller, so what is known about the callers stays as sure as it was.
+/// Those of a constant or a type are in `no_function`, with all others. They hide no
+/// caller, so what is known about the callers stays as sure as it was.
 fn add_uses_as_type(
     db: &Connection,
     target_ids: &[i64],
+    no_function: Option<&NoFunction>,
     rows: &[WalkedNode],
     uses: &mut Vec<WalkedNode>,
 ) -> rusqlite::Result<()> {
+    if no_function.is_some_and(|found| !found.may_hold_function) {
+        return Ok(());
+    }
     let mut known = places_of_calls(rows);
     for row in uses.iter_mut() {
         let (Some(line_start), Some(at)) = (row.line_start, &mut row.used_at) else { continue };
