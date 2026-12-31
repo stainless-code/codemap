@@ -633,5 +633,22 @@
         "is": ["api/parts/b.ts", "docs/app/word.config.ts", "site/api/users.ts"]
       }
     ]
+  },
+  {
+    "name": "a config that names the folder of all sources says nothing about its index",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"start.ts\"}",
+      "start.ts": "export const a = 1;\n",
+      "copy.json": "{\"from\": \"./src\", \"parts\": \"./parts\", \"only\": [\"types.d.ts\"]}",
+      "src/index.ts": "export const a = 1;\n",
+      "parts/index.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/index.ts"]
+      }
+    ]
   }
 ]

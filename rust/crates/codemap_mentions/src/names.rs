@@ -12,6 +12,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{Mention, Paths};
 
+/// Naming one of these says nothing about a file in it.
+const ORDINARY: [&str; 9] =
+    ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
+
 type Lists = FxHashMap<String, Vec<String>>;
 type Known = Mutex<FxHashMap<String, Paths>>;
 
@@ -109,7 +113,7 @@ impl Names {
 
     /// Whether an `index` in a folder with this name is looked for.
     pub(crate) fn is_sought_folder(&self, name: &str) -> bool {
-        self.folders.contains(name)
+        !ORDINARY.contains(&name) && self.folders.contains(name)
     }
 
     /// The folder of the nearest manifest.
@@ -178,9 +182,6 @@ impl Names {
     /// All files below a folder that `path` names, seen from the file, its package or
     /// the project.
     pub(crate) fn files_in_folder(&self, path: &str, named_in: &str) -> Paths {
-        /// Naming one of these says nothing about a file in it.
-        const ORDINARY: [&str; 9] =
-            ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
         for home in [folder_of(named_in), self.package_of(named_in), "."] {
             let folder = join(home, path.trim_end_matches('/'));
             if folder == "." || folder.starts_with("..") || ORDINARY.contains(&name_of(&folder)) {
