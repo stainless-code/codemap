@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `is_relative` (crates/codemap_coverage/src/elsewhere.rs)? Another crate has a function of this name, and `std::path::Path` a method.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "is_relative",
+      "--in",
+      "crates/codemap_coverage/src/elsewhere.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_coverage/src/elsewhere.rs#Index.folder_of_report",
+    "crates/codemap_coverage/src/store.rs#Matched.of"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

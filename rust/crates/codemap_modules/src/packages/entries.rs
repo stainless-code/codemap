@@ -127,16 +127,16 @@ fn sources_of<'a>(
         return Vec::new();
     }
     let mut candidates = vec![relative.clone()];
-    if let Some(rest) = behind_build(&relative) {
-        candidates.push(format!("src/{rest}"));
-        candidates.push(rest.to_owned());
+    if let Some((before, rest)) = around_build(&relative) {
+        candidates.push(format!("{before}src/{rest}"));
+        candidates.push(format!("{before}{rest}"));
         if let Some((_, rest)) =
             rest.split_once('/').filter(|(format, _)| FORMAT_FOLDERS.contains(format))
         {
-            candidates.push(format!("src/{rest}"));
+            candidates.push(format!("{before}src/{rest}"));
             // A `*` alone would be every file of the package.
             if !rest.contains('*') {
-                candidates.push(rest.to_owned());
+                candidates.push(format!("{before}{rest}"));
             }
         }
     }
@@ -159,14 +159,32 @@ fn sources_of<'a>(
         })
     });
     let source = source.map(String::as_str).or_else(|| named_like(folder, &relative, files));
-    source.map(|file| (file, None)).into_iter().collect()
+    let script = source.and_then(|file| script_of(file, files));
+    source.into_iter().chain(script).map(|file| (file, None)).collect()
 }
 
-/// `esm/a.js` for `dist/esm/a.js`.
-fn behind_build(target: &str) -> Option<&str> {
-    let (folder, rest) = target.split_once('/')?;
-    let name = folder.split(['-', '_']).next()?;
-    BUILD_FOLDERS.contains(&name).then_some(rest)
+/// `hooks/index.js` beside a `hooks/index.d.ts` that somebody wrote: it is what runs.
+fn script_of<'a>(declaration: &str, files: &'a IndexSet<String>) -> Option<&'a str> {
+    let ends = [(".d.ts", ".js"), (".d.mts", ".mjs"), (".d.cts", ".cjs")];
+    let script = ends
+        .iter()
+        .find_map(|(end, script)| Some(format!("{}{script}", declaration.strip_suffix(end)?)))?;
+    files.get(&script).map(String::as_str)
+}
+
+/// What stands before and behind the folder of the build: `web/` and `a.js` for
+/// `web/dist/a.js`.
+fn around_build(target: &str) -> Option<(&str, &str)> {
+    let mut start = 0;
+    for folder in target.split_inclusive('/').filter(|part| part.ends_with('/')) {
+        let end = start + folder.len();
+        let name = folder.trim_end_matches('/').split(['-', '_']).next();
+        if name.is_some_and(|name| BUILD_FOLDERS.contains(&name)) {
+            return Some((&target[..start], &target[end..]));
+        }
+        start = end;
+    }
+    None
 }
 
 /// A build can take its files from any folder: `dist/router.mjs` from
@@ -174,7 +192,7 @@ fn behind_build(target: &str) -> Option<&str> {
 /// the package. In vant, whose tool writes the entry, the nearest `index.ts` is that of
 /// the tests.
 fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Option<&'a str> {
-    behind_build(target)?;
+    around_build(target)?;
     let (_, name) = without_extension(target).rsplit_once('/')?;
     let start = if folder == "." { String::new() } else { format!("{folder}/") };
     let depth = |file: &str| file.matches('/').count();
@@ -237,10 +255,11 @@ mod tests {
     #[test]
     fn a_folder_of_a_build_can_say_for_whom_it_is() {
         for target in ["dist/a.js", "dist-cjs/a.js", "lib-commonjs/a.js", "es/a.js"] {
-            assert_eq!(behind_build(target), Some("a.js"), "{target}");
+            assert_eq!(around_build(target), Some(("", "a.js")), "{target}");
         }
-        for target in ["a.js", "library/a.js", "src/dist/a.js"] {
-            assert_eq!(behind_build(target), None, "{target}");
+        assert_eq!(around_build("web/dist/esm/a.js"), Some(("web/", "esm/a.js")));
+        for target in ["a.js", "library/a.js", "src/dist.js"] {
+            assert_eq!(around_build(target), None, "{target}");
         }
     }
 

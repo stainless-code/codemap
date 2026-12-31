@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `group_of` (crates/codemap_impact/src/answer/groups.rs)? Three crates have a `group_of`.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "group_of",
+      "--in",
+      "crates/codemap_impact/src/answer/groups.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_impact/src/answer/groups.rs#DirectRows.among",
+    "crates/codemap_impact/src/answer/groups.rs#heading_of",
+    "crates/codemap_impact/src/answer/mod.rs#rank_of",
+    "crates/codemap_impact/src/answer/reach.rs#Reach.behind",
+    "crates/codemap_impact/src/answer/reach.rs#Reach.subtypes",
+    "crates/codemap_impact/src/answer/text.rs#list",
+    "crates/codemap_impact/src/walk/mod.rs#in_order"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

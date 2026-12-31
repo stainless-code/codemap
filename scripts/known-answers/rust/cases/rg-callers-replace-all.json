@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `Replacer::replace_all` (crates/printer/src/util.rs)? The calls are `self.replacer.replace_all(…)`, and the type of the field says whose it is.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Replacer.replace_all",
+      "--in",
+      "crates/printer/src/util.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/printer/src/json.rs#JSONSink.replace",
+    "crates/printer/src/standard.rs#StandardSink.replace"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

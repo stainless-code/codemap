@@ -56,6 +56,48 @@ What the names in a template mean:
 
 **Not read:** a file with broken markup, a template in Pug, a script in another file or language, and more than 256 elements in each other. `extract_script_parts` has the imports of such a file, and the answers say that its calls aren't read. Of 1,493 files in elk, koel, directus and uptime-kuma, all can be read. In code, a character reference such as `&quot;` is a syntax error in that place, which occurs once in them.
 
+### What shows that Vue is right
+
+Measured on 31 December 2026 in koel, elk, directus and element-plus.
+
+**Another judge.** `judge/judge.ts` asks TypeScript's own server with Vue's official plugin, and compares the answers with the index:
+
+| Question                         | Both | Only the judge | Only codemap |
+| -------------------------------- | ---- | -------------- | ------------ |
+| koel: who uses this name         | 2050 | 12             | 0            |
+| koel: who imports this component | 421  | 0              | 0            |
+| koel: which tags set this prop   | 744  | 51             | 9            |
+| elk: who uses this name          | 177  | 1              | 0            |
+| elk: who imports this component  | 4    | 0              | 0            |
+| elk: which tags set this prop    | 0    | 0              | 2            |
+
+- The 13 names stand left of `as` in an import, or come out of `await import(…)`.
+- 50 of the 51 props are on a tag that the script declares itself: 35 with `defineAsyncComponent(() => import(…))`, 15 out of a composable. Codemap leads such a tag to that constant. The last one is `@dblclick` for a prop called `onDblclick`.
+- What only codemap has is right: `aria-label` for a prop called `ariaLabel`, and two props on an imported component.
+- elk hardly imports anything, because Nuxt gives its names to every file. Codemap doesn't know those yet.
+
+**Before and after.** The lists of unused exports, imports, files, functions and enum members lost no row in the four projects. 15 exported types came in that nobody uses outside their Vue file, and three imports in koel that nobody uses. A cycle in directus is gone, because one of its imports only takes a type. `affected` names the same tests for 25 files of each project.
+
+**Random edits.** An updated index had the same rows as a new one in 417 rounds with commands and 267 with a server that runs all the time: `bun rust/tasks/updates.ts components <seed> <seconds>`, with `SERVER=1` for the second. 14 of those rounds were in koel's code, the others in a small app.
+
+**What it costs,** as the least of three runs:
+
+| Project         | Vue files | CPU           | Memory       | Index        |
+| --------------- | --------- | ------------- | ------------ | ------------ |
+| immich, without | 0         | 2.11 → 2.10 s | 199 → 203 MB | 88 → 88 MB   |
+| koel            | 424       | 0.83 → 1.01 s | 79 → 93 MB   | 27 → 36 MB   |
+| elk             | 264       | 0.35 → 0.41 s | 33 → 49 MB   | 4 → 8 MB     |
+| directus        | 612       | 3.62 → 4.31 s | 210 → 236 MB | 136 → 158 MB |
+| element-plus    | 1023      | 1.56 → 1.97 s | 117 → 143 MB | 48 → 64 MB   |
+
+**What is next:**
+
+1. The names that Nuxt gives to every file, from `composables/`, `utils/` and `components/`.
+2. The props of a component as its members.
+3. A tag of `defineAsyncComponent(() => import("./Shop.vue"))` as a use of `Shop`.
+4. The markup of Svelte, then of Astro.
+5. A check of Vue by somebody who didn't build it.
+
 ## Checks
 
 ```bash
@@ -64,6 +106,7 @@ just fast && bun tasks/compare-files.ts <project>               # every file of 
 bun tasks/shake-files.ts <project> <list> <out> <seed> <count>  # breaks files at random
 bun tasks/compare-files.ts <out> <out>/list
 target/release/extract <project> --time < <list>                # how long it takes
+bun crates/codemap_js/judge/judge.ts <project> <index.db> <plugin> <folder>  # Vue against its language server
 ```
 
 **A new case** is a line in `tests/cases/*.jsonl` with only `path` and `source`. `just cases` fills in the rows. `syntax.jsonl` and `scripts.jsonl` are also what `shake-files.ts` puts into files.

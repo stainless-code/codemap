@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `is_hidden_path` (crates/ignore/src/pathutil.rs)? The file has two of them, one for Unix and one for the rest.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "is_hidden_path",
+      "--in",
+      "crates/ignore/src/pathutil.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/ignore/src/incremental.rs#IncrementalIgnore.match_path",
+    "crates/ignore/src/incremental.rs#IncrementalIgnore.matched_with_errors_ignore",
+    "crates/ignore/src/pathutil.rs#hidden_trailing_dot"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

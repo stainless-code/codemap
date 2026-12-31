@@ -1,0 +1,22 @@
+{
+  "kind": "structure",
+  "question": "Which functions in crates/core/ have 80 lines or more, attributes counted?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind IN ('function', 'method') AND s.line_end - s.line_start + 1 >= 80 AND s.file_path LIKE 'crates/core/%'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/core/flags/defs.rs#HyperlinkFormat.doc_long",
+    "crates/core/flags/defs.rs#test_context",
+    "crates/core/flags/defs.rs#test_file",
+    "crates/core/flags/defs.rs#test_in_in0",
+    "crates/core/flags/hiargs.rs#HiArgs.from_low_args"
+  ],
+  "found": "syn 3.0.14"
+}

@@ -249,6 +249,7 @@ impl Users {
                 uses: None,
                 uses_by_name: None,
                 uses_without_call: None,
+                uses_as_type: None,
             },
             possible_calls: None,
             not_checked: None,

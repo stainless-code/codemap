@@ -48,7 +48,7 @@ pub(crate) enum Part<'a> {
 
 /// A name of the script that isn't written as code: `ref="input"`.
 pub(crate) struct Name<'a> {
-    pub name: &'a str,
+    pub text: &'a str,
     pub span: Span,
     /// `:total` for `:total="total"`
     pub is_shorthand: bool,

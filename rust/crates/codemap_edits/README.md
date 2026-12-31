@@ -73,6 +73,17 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 
 A helper that only the moved code uses, and that isn't exported, would have to become an export. So the move is refused, with the command that takes both.
 
+## A rename in Python
+
+`rename/python/` doesn't use the rows of `rename-preview`, which know only TypeScript. It reads every file that has the name, because a module can be used without an import of its own, as in `app.tools.save()`.
+
+- **`codemap_python::places`** says where each name of a file stands, and which scope gives it its meaning. Variables of a function are left out. In `class A: save = save`, the second one is that of the module.
+- **`follow.rs`** begins at the module that declares the name. Whoever imports the name offers it too, so the search goes on from there: `from a import save`, `from a import *`, `a.save`, `__all__`, types in quotes, and the `.pyi` beside a `.py`. In `except ImportError: from b import save`, the other one becomes `save as store`.
+- **`mod.rs`** reads each changed file again. Every name has to belong to the same scope as before, or nothing is renamed. That finds a new name that is a word of Python, or a variable of a function that uses the old one.
+- **`mentions.rs`** lists what only a person can judge: `patch("app.jobs.clean")`, `patch.object(jobs, "clean")`, an entry in `pyproject.toml`, `globals()[name]`, examples in docstrings, and files that load the module with `import_module`.
+
+It refuses members of a class, fixtures of pytest, and names that Python or pytest look for, such as `pytest_configure`.
+
 ## Exports that nobody imports
 
 `unexport/` is behind the recipe `remove-export-keyword`. It has no TypeScript version. `unimported-exports` says who imports what, so both always agree. `file.rs` then decides from the tree of each file: a type stays an export if another export needs it in its own type, also through types that aren't exported, because `tsc --declaration` has to name it. Where a type is written down, as in `function f(): number`, the code behind it doesn't count. What stays is in `skipped_uses`, each with a reason.
@@ -118,6 +129,7 @@ cargo test -p codemap_edits     # tests/apply.json, the same as src/apply-cases.
 bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames with both versions
 bun tasks/renames-checked.ts <project> <own folder> <seed> <count>   # the same there and back, with `tsc` as the judge
 bun tasks/moves.ts <project> <own folder> <seed> <count>     # random moves in the same way
+bun tasks/renames-python.ts <project> <own folder> <seed> <count>   # names in Python
 bun tasks/symbols.ts <project> <own folder> <seed> <count>   # random declarations to other files
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```

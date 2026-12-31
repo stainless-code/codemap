@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions use the macro `cfg_unix` (tokio/src/macros/cfg.rs)?",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "cfg_unix",
+      "--in",
+      "tokio/src/macros/cfg.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [],
+  "found": "git grep: the word is only in its definition"
+}

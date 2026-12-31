@@ -90,6 +90,18 @@ fn jsx_that_means_something_else_there_does_not_move() {
     project.check_symbol(&["src/a.tsx#two", "src/b.tsx"]);
 }
 
+#[test]
+fn a_package_that_does_not_say_what_jsx_becomes_is_no_obstacle() {
+    let files = [
+        ("one/a.tsx", "export const one = () => <b />;\nexport const two = 2;\n"),
+        ("one/tsconfig.json", r#"{ "compilerOptions": { "jsx": "react-jsx" } }"#),
+        ("two/b.tsx", "export const own = () => <b />;\n"),
+        ("two/tsconfig.json", r#"{ "compilerOptions": { "strict": true } }"#),
+    ];
+    let done = Project::new(&files).check_symbol(&["one/a.tsx#one", "two/b.tsx"]).project;
+    done.check_symbol(&["two/b.tsx#one", "one/a.tsx"]);
+}
+
 /// Runs a module in Node.
 fn printed(project: &Project, file: &str) -> String {
     let output = Command::new("node").arg(file).current_dir(&project.root).output().unwrap();
