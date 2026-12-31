@@ -18,14 +18,21 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 | What a `.vue`, `.svelte` or `.astro` file defines and calls       | a function in `<script setup>`, `@click="save"`            | Said: "Functions are unknown in .vue files"                                            | 22, with 5,902 files                         | "components", in work                              |
 | A method called on a value whose type the code doesn't write down | `const s = make(); s.run()`, with a `make` from a package  | Said: the place is named as one that may call it                                       | All                                          | Large. Nobody has it yet for TypeScript            |
 
+| `down` of a migration of Kysely, if a test imports `up` of it | `down` in `migrations/2026-page-visits.ts` | "no", as certain | 2 of 83, immich and docmost, 6 rows | Small: who loads the folder reads each export. "copies" |
+| A function behind `export * as helpers from "./helpers"` in a published package | `hasListItemAfter` of tiptap, in `helpers/has.ts` behind `helpers/index.ts` | "no" in `exported-functions-without-callers`. `unimported-exports` knows it | 1 of 83, 3 rows | Small: one more step in the recipe. "copies" |
+| A submodule that isn't checked out | `apps/server/src/ee` of docmost | Nothing says that its uses are missing | 1 of the last 10 | Small: a sentence in the answer. "copies" |
+
 ## How often a row with `no` is wrong
 
 | When                          | Projects                                                    | Rows  | Wrong                    |
 | ----------------------------- | ----------------------------------------------------------- | ----- | ------------------------ |
 | 31 December 2026, `7fd82f76e` | 23, which most of the rules were made for                   | 1,319 | 25                       |
 | 31 December 2026, `7af722f8c` | 10, drawn by `findings-draw.py`, which nobody had looked at | 1,007 | 145, of them 141 in vant |
+| 31 December 2026, `4ca006af5` | the next 10 of the draw                                     | 484   | 15, in 4 projects        |
 
-Each row was checked by a search through the project and not by codemap (`findings-read-rows.py`), and an agent read what that found. The fixes for vant came after it. A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule may change between the draw and the reading.
+Each row was checked by a search through the project and not by codemap (`findings-read-rows.py`), and an agent read what that found. The fixes for vant came after the second round. The third had TrendRadar (19 rows), jasmine (0), tiptap (23, 3 wrong), ramda (0), mind-map (20), Prism (4), learn-harness-engineering (35), docmost (349, 4 wrong), lighthouse (20, 4 wrong) and refined-github (14, 4 wrong). In docmost, 159 rows lie in the server, which loads a submodule that nobody outside can clone. What that uses, nobody can tell from the clone, and they count as right here.
+
+A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule may change between the draw and the reading.
 
 ## Below the line
 
@@ -34,11 +41,13 @@ Each row was checked by a search through the project and not by codemap (`findin
 | `x[key]()` where neither is known                                     | 51, about 1,270 lines                | It can be any function, so a warning would stand in every answer. "Languages and limits" says it |
 | `(await import(path)).api` hands on an object of an unknown file      | 13, 18 lines                         | Seen as soon as it has a name, and `impact` names the place for a function that is called there  |
 | Exports that a `.wasm` file imports                                   | 9 with such files, 4 wrong rows in 1 | The names are in a binary file                                                                   |
+| `require("./pr.js").blockAi(…)` in the script of a workflow           | 1, 4 wrong rows                      | JavaScript in a text in YAML                                                                     |
+| `const { rootHooks } = await import(path)`                            | 1 wrong row                          | Only the member of such an object counts, `loaded.rootHooks`                                     |
+| The exports of a bundle that another program takes                    | 1, 3 wrong rows, lighthouse          | `entryFiles` can name it                                                                         |
 | The folder `functions/` of Cloudflare Pages                           | 1, 2 wrong rows                      | `entryFiles` can name it                                                                         |
 | `.eloqnt/config.ts`, the config of a tool in a folder of its own      | 1 wrong row                          | One tool                                                                                         |
 | `jsr.json` names entry files                                          | 2, 1 wrong row                       | One row in all projects                                                                          |
 | `packages/*/typedoc.mjs`, found by the name of the file               | 1 wrong row                          | A rule for one tool                                                                              |
-| `down` of a migration                                                 | 2 wrong rows in 1                    | The file is known as loaded, only its second function isn't                                      |
 | `compatRuntimePath('nitro-v2')`, a path that a function puts together | 1 wrong row                          | The code has to run to know it                                                                   |
 | `server/mcp/` of `@nuxtjs/mcp-toolkit`                                | 8 wrong rows in 1                    | A folder of one module, and `entryFiles` can name it                                             |
 | Lines that build an object with `width: …`                            | Not counted, nearly all              | Said, with the search that finds them                                                            |
