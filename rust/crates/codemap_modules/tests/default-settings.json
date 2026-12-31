@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 60,
+  "schemaVersion": 63,
   "include": [
     "**/*.{ts,tsx,js,jsx,cjs,mjs,mts,cts}",
     "**/*.{vue,svelte,astro}",
