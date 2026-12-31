@@ -57,6 +57,18 @@ impl FileCounts {
         Self::below(db, OTHER_LANGUAGES, prefix)
     }
 
+    /// Those of one language.
+    pub fn of_language_below(
+        db: &Connection,
+        language: &str,
+        prefix: &str,
+    ) -> rusqlite::Result<Option<Self>> {
+        let found = Self::others_below(db, prefix)?;
+        let shown = name_of(language);
+        let found = found.and_then(|all| all.0.into_iter().find(|(name, _)| *name == shown));
+        Ok(found.map(|one| Self(vec![one])))
+    }
+
     fn below(db: &Connection, paths: &str, prefix: &str) -> rusqlite::Result<Option<Self>> {
         let mut find = db.prepare_cached(&format!(
             "SELECT f.language, count(*)

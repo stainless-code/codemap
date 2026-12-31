@@ -140,6 +140,21 @@ enum Found {
     Nothing,
 }
 
+/// The method that a name behind a dot means where nobody calls it: `h.list` in
+/// `handle("/", h.list)`.
+pub(crate) fn method_as_value(
+    index: &Index,
+    texts: &mut Texts,
+    file: File,
+    way: &str,
+    name: Name,
+) -> Option<(File, i64)> {
+    let written = texts.name_text(name).to_owned();
+    let mut walk = Walk { index, texts, read: Vec::new() };
+    let (member, _) = walk.member_behind(file, way, &written).ok()?;
+    (member.what == What::Method).then_some((member.file, member.id))
+}
+
 impl Walk<'_, '_> {
     fn called(&mut self, declared: Declared) -> Found {
         match declared.what {
@@ -175,26 +190,34 @@ impl Walk<'_, '_> {
     }
 
     fn method(&mut self, file: File, way: &str, name: &str) -> Found {
-        let Some(held) = self.walk(file, way) else { return Found::Nothing };
-        let typ = match held {
-            Held::Typ(typ) => typ,
-            Held::Results(results) => match self.result(&results, 0) {
-                Some(typ) => typ,
-                None => return Found::Nothing,
-            },
-            Held::Outside | Held::OutsideWith => return Found::Outside(None),
-            Held::Function(_) => return Found::Nothing,
+        match self.member_behind(file, way, name) {
+            Ok((member, typ)) => {
+                let receiver = self.type_symbol(&typ);
+                Found::Symbol { id: member.id, file: member.file, receiver }
+            }
+            Err(found) => found,
+        }
+    }
+
+    /// The field or method of a name at the end of a way, and the type that has it.
+    fn member_behind(
+        &mut self,
+        file: File,
+        way: &str,
+        name: &str,
+    ) -> Result<(Declared, Typ), Found> {
+        let typ = match self.walk(file, way) {
+            Some(Held::Typ(typ)) => typ,
+            Some(Held::Results(results)) => self.result(&results, 0).ok_or(Found::Nothing)?,
+            Some(Held::Outside | Held::OutsideWith) => return Err(Found::Outside(None)),
+            Some(Held::Function(_)) | None => return Err(Found::Nothing),
         };
         let name = self.texts.name(name);
         match self.member(file, &typ, name, 0) {
             // A field of a type without a name has no symbol.
-            Some(Member::Declared(member)) if member.id == 0 => Found::Nothing,
-            Some(Member::Declared(member)) => {
-                let receiver = self.type_symbol(&typ);
-                Found::Symbol { id: member.id, file: member.file, receiver }
-            }
-            Some(Member::Outside | Member::OutsideWith) => Found::Outside(None),
-            Some(Member::Embedded(_)) | None => Found::Nothing,
+            Some(Member::Declared(member)) if member.id != 0 => Ok((member, typ)),
+            Some(Member::Outside | Member::OutsideWith) => Err(Found::Outside(None)),
+            _ => Err(Found::Nothing),
         }
     }
 

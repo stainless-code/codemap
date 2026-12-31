@@ -11,6 +11,7 @@ SELECT wanted.key AS name, (
       AND (c.callee_symbol_id IS NULL
         OR wanted.value AND {is_of_replaceable_member})
       AND (c.id IS NOT NULL OR r.id NOT IN (SELECT value FROM json_each(?)))
+      AND (r.receiver_type IS NULL OR r.id NOT IN (SELECT reference_id FROM bindings))
       AND (c.id IS NULL OR c.id NOT IN (SELECT value FROM json_each(?)))
     LIMIT {limit}
   )

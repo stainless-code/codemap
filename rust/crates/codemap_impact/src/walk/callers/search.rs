@@ -13,6 +13,7 @@ use super::super::definitions::{
 };
 use super::bases::BaseMembers;
 use super::{Caller, Link, caller_node};
+use crate::go_types;
 use crate::languages::Languages;
 use crate::module_objects::ModuleObjectSearch;
 use crate::object_functions::find_certain_calls;
@@ -60,6 +61,13 @@ fn makes_objects(one: &Definition) -> bool {
 }
 
 impl CallerStep {
+    /// Calls lead to one of the versions that a package of Go has for each system.
+    fn add_versions(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let own = self.members.iter().map(|one| (one.id, &*one.file_path));
+        self.ids.extend(go_types::versions(db, own)?);
+        Ok(())
+    }
+
     /// Whoever makes an object of a class calls these methods of it.
     fn add_made_classes(&mut self, db: &Connection) -> rusqlite::Result<()> {
         let makers = self.members.iter().filter(|one| makes_objects(one));
@@ -159,6 +167,7 @@ impl<'db> CallerSearch<'db> {
             target_step.in_file.insert((name.clone(), file_path.clone()));
         }
         target_step.add_made_classes(db)?;
+        target_step.add_versions(db)?;
         let languages = Languages::of(db, targets.iter().map(|one| &*one.file_path))?;
         Ok(Self {
             db,
@@ -223,6 +232,7 @@ impl<'db> CallerSearch<'db> {
             }
         }
         step.add_made_classes(db)?;
+        step.add_versions(db)?;
         Ok(step)
     }
 

@@ -5,13 +5,42 @@ use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 
 use crate::class_members::{Member, Replaced};
-use crate::sql::rows;
+use crate::sql::{json, rows};
 
 /// A method can stand in any file of the package, which is a folder.
 macro_rules! folder {
     ($path:literal) => {
         concat!("rtrim(", $path, ", replace(", $path, ", '/', ''))")
     };
+}
+
+const VERSIONS: &str = concat!(
+    "SELECT other.id
+     FROM json_each(?) id
+     CROSS JOIN symbols own ON own.id = id.value AND own.scope_local_id = 0
+     CROSS JOIN scopes module ON module.file_path = own.file_path AND module.local_id = 0
+     CROSS JOIN symbols other ON other.name = own.name AND other.kind = own.kind
+       AND other.parent_name IS own.parent_name AND other.scope_local_id = 0
+       AND other.file_path != own.file_path AND ",
+    folder!("other.file_path"),
+    " = ",
+    folder!("own.file_path"),
+    "
+     CROSS JOIN scopes other_module ON other_module.file_path = other.file_path
+       AND other_module.local_id = 0
+       AND other_module.owner_symbol_name IS module.owner_symbol_name
+     WHERE own.name NOT IN ('init', '_')"
+);
+
+/// The same function for another system: a package can have one in `open_unix.go` and one
+/// in `open_windows.go`. A call leads to the first of them and means all.
+pub(crate) fn versions<'a>(
+    db: &Connection,
+    symbols: impl Iterator<Item = (i64, &'a str)>,
+) -> rusqlite::Result<Vec<i64>> {
+    let ids: Vec<i64> =
+        symbols.filter(|(_, file)| file.ends_with(".go")).map(|(id, _)| id).collect();
+    if ids.is_empty() { Ok(ids) } else { rows(db, VERSIONS, [json(&ids)], |row| row.get(0)) }
 }
 
 const REPLACED: &str = concat!(
