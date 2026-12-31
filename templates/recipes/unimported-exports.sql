@@ -346,14 +346,13 @@ marked AS MATERIALIZED (
     EXISTS (
       SELECT 1 FROM symbols a
       WHERE a.file_path = u.file_path AND a.name = '__all__' AND a.scope_local_id = 0
-        -- SQLite may read the value before it looks at the name.
         AND u.name IN (SELECT value FROM json_each(iif(json_valid(a.value), a.value, '[]')))
     ) AS is_in_all,
     c.used AS uncertain,
     c.why AS uncertain_why,
     c.seen_at AS uncertain_at
   FROM unimported u
-  LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name = u.name
+  LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name IN (u.name, 'export ' || u.name)
 ),
 judged AS MATERIALIZED (
   SELECT *,

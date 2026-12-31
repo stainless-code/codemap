@@ -31,6 +31,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/entry-files.test.ts
 
+- the folders of Nitro > are those in server/ of the app that has Nitro: Nitro also loads `api/`, `routes/`, `middleware/`, `plugins/` and `tasks/` at the top of an app, so `apps/three/plugins/log.ts` is in use.
 - the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
 
 ### src/application/gate-fresh.test.ts

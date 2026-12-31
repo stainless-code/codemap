@@ -6,12 +6,17 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use codemap_modules::paths::{folder_of, join};
 use codemap_project::Config;
+use codemap_text::js;
+use memchr::memchr3_iter;
+use memchr::memmem;
 use regex::Regex;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
+use crate::folders::own_paths;
 use crate::names::{is_script, stem_of};
 use crate::words::is_distinctive;
 use crate::{LineCounter, Problem, read_texts};
@@ -34,7 +39,7 @@ pub enum Way {
     Text,
     /// `` `create${kind}Component` ``
     Template,
-    /// `resolve(folder, "runtime/server")`
+    /// `resolve(folder, "runtime/server")` and `join(__dirname, "server.js")`
     Path,
 }
 
@@ -48,7 +53,8 @@ struct Export {
 struct Exports {
     all: Vec<Export>,
     by_name: FxHashMap<String, Vec<usize>>,
-    /// A test has many names in quotes, such as in the message that it expects.
+    /// A test has many names in quotes, such as in the message that it expects. Only a
+    /// path that starts at its own folder says for sure which file it means.
     tests: FxHashSet<String>,
     /// The files, by the last part of their paths, without extensions.
     files: FxHashMap<String, Vec<String>>,
@@ -65,14 +71,9 @@ struct Template<'a> {
 /// `import type { Fetch as F } from "router/dom"`
 static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"\bimport\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^{}]*)\}\s*from\s*["']([^"'\n]+)["']"#,
+        r#"^import\s+(?:type\s+)?(?:[\w$]+\s*,\s*)?\{([^{}]*)\}\s*from\s*["']([^"'\n]+)["']"#,
     )
     .expect("a test reads it")
-});
-/// `"runtime/server"`, with what stands before it.
-static PATH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(\b(?:from|import|require)\s*\(?\s*)?["'`][#@~]?((?:[\w$.-]*/)+[\w$.-]+)["'`]"#)
-        .expect("a test reads it")
 });
 static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"`([\w$]*)\$\{[^`{}\n]*\}(?:[\w$]*\$\{[^`{}\n]*\})*([\w$]*)`")
@@ -88,13 +89,12 @@ pub fn find_script_names(
     if exports.all.is_empty() {
         return Ok(Vec::new());
     }
-    let found = read_texts(config, given, |text, named_in| {
+    let is_read = |path: &str| is_documentation(path) || is_script(path);
+    let found = read_texts(config, given, is_read, |text, named_in| {
         let places = if is_documentation(named_in) {
             exports.imported_in(text, |_| true)
-        } else if is_script(named_in) && !exports.tests.contains(named_in) {
-            exports.named_in(text, named_in)
         } else {
-            Vec::new()
+            exports.named_in(text, named_in)
         };
         let mut lines = LineCounter { text, line: 1, start: 0 };
         let mut seen = FxHashSet::default();
@@ -178,29 +178,60 @@ impl Exports {
             folder.truncate(folder.rfind('/').map_or(0, |slash| slash + 1));
         }
         packages.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.len()));
+        // The config of a test tool, as in `tests/vitest.config.ts`, says what it loads.
         let tests = db
-            .prepare("SELECT path FROM test_files")?
+            .prepare("SELECT path FROM test_files WHERE path NOT GLOB '*.config.*'")?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(Self { all, by_name, tests, files, packages })
     }
 
     fn named_in(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
-        let mut found = Vec::new();
-        for (at, word) in quoted_words(text) {
-            if is_distinctive(word) {
-                let same = self.exports_called(word).filter(|export| !export.is_type);
-                found.extend(same.map(|export| (at, export.named(Way::Text))));
-            }
+        let mut found = self.beside(text, named_in);
+        if !self.tests.contains(named_in) {
+            found.extend(self.guessed_in(text, named_in));
         }
-        found.extend(self.imported_in(text, |at| begins_a_text(&text[..at])));
-        let folder = self.package_of(named_in).map(|(folder, _)| folder);
-        let is_near = |path: &str| self.package_of(path).map(|(folder, _)| folder) == folder;
-        for place in PATH.captures_iter(text).filter(|place| place.get(1).is_none()) {
-            let Some(written) = place.get(2) else { continue };
-            let mut fitting = self.files_at(written.as_str()).filter(|path| is_near(path));
-            if let (Some(path), None) = (fitting.next(), fitting.next()) {
-                found.push((written.start(), Thing { way: Way::Path, path, name: None }));
+        if !found.is_empty() {
+            let mut comments = Comments::new(named_in, text);
+            found.sort_unstable();
+            found.retain(|(at, _)| !comments.has(*at));
+        }
+        found
+    }
+
+    /// The files of `join(__dirname, "lib", "server.js")`, which can be the build of a
+    /// `lib/server.ts`.
+    fn beside(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
+        let mut found = Vec::new();
+        for (at, written) in own_paths(text) {
+            let written = join(folder_of(named_in), &written);
+            let same = self.files.get(last_part(module_of(&written))).into_iter().flatten();
+            let same = same.filter(|path| stem_of(path) == stem_of(&written));
+            found.extend(same.map(|path| (at, Thing { way: Way::Path, path, name: None })));
+        }
+        found
+    }
+
+    /// Texts that most likely mean an export or a file.
+    fn guessed_in(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
+        let mut found = self.imported_in(text, |at| begins_a_text(&text[..at]));
+        let is_near = |path: &str| self.package_of(path) == self.package_of(named_in);
+        for (at, name) in names_before_quotes(text) {
+            let before = text.as_bytes()[at - 1];
+            if before == text.as_bytes()[at + name.len()] {
+                let same = self.exports_called(name).filter(|export| !export.is_type);
+                if is_distinctive(name) {
+                    found.extend(same.map(|export| (at - 1, export.named(Way::Text))));
+                }
+            } else if before == b'/'
+                && self.files.contains_key(stem_of(name))
+                && let Some(start) = start_of_path(text, at)
+            {
+                let written = &text[start..at + name.len()];
+                let mut fitting = self.files_at(written).filter(|path| is_near(path));
+                if let (Some(path), None) = (fitting.next(), fitting.next()) {
+                    found.push((start, Thing { way: Way::Path, path, name: None }));
+                }
             }
         }
         for place in TEMPLATE.captures_iter(text) {
@@ -214,11 +245,6 @@ impl Exports {
                 let made = self.all.iter().filter(fits);
                 found.extend(made.map(|export| (at, export.named(Way::Template))));
             }
-        }
-        if !found.is_empty() {
-            let mut comments = Comments::new(named_in, text);
-            found.sort_unstable();
-            found.retain(|(at, _)| !comments.has(*at));
         }
         found
     }
@@ -243,18 +269,16 @@ impl Exports {
     /// What a page tells its readers to import. `counts` gets the place of an import.
     fn imported_in(&self, text: &str, counts: impl Fn(usize) -> bool) -> Vec<(usize, Thing<'_>)> {
         let mut found = Vec::new();
-        for import in IMPORT.captures_iter(text) {
+        for at in memmem::find_iter(text.as_bytes(), "import").filter(|at| counts(*at)) {
+            let Some(import) = IMPORT.captures(&text[at..]) else { continue };
             let (Some(names), Some(source)) = (import.get(1), import.get(2)) else { continue };
-            if !import.get(0).is_some_and(|all| counts(all.start())) {
-                continue;
-            }
             for name in names.as_str().split(',') {
                 let name = name.trim_ascii();
                 let name = name.strip_prefix("type ").unwrap_or(name).trim_ascii();
                 let name = name.split_ascii_whitespace().next().unwrap_or_default();
                 let same = self.exports_called(name);
                 let there = same.filter(|export| self.is_from(&export.path, source.as_str()));
-                found.extend(there.map(|export| (names.start(), export.named(Way::Text))));
+                found.extend(there.map(|export| (at + names.start(), export.named(Way::Text))));
             }
         }
         found
@@ -320,23 +344,36 @@ fn is_documentation(path: &str) -> bool {
     is_page && !["change", "history", "release"].iter().any(|start| name.starts_with(start))
 }
 
-/// Texts that are one word, each with its place.
-fn quoted_words(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    let bytes = text.as_bytes();
-    let mut next = 0;
-    std::iter::from_fn(move || {
-        loop {
-            let at = next + text.get(next..)?.find(['"', '\'', '`'])?;
-            let is_of_word =
-                |byte: &&u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
-            let end = at + 1 + bytes[at + 1..].iter().take_while(is_of_word).count();
-            next = end;
-            if bytes.get(end) == Some(&bytes[at]) && end > at + 1 {
-                next = end + 1;
-                return Some((at, &text[at + 1..end]));
-            }
-        }
+/// What stands before each quote, with its place: `server` of `"runtime/server"`. There
+/// is a character before it. Most strings end with a name that nobody looks for, so this
+/// is the first question.
+fn names_before_quotes(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    memchr3_iter(b'"', b'\'', b'`', text.as_bytes()).filter_map(move |end| {
+        let before = text.as_bytes()[..end].iter().rposition(|byte| !is_in_name(*byte))?;
+        (before + 1 < end).then(|| (before + 1, &text[before + 1..end]))
     })
+}
+
+fn is_in_name(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"_$.-".contains(&byte) || !byte.is_ascii()
+}
+
+/// Where the string with the path begins whose last part is at `at`. An import is no
+/// string that somebody hands on: the index follows it.
+fn start_of_path(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let before = bytes[..at].iter().rposition(|byte| !is_in_name(*byte) && *byte != b'/')?;
+    let quote = if b"#@~".contains(&bytes[before]) { before.checked_sub(1)? } else { before };
+    if !matches!(bytes[quote], b'"' | b'\'' | b'`') {
+        return None;
+    }
+    let code = text[..quote].trim_ascii_end();
+    let code = code.strip_suffix('(').unwrap_or(code).trim_ascii_end();
+    let is_import = ["from", "import", "require"].iter().any(|word| {
+        code.strip_suffix(word)
+            .is_some_and(|rest| !rest.bytes().next_back().is_some_and(js::is_word))
+    });
+    (!is_import).then_some(before + 1)
 }
 
 #[cfg(test)]
@@ -344,9 +381,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_word_stands_alone_in_quotes() {
-        let found = quoted_words("['useEvent', \"useIt now\", `useOther`, ''] 'a");
-        assert_eq!(found.collect::<Vec<_>>(), [(1, "useEvent"), (26, "useOther")]);
+    fn a_name_ends_at_a_quote() {
+        let text = "['useEvent', \"useIt now\", `lib/useOther`, ''] 'a";
+        let found: Vec<_> = names_before_quotes(text).collect();
+        assert_eq!(found, [(2, "useEvent"), (20, "now"), (31, "useOther")]);
     }
 
     #[test]
@@ -370,8 +408,11 @@ mod tests {
     #[test]
     fn a_path_of_an_import_is_no_text() {
         let paths = |text: &str| -> Vec<String> {
-            let texts = PATH.captures_iter(text).filter(|found| found.get(1).is_none());
-            texts.map(|found| found[2].to_owned()).collect()
+            names_before_quotes(text)
+                .filter_map(|(at, name)| Some(&text[start_of_path(text, at)?..at + name.len()]))
+                .filter(|path| path.contains('/'))
+                .map(str::to_owned)
+                .collect()
         };
         assert_eq!(paths("resolve(dir, 'runtime/server')"), ["runtime/server"]);
         assert_eq!(
@@ -387,7 +428,11 @@ mod tests {
     #[test]
     fn pages_say_what_to_import() {
         let names = |text: &str| -> Vec<String> {
-            IMPORT.captures_iter(text).map(|found| format!("{} {}", &found[1], &found[2])).collect()
+            IMPORT
+                .captures(text)
+                .iter()
+                .map(|found| format!("{} {}", &found[1], &found[2]))
+                .collect()
         };
         assert_eq!(names("import type { A as B } from \"x/y\";"), [" A as B  x/y"]);
         assert_eq!(names("import React, {\n  a,\n} from 'x'"), ["\n  a,\n x"]);

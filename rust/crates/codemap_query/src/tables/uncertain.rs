@@ -2,6 +2,8 @@
 //! Python a decorator, a framework, a test tool or a text, in TypeScript and
 //! JavaScript an import that leads nowhere.
 
+use std::sync::LazyLock;
+
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports, uses_under_conditions};
@@ -12,6 +14,7 @@ use codemap_mentions::{
 use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
+use regex::Regex;
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
@@ -19,6 +22,8 @@ const MENTIONS: &str =
 const FILES: &str = "
     DROP TABLE IF EXISTS temp.uncertain_files;
     CREATE TEMP TABLE uncertain_files (path PRIMARY KEY, used, why, seen_at)";
+/// Says to the next query that they are there.
+const HAS_SCRIPT_NAMES: &str = "CREATE TEMP TABLE has_script_names (is_filled)";
 const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
@@ -44,7 +49,6 @@ pub(super) fn fill(
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_asked_for(db, "other_condition", uses_under_conditions(db, &config.root)?)?;
     add_asked_for(db, "import_leads_nowhere", lost_imports(db, &codemap_index::modules(config))?)?;
-    add_script_names(db, config, files)?;
     if !config.python {
         return Ok(());
     }
@@ -97,17 +101,35 @@ fn add_asked_for(db: &Connection, why: &str, found: Vec<AskedFor>) -> rusqlite::
     Ok(())
 }
 
-fn add_script_names(
+/// Whether a query asks only for whole files, whose name is `*`, as `unreached-files`
+/// does. `add_script_names` has nothing for it, and reads all scripts.
+pub(super) fn is_about_files(sql: &str) -> bool {
+    static USES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\buncertain_uses\b(\s+WHERE\s+name\s*=\s*'\*'\s*(?:\)|;|$|UNION\b))?")
+            .expect("a valid pattern")
+    });
+    USES.captures_iter(sql).all(|found| found.get(1).is_some())
+}
+
+/// Names of TypeScript and JavaScript, so it doesn't matter that those of Python are
+/// there already.
+pub(super) fn add_script_names(
     db: &Connection,
     config: &Config,
     files: Option<&[String]>,
 ) -> Result<(), Problem> {
+    db.execute_batch(HAS_SCRIPT_NAMES)?;
     let mut insert_name = db
         .prepare("INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?1, ?2, 'possibly', ?3, ?4)")?;
-    // The file itself is a question for those who look for files.
+    // The file itself is a question for those who look for files. `*` would mean it, so
+    // `export * from "./a"` gets another name, if nothing says more about its file.
     let mut insert_all = db.prepare(
         "INSERT OR IGNORE INTO temp.uncertain_uses
-         SELECT file_path, name, 'possibly', ?2, ?3 FROM exports WHERE file_path = ?1
+         SELECT file_path, iif(name = '*', 'export *', name), 'possibly', ?2, ?3 FROM exports
+         WHERE file_path = ?1 AND (
+           name <> '*'
+           OR NOT EXISTS (SELECT 1 FROM temp.uncertain_uses WHERE file_path = ?1 AND name = '*')
+         )
          UNION
          SELECT file_path, name, 'possibly', ?2, ?3 FROM symbols
          WHERE file_path = ?1 AND is_default_export = 1",
@@ -184,4 +206,27 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
         insert.execute((codemap_text::load_pattern_of(&expression, &file), file, line))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_for_whole_files_says_so_each_time() {
+        for sql in [
+            "SELECT 1 FROM uncertain_uses WHERE name = '*' UNION SELECT 1",
+            "WITH a AS (SELECT * FROM uncertain_uses\n  WHERE name = '*') SELECT * FROM a",
+            "SELECT * FROM uncertain_uses WHERE name = '*'",
+        ] {
+            assert!(is_about_files(sql), "{sql}");
+        }
+        for sql in [
+            "SELECT * FROM uncertain_uses",
+            "SELECT * FROM uncertain_uses WHERE name = '*' OR used = 'unknown'",
+            "SELECT * FROM uncertain_uses WHERE name = '*' UNION SELECT * FROM uncertain_uses",
+        ] {
+            assert!(!is_about_files(sql), "{sql}");
+        }
+    }
 }
