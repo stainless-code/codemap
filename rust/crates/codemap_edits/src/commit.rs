@@ -56,7 +56,8 @@ fn commit_files(
     let written = "The edits are on disk.";
     let staged = "The edits are on disk and staged.";
     if respelled.is_empty() {
-        run(&[&["add"], &from_stdin[..]].concat(), &paths, written)?;
+        // Git may track one of them although a rule ignores it.
+        run(&[&["add", "--force"], &from_stdin[..]].concat(), &paths, written)?;
         return run(
             &[&["commit", "--only", "-m", message], &from_stdin[..]].concat(),
             &paths,
@@ -68,7 +69,7 @@ fn commit_files(
     let old: Vec<&str> = respelled.iter().map(|file| &*file.from).collect();
     run(&["update-index", "-z", "--force-remove", "--stdin"], &old.join("\0"), written)?;
     let left: Vec<&str> = files.iter().copied().filter(|path| !old.contains(path)).collect();
-    run(&[&["add"], &from_stdin[..]].concat(), &left.join("\0"), written)?;
+    run(&[&["add", "--force"], &from_stdin[..]].concat(), &left.join("\0"), written)?;
     run(&["commit", "-m", message], "", staged)
 }
 

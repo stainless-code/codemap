@@ -29,6 +29,7 @@ const PROGRAM =
 const COMPARE = resolve(import.meta.dirname, "compare.ts");
 const root = join(resolve(folder), basename(project));
 const CODE = /\.(?:[cm]?[jt]sx?)$/;
+const WITH_SCRIPTS = /\.(?:vue|svelte)$/;
 
 interface Place {
   file_path: string;
@@ -97,9 +98,26 @@ function compilerOptions(file: string): ts.CompilerOptions {
     incremental: false,
     composite: false,
     noCheck: false,
+    importHelpers: false,
+    rootDir: undefined,
   };
   optionsOf.set(config ?? "", options);
   return options;
+}
+
+/** The scripts of a Vue or Svelte file at their places, and nothing else. */
+function onlyScripts(text: string): string {
+  const blank = (part: string): string => part.replace(/[^\n]/g, " ");
+  let done = 0;
+  let scripts = "";
+  for (const script of text.matchAll(
+    /(<script\b[^>]*>)([\s\S]*?)<\/script>/g,
+  )) {
+    const start = script.index + script[1]!.length;
+    scripts += blank(text.slice(done, start)) + script[2];
+    done = start + script[2]!.length;
+  }
+  return scripts + blank(text.slice(done));
 }
 
 const parsed = new Map<
@@ -111,7 +129,8 @@ function namesIn(file: string): { line: number; name: string }[] {
   const changed = statSync(path).mtimeMs;
   const known = parsed.get(file);
   if (known?.changed === changed) return known.names;
-  const text = readFileSync(path, "utf8");
+  const whole = readFileSync(path, "utf8");
+  const text = WITH_SCRIPTS.test(file) ? onlyScripts(whole) : whole;
   const starts = ts.computeLineStarts(text);
   const names = ts
     .preProcessFile(text, true, true)
@@ -134,7 +153,11 @@ function importsNow(): Map<string, Import[]> {
     "--exclude-standard",
   )
     .split("\0")
-    .filter((file) => CODE.test(file) && existsSync(join(root, file)));
+    .filter(
+      (file) =>
+        (CODE.test(file) || WITH_SCRIPTS.test(file)) &&
+        existsSync(join(root, file)),
+    );
   return new Map(
     files.map((file) => {
       const path = join(root, file);
@@ -162,7 +185,12 @@ function importsNow(): Map<string, Import[]> {
   );
 }
 
-const sources = new Map<string, { changed: number; file: ts.SourceFile }>();
+interface Sources extends Map<
+  string,
+  { changed: number; file: ts.SourceFile }
+> {}
+/** What a file looks like depends on the settings. */
+const sourcesOf = new Map<ts.CompilerOptions, Sources>();
 const lastPrograms = new Map<ts.CompilerOptions, ts.Program>();
 
 /**
@@ -189,6 +217,8 @@ function errorsWith(
     .filter((file) => CODE.test(file))
     .map((file) => join(root, file));
   if (paths.length === 0) return new Map();
+  const sources: Sources = sourcesOf.get(options) ?? new Map();
+  sourcesOf.set(options, sources);
   const host = ts.createCompilerHost(options);
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (path, ...more) => {
@@ -297,6 +327,27 @@ function checkIndex(what: string): void {
   }
 }
 
+/** Without an install, only the settings of the old place may find them. */
+const ownPackages = new Set(
+  git("ls-files", "-z", "--", "package.json", "**/package.json")
+    .split("\0")
+    .filter(Boolean)
+    .map((file) => {
+      try {
+        return String(JSON.parse(readFileSync(join(root, file), "utf8")).name);
+      } catch {
+        return "";
+      }
+    }),
+);
+const isOwnPackage = (name: string): boolean =>
+  ownPackages.has(
+    name
+      .split("/")
+      .slice(0, name.startsWith("@") ? 2 : 1)
+      .join("/"),
+  );
+
 /** Imports that led somewhere before, and lead somewhere else now. */
 function lostImports(
   after: Map<string, Import[]>,
@@ -316,6 +367,7 @@ function lostImports(
     return imports.flatMap(({ line, name, target }, at) => {
       if (!target || named.has(`${place}:${line}`)) return [];
       const found = now[at];
+      if (!found?.target && isOwnPackage(name)) return [];
       return isSame(found?.target, placeOf(target))
         ? []
         : [
@@ -384,7 +436,14 @@ for (let done = 0; done < Number(count); done++) {
   const newErrors = errorsIn(
     new Map([...touchedNow].map(([old, options]) => [placeOf(old), options])),
   );
+  // One import that leads nowhere makes more errors in its file.
+  const isExcused = new Set(
+    answer.left_alone
+      .filter(({ reason }) => !reason.startsWith("it names "))
+      .map((it) => it.file_path),
+  );
   for (const [file, errors] of newErrors) {
+    if (isExcused.has(file)) continue;
     const known = (oldErrors.get(oldPlaces.get(file) ?? file) ?? []).map(
       (error) => error.split(" ").slice(0, 2).join(" "),
     );

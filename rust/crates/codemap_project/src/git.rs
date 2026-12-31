@@ -338,13 +338,18 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
     output.status.success().then_some(paths)
 }
 
-/// The first of these paths, which may not be there yet, that Git ignores.
-pub fn first_ignored(root: &Path, paths: &[&str]) -> Option<String> {
+/// Those of these paths that a rule of Git ignores, also if they aren't there yet
+/// or if Git tracks them all the same.
+pub fn ignored(root: &Path, paths: &[&str]) -> Vec<String> {
+    ask_what_is_ignored(root, paths).unwrap_or_default()
+}
+
+fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<Vec<String>> {
     if !may_have_repository(root) {
         return None;
     }
     let mut git = command(root);
-    let git = git.args(["check-ignore", "-z", "--stdin"]);
+    let git = git.args(["check-ignore", "--no-index", "-z", "--stdin"]);
     let git = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut started = git.spawn().ok()?;
     let mut stdin = started.stdin.take()?;
@@ -355,8 +360,8 @@ pub fn first_ignored(root: &Path, paths: &[&str]) -> Option<String> {
         started.wait_with_output()
     });
     let output = output.ok()?.stdout;
-    let first = output.split(|byte| *byte == 0).next().filter(|path| !path.is_empty())?;
-    Some(String::from_utf8_lossy(first).into_owned())
+    let paths = output.split(|byte| *byte == 0).filter(|path| !path.is_empty());
+    Some(paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect())
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those

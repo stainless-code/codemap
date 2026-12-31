@@ -759,6 +759,13 @@ fn a_folder_that_has_no_place_does_not_move() {
         assert!(!output.status.success() && said.contains(why), "{from} to {to}: {said}");
         assert_eq!(project.files(), before, "{from} to {to}");
     }
+    // Git tracks this one although a rule ignores it.
+    git(&project, &["add", "--force", "built/x.ts"]);
+    let kept = project.check_move("built/x.ts", "src/built/x.ts");
+    assert_eq!(kept.left_alone(), ["src/built/x.ts:1 x.ts"]);
+    // Without this, Git and the index don't know it at its new place.
+    git(&kept.project, &["add", "--force", "src/built/x.ts"]);
+    let project = kept.project.check_move("src/built/x.ts", "built/x.ts").project;
     // Every file has a free place beside those that are there.
     let merged = project.check_move("src/new/c.ts", "src/old/c.ts").project;
     let merged = merged.check_move("src/old", "src/new/old").project;
@@ -950,4 +957,55 @@ fn a_way_to_a_folder_follows_it() {
         "new URL('../../lib/new/data', import.meta.url);\n"
     );
     assert_eq!(moved.left_alone(), [""; 0]);
+}
+
+#[test]
+fn an_import_that_leaves_its_package_is_corrected_and_named() {
+    let config = tsconfig(r#""module": "esnext", "moduleResolution": "bundler""#);
+    let files = [
+        ("tsconfig.json", &*config),
+        ("one/package.json", "{ \"name\": \"one\" }\n"),
+        (
+            "one/a.ts",
+            "import { b } from './b';\nimport { root } from '../root';\nexport const a = b + root;\n",
+        ),
+        ("one/b.ts", "export const b = 1;\n"),
+        ("root.ts", "export const root = 1;\n"),
+        ("two/package.json", "{ \"name\": \"two\" }\n"),
+        ("two/c.ts", "export {};\n"),
+    ];
+    let moved = moved_with_places(&files, "one/a.ts", "two/a.ts");
+    assert_eq!(moved.changed(), ["two/a.ts: ../one/b"]);
+    assert_eq!(moved.left_alone(), ["two/a.ts:1 ../one/b"]);
+    assert_eq!(moved.answer["left_alone"][0]["reason"], "it leads out of its package now");
+}
+
+#[test]
+fn a_dependency_that_the_new_place_does_not_have_is_named() {
+    let files = [
+        ("one/package.json", "{ \"dependencies\": { \"lib\": \"1\", \"both\": \"1\" } }\n"),
+        ("one/a.ts", "import 'lib/part';\nimport 'both';\nimport 'unknown';\nimport 'node:fs';\n"),
+        ("two/package.json", "{ \"devDependencies\": { \"both\": \"1\" } }\n"),
+    ];
+    let moved = Project::new(&files).check_move("one/a.ts", "two/a.ts");
+    assert_eq!(moved.left_alone(), ["two/a.ts:1 lib/part"]);
+    let reason = "no package.json around the new place names lib";
+    assert_eq!(moved.answer["left_alone"][0]["reason"], reason);
+}
+
+#[test]
+fn an_import_by_an_alias_that_nobody_explains_is_named() {
+    let files = [
+        ("app/composables/time.ts", "export const time = 1;\n"),
+        ("app/lib/index.ts", "export const lib = 1;\n"),
+        (
+            "app/a.ts",
+            "import { time } from '~/composables/time';\nimport '~/composables/other';\nimport 'composables/time';\n",
+        ),
+        ("app/b.vue", "<script setup>\nconst lib = await import('@/lib');\n</script>\n"),
+    ];
+    let time = Project::new(&files).check_move("app/composables/time.ts", "app/time.ts");
+    assert_eq!(time.left_alone(), ["app/a.ts:1 ~/composables/time"]);
+    let lib = Project::new(&files).check_move("app/lib", "app/library");
+    assert_eq!(lib.left_alone(), ["app/b.vue:2 @/lib"]);
 }

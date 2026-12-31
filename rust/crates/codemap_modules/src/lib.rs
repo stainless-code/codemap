@@ -87,8 +87,8 @@ impl Modules {
         }
     }
 
-    /// As if a move had been made already. Only [`Self::resolve`] and
-    /// [`Self::name_like`] know about it.
+    /// As if a move had been made already. Only [`Self::resolve`],
+    /// [`Self::name_like`] and [`Self::package_folder`] know about it.
     pub fn after_move(root: &Path, tsconfig: Tsconfig, planned: Planned) -> Self {
         let planned = Rc::new(planned);
         Self { planned: Some(Rc::clone(&planned)), ..planned.look(|| Self::new(root, tsconfig)) }
@@ -104,6 +104,23 @@ impl Modules {
     /// The file that an import in `file` leads to. Both are relative to the project.
     pub fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
         self.look(|| self.resolver.resolve(file, specifier, kind))
+    }
+
+    /// The folder of the nearest `package.json` above a file.
+    pub fn package_folder(&self, file: &str) -> Option<String> {
+        self.look(|| {
+            let package = self.resolver.packages().nearest_manifest(paths::folder_of(file))?;
+            Some(package.folder.clone())
+        })
+    }
+
+    /// The package that an import names, if a `package.json` around the file has it
+    /// as a dependency.
+    pub fn declared_package<'a>(&self, file: &str, specifier: &'a str) -> Option<&'a str> {
+        let name = package_name(specifier);
+        let is_known = specifier::is_package(specifier)
+            && self.look(|| self.resolver.packages().knows(paths::folder_of(file), name));
+        is_known.then_some(name)
     }
 
     /// Whether an import that leads to no file belongs to a library.

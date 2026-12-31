@@ -93,11 +93,36 @@ impl Plan {
         } else {
             plan.check_is_free(&real)?;
         }
-        check_ignored(&real, &plan.files)?;
+        plan.check_ignored(&real)?;
         plan.name_unfollowed(ask)?;
         let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
         plan.new_places = places.collect();
         Ok(plan)
+    }
+
+    /// Nobody would find a file there again. One that Git tracks although a rule
+    /// ignores it can go to another such place.
+    fn check_ignored(&mut self, root: &Path) -> Result<(), Problem> {
+        let new: Vec<&str> = self.files.iter().map(|file| &*file.to).collect();
+        let ignored = git::ignored(root, &new);
+        if ignored.is_empty() {
+            return Ok(());
+        }
+        let ignored: FxHashSet<&str> = ignored.iter().map(String::as_str).collect();
+        let files = self.files.iter().filter(|file| ignored.contains(&*file.to));
+        let files: Vec<&MovedFile> = files.collect();
+        let old: Vec<&str> = files.iter().map(|file| &*file.from).collect();
+        let before = git::ignored(root, &old);
+        if let Some(file) = files.iter().find(|file| !before.contains(&file.from)) {
+            return refuse(format!("Git ignores {}, so the file would be lost there.", file.to));
+        }
+        self.named.extend(files.into_iter().map(|file| LeftAlone {
+            file_path: file.to.clone(),
+            line_start: 1,
+            text: name_of(&file.to).to_owned(),
+            reason: "Git ignores this place too, so add it with `git add --force`".to_owned(),
+        }));
+        Ok(())
     }
 
     /// Nobody knows which imports lead to these files.
@@ -251,13 +276,4 @@ fn name_of(path: &str) -> &str {
 /// Git lists the folder of one, and nothing in it.
 fn is_repository(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
-}
-
-/// Nobody would find a file there again.
-fn check_ignored(root: &Path, files: &[MovedFile]) -> Result<(), Problem> {
-    let new: Vec<&str> = files.iter().map(|file| &*file.to).collect();
-    match git::first_ignored(root, &new) {
-        Some(path) => refuse(format!("Git ignores {path}, so the file would be lost there.")),
-        None => Ok(()),
-    }
 }

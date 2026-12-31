@@ -63,23 +63,32 @@ impl Names<'_> {
 
     fn decide(&self, file: &File, name: &Name, found: &mut Found) {
         let place = self.plan.place_of(&file.path);
-        let mut leave = |reason: String| {
+        let mut leave = |text: &str, reason: String| {
             found.left_alone.push(LeftAlone {
                 file_path: place.to_owned(),
                 line_start: name.line,
-                text: name.text.clone(),
+                text: text.to_owned(),
                 reason,
             });
         };
         let new_name = match self.after_move(&file.path, name) {
-            Then::Stays => return,
-            Then::LeftAlone(reason) => return leave(reason),
+            Then::Stays => {
+                if let Some(package) = self.lost_dependency(&file.path, name) {
+                    let reason = format!("no package.json around the new place names {package}");
+                    leave(&name.text, reason);
+                }
+                return;
+            }
+            Then::LeftAlone(reason) => return leave(&name.text, reason),
             Then::Becomes(new_name) => new_name,
         };
         let Some((written, quote)) = name.written.as_ref().filter(|_| file.is_utf8) else {
             let why = if file.is_utf8 { "it isn't one text" } else { "the file isn't UTF-8" };
-            return leave(format!("it should be {new_name}, but {why}"));
+            return leave(&name.text, format!("it should be {new_name}, but {why}"));
         };
+        if self.leaves_its_package(&file.path, name) {
+            leave(&new_name, "it leads out of its package now".to_owned());
+        }
         found.changed.push(ChangedName {
             file_path: place.to_owned(),
             line_start: name.line,
@@ -97,6 +106,30 @@ impl Names<'_> {
         if let Value::Object(row) = row {
             found.rows.push(row);
         }
+    }
+
+    /// A package that only the `package.json` of the old place has.
+    fn lost_dependency<'n>(&self, file: &str, name: &'n Name) -> Option<&'n str> {
+        let place = self.plan.place_of(file);
+        if place == file || !matches!(name.by, By::Import(_)) {
+            return None;
+        }
+        let package = self.before.declared_package(file, &name.text)?;
+        self.after.declared_package(place, &name.text).is_none().then_some(package)
+    }
+
+    /// A relative import into another package compiles only if the settings of the
+    /// first one allow it.
+    fn leaves_its_package(&self, file: &str, name: &Name) -> bool {
+        let By::Import(kind) = name.by else { return false };
+        let Some(target) =
+            self.before.resolve(file, &name.text, kind).filter(|_| is_way(&name.text))
+        else {
+            return false;
+        };
+        let (place, new_target) = (self.plan.place_of(file), self.plan.place_of(&target));
+        self.before.package_folder(file) == self.before.package_folder(&target)
+            && self.after.package_folder(place) != self.after.package_folder(new_target)
     }
 
     fn after_move(&self, file: &str, name: &Name) -> Then {
@@ -118,9 +151,12 @@ impl Names<'_> {
         let place = self.plan.place_of(file);
         let Some(target) = self.before.resolve(file, name, kind) else {
             // Only a way through the folders changes with the file.
-            let changes = is_way(name)
-                && (folder_of(file) != folder_of(place) || self.seems_to_mean_one(file, name));
-            return if changes {
+            let changes = is_way(name) && folder_of(file) != folder_of(place);
+            return if self.seems_to_mean_one(file, name) {
+                Then::LeftAlone(
+                    "codemap can't follow it, and it may lead to a moved file".to_owned(),
+                )
+            } else if changes {
                 Then::LeftAlone("it leads to no file".to_owned())
             } else {
                 Then::Stays
@@ -144,11 +180,29 @@ impl Names<'_> {
         }
     }
 
-    /// An import that the resolver can't follow, with the path of a moved file.
+    /// An import that the resolver can't follow, with the path of a moved file or
+    /// with its end behind an alias: `~/lib/a`, if nobody says what `~` is.
     fn seems_to_mean_one(&self, file: &str, name: &str) -> bool {
-        let path = join(folder_of(file), name);
-        let stem = without_ending(&path);
-        self.plan.files.iter().any(|moved| without_ending(&moved.from) == stem)
+        let is_it = |means: &dyn Fn(&str) -> bool| {
+            self.plan.files.iter().any(|moved| {
+                let stem = without_ending(&moved.from);
+                means(stem) || stem.strip_suffix("/index").is_some_and(means)
+            })
+        };
+        if is_way(name) {
+            let path = join(folder_of(file), name);
+            let stem = without_ending(&path);
+            return is_it(&|moved| moved == stem);
+        }
+        let is_alias = name.starts_with(['~', '#', '$', '/']) || name.starts_with("@/");
+        let Some((_, end)) = name.split_once('/').filter(|(_, end)| is_alias && !end.is_empty())
+        else {
+            return false;
+        };
+        let end = without_ending(end);
+        is_it(&|moved| {
+            moved.strip_suffix(end).is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+        })
     }
 
     /// The way to a file or a folder needs no resolver.
@@ -196,7 +250,11 @@ impl Names<'_> {
             .collect();
         files.extend(self.plan.files.iter().map(|file| file.from.clone()));
         let unknown: Vec<(String, String)> = self.ask.list(
-            "SELECT file_path, source FROM imports WHERE resolved_path IS NULL AND source LIKE '.%'",
+            "SELECT file_path, source FROM imports WHERE resolved_path IS NULL
+             UNION SELECT file_path, re_export_source FROM exports
+             WHERE re_export_resolved_path IS NULL AND re_export_source <> ''
+             UNION SELECT file_path, source_text FROM dynamic_imports
+             WHERE resolved_path IS NULL AND source_kind IN ('literal', 'type')",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         );

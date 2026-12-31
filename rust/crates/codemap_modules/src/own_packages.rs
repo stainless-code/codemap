@@ -77,6 +77,16 @@ impl OwnPackages {
         })
     }
 
+    /// Whether a package around the folder names this one, or is it.
+    pub(crate) fn knows(&self, folder: &str, name: &str) -> bool {
+        folders_up_from(folder).any(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) => {
+                manifest.name() == Some(name) || manifest.dependency(name).is_some()
+            }
+            _ => false,
+        })
+    }
+
     /// Whether a package around the folder depends on one of these.
     pub(crate) fn uses_one_of(&self, folder: &str, names: &[&str]) -> bool {
         self.uses.get(folder, || {
