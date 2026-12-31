@@ -158,7 +158,7 @@ fn a_clone_without_the_branch_names_the_one_of_origin() {
 /// On the main branch, `--base main` compares a commit with itself.
 #[test]
 fn a_gate_without_a_change_says_so() {
-    let gates = r#"{ "gates": [{ "name": "unused", "level": "error", "recipe": "unimported-exports", "max": 0, "scope": "introduced" }] }"#;
+    let gates = r#"{ "gates": [{ "name": "unused", "level": "error", "recipe": "unimported-exports", "params": { "include_uncertain": true }, "max": 0, "scope": "introduced" }] }"#;
     let project = Project::new(&[(".codemap/config.json", gates), ("x.ts", "")]);
     project.write(&[("unused.ts", "export const unused = 1;\n")]);
     project.commit();
@@ -269,7 +269,7 @@ fn a_file_that_moved_away_and_is_only_staged_has_its_old_importers() {
 fn what_comes_out_of_a_place_that_is_left_out_is_new() {
     let settings = r#"{
         "excludeDirNames": ["generated"],
-        "gates": [{ "name": "unused", "level": "error", "recipe": "unimported-exports", "max": 0, "scope": "introduced" }]
+        "gates": [{ "name": "unused", "level": "error", "recipe": "unimported-exports", "params": { "include_uncertain": true }, "max": 0, "scope": "introduced" }]
     }"#;
     let project = Project::new(&[
         (".codemap/config.json", settings),

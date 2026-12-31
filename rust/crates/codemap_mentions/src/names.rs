@@ -282,6 +282,7 @@ impl Names {
                 named_in: named_in.clone(),
                 line,
                 is_note: false,
+                is_string: false,
             }));
         }
         Ok(mentions)

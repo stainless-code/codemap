@@ -44,8 +44,7 @@ fn add_slow(
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
     }
-    if sql::reads(sql, "uncertain_uses") && config.python && !has_query_table(db, "uncertain_uses")?
-    {
+    if sql::reads(sql, "uncertain_uses") && !has_query_table(db, "uncertain_uses")? {
         while_writable(db, || uncertain::fill(db, config, files))?;
     }
     if sql::reads(sql, "file_mentions") && !has_query_table(db, "file_mentions")? {
@@ -73,15 +72,16 @@ fn fill_file_mentions(
     let has_python = unlinked.iter().any(|path| has_python_ending(path));
     let mentions = find_mentions(db, config, unlinked, files)?;
     db.execute_batch(FILE_MENTIONS)?;
-    let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?)")?;
+    let mut insert = db.prepare("INSERT INTO temp.file_mentions VALUES (?, ?, ?, ?, ?)")?;
     for mention in mentions {
-        insert.execute((mention.path, mention.named_in, mention.line, mention.is_note))?;
+        let kind = (mention.is_note, mention.is_string);
+        insert.execute((mention.path, mention.named_in, mention.line, kind.0, kind.1))?;
     }
     if has_python && let Some(modules) = codemap_index::python_modules(config) {
         uncertain::add_name_mentions(db, config, &modules, files)?;
         db.execute_batch(
             "INSERT INTO temp.file_mentions
-             SELECT path, named_in, line_start, is_note FROM temp.name_mentions
+             SELECT path, named_in, line_start, is_note, 0 FROM temp.name_mentions
              WHERE path GLOB '*.py*' AND path IN (SELECT path FROM temp.unlinked_files)",
         )?;
     }

@@ -40,7 +40,7 @@ pub(crate) struct Fill<'a> {
     pub(crate) reader: For,
 }
 
-impl Fill<'_> {
+impl<'a> Fill<'a> {
     /// Fills `before_pattern` and `after_pattern`. A statement over several
     /// lines gives a row for each line that changes.
     pub(crate) fn rows(&self, recipe: &str, rows: Vec<Row>) -> Vec<Row> {
@@ -79,7 +79,7 @@ impl Fill<'_> {
         filled
     }
 
-    fn open(&self, recipe: &str, path: &str) -> File {
+    fn open(&self, recipe: &str, path: &str) -> File<'a> {
         let hashes = self.ask.texts("SELECT content_hash FROM files WHERE path = ?", [path]);
         let Some(indexed) = hashes.first() else { return File::Unknown };
         let found = self.root.find(path).ok();
@@ -97,21 +97,21 @@ impl Fill<'_> {
         if recipe == RECIPES[0] {
             let has_jsx = self.ask.has("SELECT 1 FROM jsx_elements WHERE file_path = ?", [path]);
             let jsx = || (self.modules)().jsx_for(path);
-            File::Unused(UnusedImports::of(path, text, has_jsx.then_some(&jsx)))
+            File::Unused(UnusedImports::of(path, text, self.modules, has_jsx.then_some(&jsx)))
         } else {
             File::Sources(ImportSources::of(path, &text))
         }
     }
 }
 
-enum File {
+enum File<'a> {
     /// The index doesn't have it.
     Unknown,
     /// With its text now, if it is still there.
     Changed(Option<String>),
     /// Codemap only reads files of this language.
     NotEdited,
-    Unused(UnusedImports),
+    Unused(UnusedImports<'a>),
     Sources(ImportSources),
 }
 

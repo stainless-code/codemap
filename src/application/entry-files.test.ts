@@ -52,8 +52,9 @@ const component = (name: string) =>
 export function named${name}() {}
 `;
 
-const rulesByFile = (rows: Row[]) =>
-  Object.fromEntries(rows.map((row) => [row["file_path"], row["entry_rule"]]));
+const WITH_UNCERTAIN = ["--params", "include_uncertain=1,row_limit=-1"];
+const whyByFile = (rows: Row[]) =>
+  Object.fromEntries(rows.map((row) => [row["file_path"], row["why"]]));
 
 describe("built-in rules", () => {
   const entries = {
@@ -112,22 +113,34 @@ describe("built-in rules", () => {
     "apps/vite/vite.config.ts": "export default {};",
   };
 
-  it.each(RECIPES)("%s marks the files and lists them last", (id) => {
-    const { rows } = createProject(files).query("--recipe", id);
-    const marked = rows.map((row) => row["is_entry_file"]);
-    expect(marked).toEqual(marked.toSorted());
-    expect(rulesByFile(rows)).toEqual({
-      ...Object.fromEntries(Object.keys(others).map((file) => [file, null])),
-      ...Object.fromEntries(
-        Object.keys(entries).map((file) => [file, "built-in"]),
-      ),
-    });
-    if (id === "exported-functions-without-callers") {
-      expect(new Set(rows.map((row) => row["coverage_pct"]))).toEqual(
-        new Set([null]),
+  it.each(RECIPES)(
+    "%s says that something outside may call them, and lists them last",
+    (id) => {
+      const { rows } = createProject(files).query(
+        "--recipe",
+        id,
+        ...WITH_UNCERTAIN,
       );
-    }
-  });
+      const marked = rows.map((row) => row["why"] === "called_from_outside");
+      expect(marked).toEqual(marked.toSorted());
+      const inCode = rows.filter(
+        ({ file_path }) => String(file_path) in { ...entries, ...others },
+      );
+      expect(whyByFile(inCode)).toEqual({
+        ...Object.fromEntries(
+          Object.keys(others).map((file) => [file, "file_not_imported"]),
+        ),
+        ...Object.fromEntries(
+          Object.keys(entries).map((file) => [file, "called_from_outside"]),
+        ),
+      });
+      if (id === "exported-functions-without-callers") {
+        expect(new Set(rows.map((row) => row["coverage_pct"]))).toEqual(
+          new Set([null]),
+        );
+      }
+    },
+  );
 });
 
 describe("the folders of Nitro", () => {
@@ -159,7 +172,7 @@ describe("the folders of Nitro", () => {
     ];
     const { rows } = createProject({
       ...Object.fromEntries(
-        [...loaded, ...unused].map((file) => [file, "register();\n"]),
+        [...loaded, ...unused].map((file) => [file, "export default 1;\n"]),
       ),
       "package.json": "{}",
       "apps/plain/package.json": withPackage("vite"),
@@ -175,15 +188,15 @@ describe("the folders of Nitro", () => {
     );
   });
 
-  it("mark the exports of their files", () => {
+  it("may be read from outside", () => {
     const { rows } = createProject({
       "package.json": withPackage("nitro"),
       "server/plugins/log.ts": component("Log"),
       "lib/lost.ts": component("Lost"),
-    }).query("--recipe", "unimported-exports");
-    expect(rulesByFile(rows)).toEqual({
-      "lib/lost.ts": null,
-      "server/plugins/log.ts": "built-in",
+    }).query("--recipe", "unimported-exports", ...WITH_UNCERTAIN);
+    expect(whyByFile(rows)).toEqual({
+      "lib/lost.ts": "file_not_imported",
+      "server/plugins/log.ts": "called_from_outside",
     });
   });
 });
@@ -196,23 +209,23 @@ describe("the setting", () => {
     "src/lost.ts": component("Lost"),
   };
 
-  it.each(RECIPES)("%s marks the files that a pattern matches", (id) => {
+  it.each(RECIPES)("%s says it of the files that a pattern matches", (id) => {
     const project = createProject({
       ...files,
       [CONFIG]: entryFiles("app/**", "db/migrations/**", "**/*.credentials.ts"),
     });
-    const { rows } = project.query("--recipe", id);
-    expect(rulesByFile(rows)).toEqual({
-      "src/lost.ts": null,
-      "app/page.tsx": "built-in",
-      "db/migrations/2024/one.ts": "setting",
-      "nodes/Slack.credentials.ts": "setting",
+    const { rows } = project.query("--recipe", id, ...WITH_UNCERTAIN);
+    expect(whyByFile(rows)).toEqual({
+      "src/lost.ts": "file_not_imported",
+      "app/page.tsx": "called_from_outside",
+      "db/migrations/2024/one.ts": "called_from_outside",
+      "nodes/Slack.credentials.ts": "called_from_outside",
     });
     expect(rows[0]).toMatchObject({
       file_path: "src/lost.ts",
-      is_entry_file: 0,
+      used: "possibly",
     });
-    expect(rows.at(-1)).toMatchObject({ is_entry_file: 1 });
+    expect(rows.at(-1)).toMatchObject({ used: "unknown" });
   });
 
   it("reaches a project recipe, with one row for each file", () => {

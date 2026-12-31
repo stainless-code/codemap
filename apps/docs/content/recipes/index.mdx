@@ -204,20 +204,18 @@ codemap query --recipe unimported-exports
 ```json
 { "name": "OldRadio", "kind": "re-export",
  "file_path": "packages/kit/src/parts.ts", "used": "no",
- "why": "no_use_found", "seen_at": null, "is_default": 0,
- "re_export_source": "./radio-old", "used_in_file": 0, "exported_by": null,
- "is_entry_file": 0, "entry_rule": null, "reason": "no_direct_import",
- "evidence_json": "[]" }
+ "why": "no_use_found", "seen_at": null, "exported_by": null,
+ "is_default": 0, "re_export_source": "./radio-old" }
 ```
 
 | Parameter | Meaning |
 | --- | --- |
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 50; -1 for all) |
-| `include_known_uses` | When false, leave out rows with used_in_file = 1, is_entry_file = 1, or exported_by 'public package' or 'entry file'. Default: `true`. |
+| `include_known_uses` | When false, leave out exports that their own file uses (`why` = `only_in_own_file`). Default: `true`. |
 | `count_test_imports` | When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out. Default: `true`. |
 | `file_path` | Only the exports of this file (default "" for all files) |
-| `include_uncertain` | When true, also list exports that something else may use (`used` = `possibly`) or of which codemap can't know it (`unknown`). For now this is about Python; exports of TypeScript and JavaScript are all listed. Default: `false`. |
+| `include_uncertain` | When true, also list exports that something else may use (`used` = `possibly`) or of which codemap can't know it (`unknown`) Default: `false`. |
 
 [All about `unimported-exports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unimported-exports.md)
 
@@ -230,7 +228,7 @@ codemap query --recipe exported-functions-without-callers
 ```json
 { "name": "FormatPrice", "file_path": "src/components/shop/ShopButton.tsx",
  "line_start": 4, "used": "no", "why": "no_use_found", "seen_at": null,
- "coverage_pct": 0, "is_entry_file": 0, "entry_rule": null }
+ "coverage_pct": 0 }
 ```
 
 | Parameter | Meaning |
@@ -238,7 +236,7 @@ codemap query --recipe exported-functions-without-callers
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 100; -1 for all) |
 | `file_path` | Only the functions of this file (default "" for all files) |
-| `include_uncertain` | When true, also list functions of Python that something else may call (`used` = `possibly`) or of which codemap can't know it (`unknown`) Default: `false`. |
+| `include_uncertain` | When true, also list functions that something else may call (`used` = `possibly`) or of which codemap can't know it (`unknown`) Default: `false`. |
 
 [All about `exported-functions-without-callers`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/exported-functions-without-callers.md)
 
@@ -258,7 +256,7 @@ codemap query --recipe unreached-files --params row_limit=-1
 | --- | --- |
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 50; -1 for all) |
-| `include_uncertain` | When true, also list files of which codemap can't know whether something loads them (`used` = `unknown`) Default: `false`. |
+| `include_uncertain` | When true, also list files that something may load after all (`used` = `possibly` or `unknown`) Default: `false`. |
 
 [All about `unreached-files`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unreached-files.md)
 
@@ -292,7 +290,8 @@ codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-imp
 { "file_path": "src/bench/stale-multi-import.ts", "line_start": 1,
  "line_end": 1, "source": "./stale-multi-helpers",
  "unused_names": "[\"dropMe\"]", "link_only_names": "[]",
- "location_kind": "import_specifier", "chain_depth": 0,
+ "location_kind": "import_specifier", "chain_depth": 0, "used": "no",
+ "why": "no_use_found", "seen_at": null,
  "before_pattern": "import { keepMe, dropMe } from \"./stale-multi-helpers\";",
  "after_pattern": "import { keepMe } from \"./stale-multi-helpers\";" }
 ```

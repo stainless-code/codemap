@@ -74,6 +74,7 @@ const deadCode = { name: "g", recipe: "unimported-exports", level: "error" };
 
 it("counts the exports beyond the first 50", () => {
   const root = project({
+    "src/main.ts": 'import "./values";',
     "src/values.ts": unusedExports(80),
     [CONFIG]: config([{ ...deadCode, max: 60 }]),
   });
@@ -92,6 +93,7 @@ it("says in every format that the gate's own row_limit cuts rows", () => {
   const limited = (row_limit: number) =>
     config([{ ...deadCode, params: { row_limit }, max: 75 }]);
   const root = project({
+    "src/main.ts": 'import "./values";',
     "src/values.ts": unusedExports(80),
     [CONFIG]: limited(70),
   });
@@ -301,6 +303,7 @@ SELECT file_path, name FROM exports JOIN first_names USING (name)`,
 it("counts all rows in changed files, and says how many of them a limit cuts", () => {
   const changed = { ...deadCode, scope: "changed" };
   const root = project({
+    "src/main.ts": 'import "./a";\nimport "./z";',
     "src/a.ts": unusedExports(50),
     "src/z.ts": unusedExports(50),
     [CONFIG]: config([
@@ -330,6 +333,7 @@ it("gives a finding one signal_id, whatever the limit of the list", () => {
     ...(row_limit !== undefined && { params: { row_limit } }),
   }));
   const root = project({
+    "src/main.ts": 'import "./values";',
     "src/values.ts": unusedExports(80),
     [CONFIG]: config(gates),
   });
@@ -372,6 +376,7 @@ function shapeOf(i: number): string {
 function largeProject(): Files {
   const files: Files = {
     "package.json": "{}",
+    "src/main.ts": 'import "./index";',
     "src/index.ts": unusedExports(501),
     "src/states.ts": `export enum State { ${numbers(60)
       .map((i) => `State${i}`)

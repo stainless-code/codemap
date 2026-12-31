@@ -6,9 +6,10 @@ use codemap_db::rusqlite::types::Value;
 use codemap_recipes::{Group, is_list_limit};
 use codemap_text::js;
 
-use crate::Question;
+use super::uncertain;
 use crate::changed::touches;
 use crate::findings::Findings;
+use crate::{Prepared, Question};
 
 /// Lists that people take for complete.
 const LISTS: [&str; 10] = [
@@ -33,7 +34,8 @@ struct Limit<'a> {
     none: i64,
 }
 
-pub(super) fn find(question: &Question, db: &Connection, rows: Option<&[Row]>) -> Option<String> {
+pub(super) fn find(asked: &Prepared, rows: Option<&[Row]>) -> Option<String> {
+    let Prepared { question, db, .. } = asked;
     let recipe = question.recipe?;
     if rows.is_none() && !LISTS.contains(&&*recipe.id) && recipe.group.is_none() {
         return None;
@@ -60,7 +62,8 @@ pub(super) fn find(question: &Question, db: &Connection, rows: Option<&[Row]>) -
     let first = limits.first()?;
     let are_groups = limits.iter().all(|limit| limit.name == "group_limit");
     let group = recipe.group.as_ref().filter(|_| are_groups);
-    let count = Count { question, db, group };
+    let judged = asked.judged().ok().flatten().filter(|_| question.changed_files.is_none());
+    let count = Count { question, db, group, judged };
     // A query that can't be counted has no notice. It isn't worth a failure.
     let (shown, total, cutting) = count.compare(first, &limits, rows).ok()??;
     let unit = group.map_or_else(|| "rows".to_owned(), |group| format!("{}s", group.noun));
@@ -83,6 +86,8 @@ struct Count<'a> {
     question: &'a Question<'a>,
     db: &'a Connection,
     group: Option<&'a Group>,
+    /// Then nobody has to ask again.
+    judged: Option<&'a Rows>,
 }
 
 type Cut<'a> = (usize, usize, Vec<&'a Limit<'a>>);
@@ -127,6 +132,10 @@ impl Count<'_> {
 
     /// How many there are if these limits don't count.
     fn without(&self, lifted: &[&Limit]) -> Result<usize, String> {
+        if let Some(judged) = self.judged.filter(|_| !lifted.is_empty()) {
+            let is_certain = uncertain::is_certain(judged);
+            return Ok(judged.rows.iter().filter(|row| is_certain(row)).count());
+        }
         let mut values = self.question.values.to_vec();
         for limit in lifted {
             values[limit.at] = Value::Integer(limit.none);
