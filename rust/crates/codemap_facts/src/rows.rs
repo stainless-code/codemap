@@ -3,8 +3,7 @@
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_text::count;
 
-use crate::facts::{Facts, Function, Metrics, ParseError};
-use crate::names::INTERNAL;
+use crate::{Facts, Function, INTERNAL, Metrics, ParseError};
 
 const NULL: Cell = Cell::Null;
 
@@ -12,7 +11,20 @@ fn id(table: Table, place: usize) -> Cell {
     Cell::Id(table, count(place))
 }
 
-pub(crate) fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
+impl Facts<'_> {
+    /// Adds the rows of all tables but `files` and `markers`. `path` is the one of
+    /// the file.
+    pub fn add_to(&self, rows: &mut Rows, path: Cell) {
+        add(rows, path, self);
+    }
+
+    /// Adds only those about its imports and its tests.
+    pub fn add_imports_and_tests_to(&self, rows: &mut Rows, path: Cell) {
+        add_imports_and_tests(rows, path, self);
+    }
+}
+
+fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::ParseErrors, &facts.errors, |row, ParseError { line, column, message }| {
         row.add(&[&path, line, column, message]);
     });
@@ -24,7 +36,7 @@ pub(crate) fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
     add_behavior(rows, path, facts);
 }
 
-pub(crate) fn add_imports_and_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
+fn add_imports_and_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
     add_imports(rows, path, facts);
     add_exports(rows, path, facts);
     add_dynamic_imports(rows, path, facts);
@@ -136,7 +148,7 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &false,
             &false,
             &NULL,
-            &false,
+            &reference.is_qualifier,
             &reference.taken.map(|name| serde_json::json!([name]).to_string()),
         ]);
     });
@@ -180,8 +192,8 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
             &of_kind("var"),
             &of_kind("function"),
             &0_u32,
-            &of_kind("class"),
-            &0_u32,
+            &(of_kind("class") + of_kind("struct")),
+            &of_kind("interface"),
             &count(facts.exports.iter().filter(|one| one.kind != INTERNAL).count()),
         ]);
     });
@@ -228,7 +240,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
         row.add(&[
             &path,
             &class.name,
-            &Cell::Fixed("class"),
+            &Cell::Fixed(class.kind),
             &class.line_start,
             &class.scope,
             &class.class_scope.unwrap_or(0),
@@ -258,7 +270,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &call.own_class,
             &false,
             &call.scope,
-            &NULL,
+            &call.receiver,
             &call.caller.map(|symbol| id(Table::Symbols, symbol)),
         ]);
     });

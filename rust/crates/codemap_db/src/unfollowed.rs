@@ -25,12 +25,20 @@ struct Language {
     endings: &'static [&'static str],
     /// Whether the index knows where its imports lead and what its names mean.
     is_followed: bool,
+    /// Whether `move` knows what has to change in the other files when one of them moves.
+    is_moved: bool,
 }
 
 const LANGUAGES: [Language; 3] = [
-    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false },
-    Language { name: "python", shown: "Python", endings: &["py", "pyi"], is_followed: true },
-    Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: false },
+    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false, is_moved: false },
+    Language {
+        name: "python",
+        shown: "Python",
+        endings: &["py", "pyi"],
+        is_followed: true,
+        is_moved: true,
+    },
+    Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: false, is_moved: false },
 ];
 
 /// How many files there are of each language: `2,943 Python files`.
@@ -130,6 +138,13 @@ pub fn followed_languages(db: &Connection) -> rusqlite::Result<String> {
 
 fn is_read(db: &Connection, language: &Language) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([language.name])
+}
+
+/// `Go` for a file that `move` can't give a new place, because nobody would correct the
+/// others.
+pub fn unmoved_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static str>> {
+    let language = find_language(db, path)?.filter(|language| !language.is_moved);
+    Ok(language.map(|language| language.shown))
 }
 
 fn find_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static Language>> {

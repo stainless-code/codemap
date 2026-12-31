@@ -1,0 +1,49 @@
+{
+  "kind": "structure",
+  "question": "Which fields does the struct `Engine` in gin.go have, the embedded one left out?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name FROM symbols WHERE kind = 'property' AND parent_name = 'Engine' AND file_path = 'gin.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "routeTreesUpdated",
+    "RedirectTrailingSlash",
+    "RedirectFixedPath",
+    "HandleMethodNotAllowed",
+    "ForwardedByClientIP",
+    "AppEngine",
+    "UseRawPath",
+    "UseEscapedPath",
+    "UnescapePathValues",
+    "RemoveExtraSlash",
+    "RemoteIPHeaders",
+    "TrustedPlatform",
+    "MaxMultipartMemory",
+    "ReadHeaderTimeout",
+    "UseH2C",
+    "ContextWithFallback",
+    "delims",
+    "secureJSONPrefix",
+    "HTMLRender",
+    "FuncMap",
+    "allNoRoute",
+    "allNoMethod",
+    "noRoute",
+    "noMethod",
+    "pool",
+    "trees",
+    "maxParams",
+    "maxSections",
+    "trustedProxies",
+    "trustedCIDRs"
+  ],
+  "found": "go/ast",
+  "changed": [
+    "2026-12-31, after codemap had answered: the command gave `Engine.pool` and not `pool`. Only the command is new."
+  ]
+}

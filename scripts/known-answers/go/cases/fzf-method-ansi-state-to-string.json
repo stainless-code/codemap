@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `ToString` of `ansiState` (src/ansi.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ansiState.ToString",
+      "--in",
+      "src/ansi.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "src/ansi_test.go#TestAnsiCodeStringConversion",
+      "src/ansi_test.go#TestAnsiCodeStringConversion.assert"
+    ],
+    ["src/core.go#Run", "src/core.go#Run.transformItem"]
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

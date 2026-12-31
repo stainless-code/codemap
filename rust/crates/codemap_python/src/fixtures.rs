@@ -5,8 +5,8 @@
 use ruff_python_ast::{Decorator, Expr, ExprCall, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::{Ranged, TextRange};
 
-use crate::facts::Call;
 use crate::walk::{AroundKind, Walk};
+use codemap_facts::Call;
 
 impl<'a> Walk<'a> {
     /// The function is the innermost thing around. `is_test` is one of pytest.
@@ -99,6 +99,7 @@ impl<'a> Walk<'a> {
             args: None,
             is_method: false,
             scope: Some(around.scope),
+            receiver: None,
             is_fixture: true,
         };
         self.facts.calls.push(call);

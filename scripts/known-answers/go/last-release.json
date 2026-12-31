@@ -1,0 +1,155 @@
+{
+  "version": "0.0.0",
+  "cases": {
+    "cobra-callers-strip-flags": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cobra-cognitive-complexity": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cobra-exported-functions": {
+      "right": 31,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cobra-flag-groups": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "cobra-without-doc": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-around-a-text": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-cognitive-complexity": {
+      "right": 10,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-constants": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-fields-of-engine": {
+      "right": 30,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-imports-bytesconv": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-param-context": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-response-writer": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-structs-of-render": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gin-tests-of-path": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-calls-by-name": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-imports-for-effect": {
+      "right": 28,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-interfaces-of-storage": {
+      "right": 29,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-long-functions": {
+      "right": 49,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-methods-of-a-generic-type": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-notes": {
+      "right": 20,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-same-structure": {
+      "right": 82,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "prom-skipped-tests": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hugo-dot-imports": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hugo-fuzz-and-examples": {
+      "right": 16,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hugo-packages-of-one-folder": {
+      "right": 24,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    }
+  }
+}
