@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::Question;
 use crate::tables::views;
 
-/// Lists everything that isn't certainly unused, too.
+/// Lists everything that may be used, too.
 const SWITCH: &str = "include_uncertain";
 /// How `params` have it on the command line.
 const SHOW_WITH: &str = "include_uncertain=1";
@@ -76,10 +76,10 @@ impl LeftOut {
         });
         let shown: Vec<String> = shown.collect();
         let start = match self.certain {
-            0 => format!("None is certainly unused. {}", js::with_commas(self.count)),
-            1 => format!("1 is certainly unused. {} more", js::with_commas(self.count)),
+            0 => format!("Nothing looks unused. {}", js::with_commas(self.count)),
+            1 => format!("1 looks unused. {} more", js::with_commas(self.count)),
             many => format!(
-                "{} are certainly unused. {} more",
+                "{} look unused. {} more",
                 js::with_commas(many),
                 js::with_commas(self.count)
             ),

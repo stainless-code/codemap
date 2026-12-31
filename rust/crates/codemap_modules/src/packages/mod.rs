@@ -19,6 +19,7 @@ use crate::deno;
 use crate::json::{self, Object};
 use crate::manifest::DEPENDENCY_FIELDS;
 use crate::paths::name_of;
+use crate::workspaces::pnpm_patterns;
 pub(crate) use lockfile::LOCKFILES;
 
 use facts::PackageFacts;
@@ -128,12 +129,12 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
     write_mentions(db, root, configs, &manifests, &sought)
 }
 
-/// Whether the project itself is no package, but holds some.
+/// Whether the project itself is no package, but holds some. pnpm has its settings
+/// in the same file as its list of packages.
 fn is_private_workspace(root: &Path, manifests: &Manifests) -> bool {
     manifests.get("package.json").is_some_and(|manifest| {
         manifest.is_marked_private()
-            && (manifest.fields.contains_key("workspaces")
-                || codemap_disk::exists(&root.join("pnpm-workspace.yaml")))
+            && (manifest.fields.contains_key("workspaces") || !pnpm_patterns(root).is_empty())
     })
 }
 

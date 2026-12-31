@@ -181,7 +181,7 @@ fn the_answer_says_what_it_left_out() {
     assert_eq!(found["left_out"]["count"], 10);
     assert_eq!(found["left_out"]["why"]["file_not_imported"], 3);
     let said = ask(&[]).err;
-    let first = "8 are certainly unused. 10 more may be used in a way that codemap can't follow: ";
+    let first = "8 look unused. 10 more may be used in a way that codemap can't follow: ";
     assert!(said.starts_with(first), "{said}");
     assert!(said.contains("`include_uncertain=1` lists them."), "{said}");
 
@@ -192,7 +192,7 @@ fn the_answer_says_what_it_left_out() {
 
 /// Without its `export`, the file that passes it on breaks. That file comes first.
 #[test]
-fn an_export_that_another_file_names_is_never_certainly_unused() {
+fn an_export_that_another_file_names_never_looks_unused() {
     let user = "import { test } from \"vitest\";\nimport \"./outer\";\nimport \"./inner\";\nimport \"./code\";\ntest(\"a\", () => {});\n";
     let forms = [
         ("export { x } from \"./inner\";\n", "x", "x"),
