@@ -163,8 +163,8 @@ const CASES: &[Sure] = &[
         ("manage.py", "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n"), ("shop/__init__.py", ""),
         ("shop/settings.py", "from .base import *\nDEBUG = True\n"), ("shop/base.py", "from .more import *\nUSE_TZ = True\nhelper = 1\n"), ("shop/more.py", "USE_I18N = True\n"),
     ], uses: &[
-        ("DEBUG", &["possibly named_in_text"]), ("USE_TZ", &["possibly named_in_text"]),
-        ("USE_I18N", &["possibly named_in_text"]), ("helper", &["no no_use_found"]),
+        ("DEBUG", &["possibly named_in_text"]), ("USE_TZ", &["possibly passed_on"]),
+        ("USE_I18N", &["possibly named_in_text"]), ("helper", &["possibly named_in_text"]),
     ] },
     Sure { what: "names that pytest and unittest look for", files: &[
         ("tests/base.py", "import unittest\nclass Shared(unittest.TestCase):\n    def test_a(self): pass\n"),
@@ -193,7 +193,7 @@ const CASES: &[Sure] = &[
         ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef browser(): pass\n"),
         ("run.py", "def dead(): pass\nprint(1)\n"), ("blog.py", "import sys\nsys.path.append('.')\nTHEME = 'x'\n"),
     ], uses: &[
-        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", &["no no_use_found"]),
+        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", &["possibly named_in_text"]),
         ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
         ("browser", &["possibly called_by_test_tool"]), ("dead", UNREAD), ("THEME", UNREAD),
     ] },
@@ -202,6 +202,15 @@ const CASES: &[Sure] = &[
         ("docs/ext/codes.py", "def setup(app): pass\n"), ("examples/shown.py", "def shown(): pass\n"),
     ], uses: &[
         ("setup", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+    ] },
+    Sure { what: "modules and packages that a text names", files: &[
+        ("shop/__init__.py", ""), ("shop/settings.py", "import os\nload(os.environ.get('SHOP', 'shop.dynamic'))\nPLUGINS = ['shop.plug']\n"),
+        ("shop/dynamic.py", "def jobs(): pass\n"), ("shop/plug/__init__.py", ""), ("shop/plug/search.py", "indexes = []\n"),
+        ("shop/other.py", "def lost(): pass\n"), ("tests/test_a.py", "import shop.dynamic, shop.other, shop.plug.search, shop.settings\ndef test_a(): pass\n"),
+        ("maint/run.py", "main('fixers')\n"), ("maint/fixers/__init__.py", ""), ("maint/fixers/one.py", "class Fix: pass\n"),
+    ], uses: &[
+        ("jobs", &["possibly named_in_text"]), ("indexes", &["possibly named_in_text"]), ("lost", &["no no_use_found"]),
+        ("Fix", &["possibly named_in_text"]), ("maint/fixers/one.py", &["possibly named_in_text"]), ("maint/fixers/__init__.py", &["possibly named_in_text"]),
     ] },
     Sure { what: "benchmarks that asv finds", files: &[
         ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
@@ -312,6 +321,14 @@ fn an_import_can_be_there_for_what_it_does() {
         ),
         ("tests/fixtures/noqa.py", "import quiet\n"),
         (
+            "kept2.py",
+            "import registry  # ruff: ignore[unused-import]\nimport quiet  # not needed any more\n",
+        ),
+        ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
+        ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
+        ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
+        ("pack/_v.py", "__version__ = '1'\n"),
+        (
             "types_only.py",
             "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
         ),
@@ -324,6 +341,8 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"app.py ["quiet"] no -"#,
         r#"conftest.py ["plain"] no -"#,
         r#"kept.py ["registry"] no -"#,
+        r#"kept2.py ["quiet"] no -"#,
+        r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
@@ -335,8 +354,8 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 8);
-    assert_eq!(rows[6], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[8], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]

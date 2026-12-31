@@ -85,8 +85,9 @@ pub(crate) struct Walk<'a> {
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
     pub(crate) is_annotation: bool,
-    /// How many `with` around it wait for an error or a warning.
-    awaited: u32,
+    /// How many reasons there are to keep an import here that nothing uses: each `with`
+    /// around it that waits for an error, and a `# flake8: noqa` for the whole file.
+    kept: u32,
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
@@ -115,7 +116,7 @@ impl<'a> Walk<'a> {
             is_type_checking: false,
             is_outside: false,
             is_annotation: false,
-            awaited: 0,
+            kept: u32::from(says_that_imports_stay(source)),
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
@@ -232,23 +233,20 @@ impl<'a> Walk<'a> {
     fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
         let is_passed_on =
             |alias: &Alias| alias.asname.as_ref().is_some_and(|local| local.id == alias.name.id);
-        if self.awaited > 0 || names.iter().any(is_passed_on) || self.is_said_to_stay(import) {
+        if self.kept > 0 || names.iter().any(is_passed_on) || self.is_said_to_stay(import) {
             self.mark("kept-import", import, None);
         }
     }
 
-    /// `# noqa` or `# noqa: F401` in one of its lines.
+    /// `# noqa`, `# noqa: F401` or `# ruff: ignore[unused-import]` in one of its lines.
     fn is_said_to_stay(&self, import: TextRange) -> bool {
         let after = &self.source[import.end().to_usize()..];
         let end = after.find('\n').unwrap_or(after.len());
         let text = &self.source[import.start().to_usize()..import.end().to_usize() + end];
-        text.match_indices("noqa").any(|(at, noqa)| {
-            let codes = text[at + noqa.len()..].split('\n').next().unwrap_or_default();
-            text[..at].trim_ascii_end().ends_with('#')
-                && codes
-                    .trim_ascii_start()
-                    .strip_prefix(':')
-                    .is_none_or(|codes| codes.contains("F401"))
+        text.split('\n').filter_map(|line| line.split_once('#')).any(|(_, comment)| {
+            let is_ignored = comment.contains("ruff: ignore[")
+                && ["unused-import", "F401"].iter().any(|rule| comment.contains(rule));
+            is_ignored || comment.split('#').any(|part| is_for_imports(part.trim_ascii(), "noqa"))
         })
     }
 
@@ -480,9 +478,9 @@ impl<'a> Visitor<'a> for Walk<'a> {
             }
             Stmt::With(with) => {
                 let waits = with.items.iter().any(|item| self.waits_for_an_error(item));
-                self.awaited += u32::from(waits);
+                self.kept += u32::from(waits);
                 walk_stmt(self, statement);
-                self.awaited -= u32::from(waits);
+                self.kept -= u32::from(waits);
             }
             Stmt::Raise(raise) => {
                 self.mark_raise(raise);
@@ -600,4 +598,24 @@ fn raises_again(body: &[Stmt]) -> bool {
         }
         _ => false,
     })
+}
+
+/// `# flake8: noqa` or `# ruff: noqa: F401` in a line of its own is for the whole file.
+fn says_that_imports_stay(source: &str) -> bool {
+    source.contains(": noqa")
+        && source.split('\n').filter_map(|line| line.trim_ascii().strip_prefix('#')).any(
+            |comment| {
+                let comment = comment.trim_ascii();
+                is_for_imports(comment, "flake8: noqa") || is_for_imports(comment, "ruff: noqa")
+            },
+        )
+}
+
+/// Whether a comment is this mark, for all rules or for the one about imports.
+fn is_for_imports(comment: &str, mark: &str) -> bool {
+    let Some(rules) = comment.strip_prefix(mark) else { return false };
+    match rules.trim_ascii_start().strip_prefix(':') {
+        Some(rules) => rules.contains("F401"),
+        None => !rules.starts_with(|c: char| c.is_alphanumeric()),
+    }
 }

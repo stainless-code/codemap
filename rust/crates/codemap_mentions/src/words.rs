@@ -45,7 +45,10 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
     for (word, named_in, line) in found {
         let is_member = word.starts_with('.');
         for (path, name) in meanings.get(&word).into_iter().flatten() {
-            if *path != named_in {
+            // The name of a package in its own files is a label.
+            let is_label = name.is_none()
+                && path.strip_suffix("__init__.py").is_some_and(|own| named_in.starts_with(own));
+            if *path != named_in && !is_label {
                 let place = (named_in.clone(), line);
                 let known = first.entry((path, name, is_member)).or_insert_with(|| place.clone());
                 if place < *known {
@@ -83,7 +86,8 @@ fn add_names(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Modules outside of a package that nobody imports: one word is their full name.
+/// Modules and packages in no other package that nobody imports: one word is their full
+/// name.
 fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()> {
     let mut files = db.prepare(
         "SELECT path, EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = path)
@@ -94,7 +98,19 @@ fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()>
     let folder_of = |path: &str| path.rfind('/').map_or(0, |slash| slash + 1);
     let packages: FxHashSet<&str> =
         files.iter().filter_map(|(path, _)| path.strip_suffix("__init__.py")).collect();
+    let mut is_imported_from_outside = db.prepare(
+        "SELECT 1 FROM dependencies
+         WHERE to_path > ?1 || '/' AND to_path < ?1 || '0'
+           AND NOT (from_path > ?1 || '/' AND from_path < ?1 || '0')",
+    )?;
     for (path, is_imported) in &files {
+        // `main("custom_fixers")` for a package.
+        if let Some(package) = path.strip_suffix("/__init__.py") {
+            let (around, name) = package.split_at(folder_of(package));
+            if !packages.contains(around) && !is_imported_from_outside.exists([package])? {
+                meanings.entry(name.to_owned()).or_default().push((path.clone(), None));
+            }
+        }
         let (folder, file) = path.split_at(folder_of(path));
         if let Some(module) = file.strip_suffix(".py").filter(|_| !is_imported)
             && !packages.contains(folder)

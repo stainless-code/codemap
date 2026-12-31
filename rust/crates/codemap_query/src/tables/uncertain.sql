@@ -73,6 +73,8 @@ named(path, seen_at) AS (
   FROM temp.name_mentions WHERE is_note = 0 AND name IS NULL
   GROUP BY path
   UNION
+  SELECT path, named_in || ':' || line_start FROM temp.word_mentions WHERE name IS NULL
+  UNION
   SELECT e.re_export_resolved_path, n.seen_at
   FROM named n
   CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 1 AND e.name = '*'
@@ -297,13 +299,6 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM temp.word_mentions
   WHERE is_member = 0 AND name IS NOT NULL
   UNION ALL
-  -- `extensions = ["mydocs"]`: whoever loads the module asks it for names.
-  SELECT 4, w.path, n.name, 'possibly', 'named_in_text', w.named_in || ':' || w.line_start
-  FROM temp.word_mentions w
-  CROSS JOIN (SELECT file_path, name FROM exports UNION ALL SELECT path, '*' FROM module) n
-    ON n.file_path = w.path
-  WHERE w.name IS NULL
-  UNION ALL
   -- `from workers import *` in a `conftest.py` makes a fixture of what can be one.
   SELECT 4, e.file_path, e.name, 'possibly', 'called_by_test_tool',
     i.file_path || ':' || i.line_number
@@ -313,11 +308,17 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN exports e ON e.file_path = i.resolved_path AND e.kind <> 'internal'
   WHERE m.place GLOB '*/conftest.py'
   UNION ALL
-  -- Whoever loads a module by its name reads these.
-  SELECT 3, e.file_path, e.name, 'possibly', 'named_in_text', n.seen_at
+  -- Whoever has the name of a module can load it, and what is below a package.
+  SELECT 6, e.file_path, e.name, 'possibly', 'named_in_text', MIN(n.seen_at)
   FROM named n
-  CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 0
-    AND (e.name = upper(e.name) OR e.name IN ('urlpatterns', 'app_name', 'app', 'application', 'setup', 'handler400', 'handler403', 'handler404', 'handler500'))
+  CROSS JOIN module m ON m.path = n.path OR (
+    n.path GLOB '*/__init__.py'
+    AND substr(m.path, 1, length(n.path) - 11) = substr(n.path, 1, length(n.path) - 11)
+  )
+  CROSS JOIN (
+    SELECT file_path, name FROM exports WHERE kind <> 'internal' UNION ALL SELECT path, '*' FROM module
+  ) e ON e.file_path = m.path
+  GROUP BY e.file_path, e.name
   UNION ALL
   -- An `__init__.py` offers it, and nobody in the project takes it from there.
   SELECT 4, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start

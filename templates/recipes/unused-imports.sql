@@ -83,7 +83,8 @@ marked AS MATERIALIZED (
           FROM exports ex
           WHERE ex.file_path = s.file_path
             AND ex.name = s.local_name
-            AND ex.kind <> 'internal'
+            -- `__version__` in an `__init__.py` is for others too.
+            AND (ex.kind <> 'internal' OR ex.name GLOB '__?*__' AND s.file_path GLOB '*__init__.py')
         )
       THEN 1
       ELSE 0
