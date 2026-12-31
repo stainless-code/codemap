@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "freebsd"))]
 use sysinfo::{MemoryRefreshKind, System};
 
 /// How many files have to change. One or two edits touch few pages, and nobody
@@ -92,6 +93,7 @@ fn is_in_memory(mut file: &File, size: u64) -> io::Result<bool> {
 
 /// What this program could still use, with the files that the system would drop
 /// from memory for it. 0 if nobody knows.
+#[cfg(not(target_os = "freebsd"))]
 fn free_memory() -> u64 {
     let Ok(mut system) = System::new() else { return 0 };
     system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
@@ -100,6 +102,12 @@ fn free_memory() -> u64 {
     system
         .cgroup_limits()
         .map_or(free, |limits| free.min(limits.total_memory.saturating_sub(limits.rss)))
+}
+
+/// Nobody knows it here, so an update reads nothing ahead.
+#[cfg(target_os = "freebsd")]
+fn free_memory() -> u64 {
+    0
 }
 
 #[cfg(test)]
