@@ -307,12 +307,6 @@ impl PythonModules {
         folders
     }
 
-    /// The folders where a full name begins in this file, the first one first.
-    pub fn starts(&self, file: &str) -> Vec<String> {
-        let starts = self.starts_of(file);
-        self.added_for(file).into_iter().chain(starts.iter().map(|it| it.folder.clone())).collect()
-    }
-
     /// The folder of sources that holds a file, such as `src`. Whoever installs the
     /// project has no name for that folder itself.
     pub fn sources_around(&self, file: &str) -> Option<&str> {
@@ -469,11 +463,26 @@ impl PythonModules {
             // Of a script that somebody starts where it is.
             add(folder, false);
         }
+        // `server/server.py` is started, and `server/utils/run.py` imports `utils.engine`.
+        // Nobody starts a file in a package that way, and below `src` a folder without an
+        // `__init__.py` is a package as well.
+        let mut above = if source.is_none() { folder } else { "" };
+        while !above.is_empty() {
+            if !self.is_package(above) {
+                add(above, false);
+            }
+            above = around(above);
+        }
         starts
     }
 }
 
 impl LanguageModules for PythonModules {
+    fn starts(&self, file: &str) -> Vec<String> {
+        let starts = self.starts_of(file);
+        self.added_for(file).into_iter().chain(starts.iter().map(|it| it.folder.clone())).collect()
+    }
+
     fn language(&self) -> &'static Language {
         &PYTHON
     }

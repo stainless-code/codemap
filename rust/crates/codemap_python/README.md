@@ -37,6 +37,7 @@ Codemap runs no Python and reads no environment. It looks where Python would loo
 
 1. A relative import counts from its own package.
 2. A full name: first the folder where the importing file would be started, which is the one above its outermost package, then the folders that the manifests name, `src/`, and the root. Manifests are `pyproject.toml` (setuptools, Hatch, Poetry, PDM, uv, pytest), `setup.cfg`, `setup.py`, `pytest.ini` and `tox.ini`.
+   Last come the folders above the file, the innermost first, but none with an `__init__.py`, and none if the file is below a folder of sources such as `src/`. So `server/utils/run.py` finds `utils.engine` in `server/`, although nothing says that somebody starts `server/server.py`.
 3. In each folder a package goes before a module, and a module before a folder without an `__init__.py`. Folders of one name in several places are one package.
 4. The standard library goes before a folder without code, and before an own module of the same name unless Python starts beside it. Nothing hides what is built into Python, such as `sys`.
 5. A name that the project doesn't have is a package that is installed. A relative one, or one below a package of the project, is missing.
