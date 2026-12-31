@@ -427,7 +427,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM temp.name_mentions
   WHERE is_note = 1 AND name IS NOT NULL AND (named_in GLOB '*.md' OR named_in GLOB '*.rst')
     AND lower(named_in) NOT GLOB '*chang*' AND lower(named_in) NOT GLOB '*history*'
-    AND lower(named_in) NOT GLOB '*news*' AND lower(named_in) NOT GLOB '*releas*'
+    AND lower(named_in) NOT GLOB '*news*' AND lower(named_in) NOT GLOB '*release*'
   UNION ALL
   -- `apphook="ParentApp"`
   SELECT 4, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start

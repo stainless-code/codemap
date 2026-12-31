@@ -81,10 +81,15 @@ fn has_commands(path: &str) -> bool {
         "yml" | "yaml" | "sh" | "bash" | "fish" | "ps1" | "bat" | "ini" | "cfg" | "toml" | "mk" => {
             true
         }
-        "py" => name.contains("releas") || matches!(&*name, "noxfile.py" | "tasks.py"),
-        "md" | "rst" | "txt" => name.contains("releas") || name.starts_with("contributing"),
+        "py" => is_about_releases(&name) || matches!(&*name, "noxfile.py" | "tasks.py"),
+        "md" | "rst" | "txt" => is_about_releases(&name) || name.starts_with("contributing"),
         _ => matches!(&*name, "makefile" | "justfile" | "jenkinsfile" | "release"),
     }
+}
+
+/// `release.md`, `releases.py`, `RELEASING.rst`
+fn is_about_releases(name: &str) -> bool {
+    name.contains("release") || name.contains("releasing")
 }
 
 fn uploads_in(text: &str, path: &str) -> Vec<Sign> {
