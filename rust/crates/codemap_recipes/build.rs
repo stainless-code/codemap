@@ -6,7 +6,12 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 fn main() -> io::Result<()> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../templates/recipes");
+    // Two checkouts can share a target folder, so this must not be from the build
+    // of this script.
+    println!("cargo::rerun-if-env-changed=CARGO_MANIFEST_DIR");
+    let here = env::var_os("CARGO_MANIFEST_DIR")
+        .ok_or_else(|| io::Error::other("no CARGO_MANIFEST_DIR"))?;
+    let folder = Path::new(&here).join("../../../templates/recipes");
     println!("cargo::rerun-if-changed={}", folder.display());
     let mut files: Vec<PathBuf> =
         folder.read_dir()?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
