@@ -78,12 +78,59 @@ struct Row {
     imported_name: Option<String>,
 }
 
+const COLUMNS: &str = "
+    e.file_path, e.name, e.is_re_export = 1 AND ifnull(e.re_export_source, '') <> '',
+    e.re_export_resolved_path, e.re_export_imported_name";
+
+impl Row {
+    fn read(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            file: row.get(0)?,
+            name: row.get(1)?,
+            is_re_export: row.get(2)?,
+            target: row.get(3)?,
+            imported_name: row.get(4)?,
+        })
+    }
+}
+
 impl ExportGraph {
     pub fn load(db: &Connection) -> rusqlite::Result<Self> {
+        let mut graph = Self::empty();
+        let mut statement =
+            db.prepare(&format!("SELECT {COLUMNS} FROM exports e ORDER BY e.id"))?;
+        for row in statement.query_map([], Row::read)? {
+            graph.add(&row?);
+        }
+        graph.index_exporters();
+        Ok(graph)
+    }
+
+    /// Only what somebody needs to find the origin of a name from these files.
+    pub(crate) fn load_behind(db: &Connection, files: FxHashSet<String>) -> rusqlite::Result<Self> {
+        let mut graph = Self::empty();
+        let mut statement = db.prepare(&format!(
+            "SELECT {COLUMNS} FROM json_each(?) wanted
+             CROSS JOIN exports e ON e.file_path = wanted.value ORDER BY e.id"
+        ))?;
+        let mut seen = files.clone();
+        let mut frontier = files;
+        while !frontier.is_empty() {
+            let wanted = serde_json::Value::from_iter(std::mem::take(&mut frontier)).to_string();
+            for row in statement.query_map([wanted], Row::read)? {
+                let row = row?;
+                graph.add(&row);
+                frontier.extend(row.target.filter(|target| seen.insert(target.clone())));
+            }
+        }
+        Ok(graph)
+    }
+
+    fn empty() -> Self {
         let mut texts = FxIndexSet::default();
         let default = add(&mut texts, "default");
         let star = add(&mut texts, "*");
-        let mut graph = Self {
+        Self {
             texts,
             default,
             star,
@@ -93,26 +140,7 @@ impl ExportGraph {
             exporters: FxHashMap::default(),
             reaches: RefCell::default(),
             routes: RefCell::default(),
-        };
-        let mut statement = db.prepare(
-            "SELECT file_path, name, is_re_export = 1 AND ifnull(re_export_source, '') <> '',
-                    re_export_resolved_path, re_export_imported_name
-             FROM exports ORDER BY id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(Row {
-                file: row.get(0)?,
-                name: row.get(1)?,
-                is_re_export: row.get(2)?,
-                target: row.get(3)?,
-                imported_name: row.get(4)?,
-            })
-        })?;
-        for row in rows {
-            graph.add(&row?);
         }
-        graph.index_exporters();
-        Ok(graph)
     }
 
     fn add(&mut self, row: &Row) {

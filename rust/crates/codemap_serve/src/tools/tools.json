@@ -660,6 +660,10 @@
             "description": "Only files whose name says that they are tests.",
             "type": "boolean"
           },
+          "with_types": {
+            "description": "List also the tests that need the change only for its types. They can't fail because of it.",
+            "type": "boolean"
+          },
           "root": {
             "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",

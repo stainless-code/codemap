@@ -160,7 +160,7 @@ impl Graph {
         if loading.len() == links.len() {
             return Ok(());
         }
-        let lazy = lazy_links(db)?;
+        let lazy = lazy_links(db, links.iter().map(|(from, _)| from.as_str()))?;
         let files = &self.files;
         for (from, edges) in self.edges.iter_mut().enumerate() {
             for edge in edges.iter_mut().filter(|edge| edge.strength == Strength::Static) {

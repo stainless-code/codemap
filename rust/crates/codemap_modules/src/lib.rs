@@ -234,15 +234,16 @@ impl Modules {
         db: &Connection,
         links: &FxHashSet<Link>,
     ) -> rusqlite::Result<FxHashSet<Link>> {
-        let exports = ExportGraph::load(db)?;
+        let importers = || links.iter().map(|(importer, _)| importer.as_str());
+        let exports = loading_links::exports_behind(db, links)?;
         // `emitDecoratorMetadata` writes a type of an argument into the program, and
         // a tool that sees one file at a time can't know that it is only a type.
         let decorated = loading_links::decorated_files(db)?;
         let keeps = |file: &str| decorated.contains(file) || self.resolver.keeps_type_imports(file);
         let left = [
             loading_links::loading_links(db, &exports, links, false, keeps)?,
-            loading_links::lazy_links(db)?,
-            loading_links::passed_on_links(db)?,
+            loading_links::lazy_links(db, importers())?,
+            loading_links::passed_on_links(db, importers())?,
         ];
         let is_left = |link: &&Link| left.iter().any(|left| left.contains(*link));
         Ok(links.iter().filter(|link| !is_left(link)).cloned().collect())

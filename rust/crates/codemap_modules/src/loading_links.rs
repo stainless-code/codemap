@@ -12,6 +12,16 @@ const TYPESCRIPT: [&str; 6] = [".ts", ".tsx", ".mts", ".mtsx", ".cts", ".ctsx"];
 /// From one file to another.
 pub type Link = (String, String);
 
+/// The exports that [`loading_links`] needs for `links`: only TypeScript drops an
+/// import because of what it brings.
+pub(crate) fn exports_behind(
+    db: &Connection,
+    links: &FxHashSet<Link>,
+) -> rusqlite::Result<ExportGraph> {
+    let of_typescript = links.iter().filter(|(importer, _)| ends_with_one(importer, &TYPESCRIPT));
+    ExportGraph::load_behind(db, of_typescript.map(|(_, target)| target.clone()).collect())
+}
+
 /// Those of `links` that are still there when the program runs.
 pub(crate) fn loading_links(
     db: &Connection,
@@ -70,14 +80,21 @@ pub(crate) fn loading_links(
 
 /// The links that only run when somebody calls something: `import()`, and an import
 /// in a function in Python.
-pub(crate) fn lazy_links(db: &Connection) -> rusqlite::Result<FxHashSet<Link>> {
+pub(crate) fn lazy_links<'a>(
+    db: &Connection,
+    importers: impl Iterator<Item = &'a str>,
+) -> rusqlite::Result<FxHashSet<Link>> {
     db.prepare(
-        "SELECT DISTINCT file_path, resolved_path FROM dynamic_imports
-         WHERE source_kind <> 'type' AND resolved_path IS NOT NULL
-         UNION SELECT file_path, resolved_path FROM imports
-         WHERE kind = 'lazy' AND is_type_only = 0 AND resolved_path IS NOT NULL",
+        "WITH importer(path) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+         SELECT d.file_path, d.resolved_path
+         FROM importer CROSS JOIN dynamic_imports d ON d.file_path = importer.path
+         WHERE d.source_kind <> 'type' AND d.resolved_path IS NOT NULL
+         UNION
+         SELECT i.file_path, i.resolved_path
+         FROM importer CROSS JOIN imports i ON i.file_path = importer.path
+         WHERE i.kind = 'lazy' AND i.is_type_only = 0 AND i.resolved_path IS NOT NULL",
     )?
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .query_map([json_list(importers)], |row| Ok((row.get(0)?, row.get(1)?)))?
     .collect()
 }
 
@@ -89,20 +106,26 @@ pub(crate) fn decorated_files(db: &Connection) -> rusqlite::Result<FxHashSet<Str
 
 /// `export { T } from "./t"`, also in two steps: a tool that sees one file at a time
 /// can't know that `T` is a type, so it leaves the link in.
-pub(crate) fn passed_on_links(db: &Connection) -> rusqlite::Result<FxHashSet<Link>> {
+pub(crate) fn passed_on_links<'a>(
+    db: &Connection,
+    importers: impl Iterator<Item = &'a str>,
+) -> rusqlite::Result<FxHashSet<Link>> {
     db.prepare(
-        "SELECT file_path, re_export_resolved_path FROM exports
-         WHERE is_re_export = 1 AND is_type_only = 0 AND re_export_resolved_path IS NOT NULL
+        "WITH importer(path) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+         SELECT e.file_path, e.re_export_resolved_path
+         FROM importer CROSS JOIN exports e ON e.file_path = importer.path
+         WHERE e.is_re_export = 1 AND e.is_type_only = 0
+           AND e.re_export_resolved_path IS NOT NULL
          UNION
          SELECT i.file_path, i.resolved_path
-         FROM exports e
+         FROM importer CROSS JOIN exports e ON e.file_path = importer.path
          JOIN import_specifiers s ON s.file_path = e.file_path
            AND s.local_name = ifnull(e.re_export_imported_name, e.name)
          JOIN imports i ON i.id = s.import_id
          WHERE e.is_re_export = 0 AND e.is_type_only = 0 AND i.is_type_only = 0
            AND s.is_type_only = 0 AND i.resolved_path IS NOT NULL",
     )?
-    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .query_map([json_list(importers)], |row| Ok((row.get(0)?, row.get(1)?)))?
     .collect()
 }
 

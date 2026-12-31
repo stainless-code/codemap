@@ -363,12 +363,10 @@ fn answer(
     gone.add_importers(updates.importers.clone());
     let unfollowed = Unfollowed::among(db, changed, &gone)?;
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
-    let paths = paths_of(db)?;
-    let asked = question.packages.iter().map(|name| updates::asked_key(name));
-    let start: Vec<String> = changed.iter().cloned().chain(asked).collect();
-    gone.add_importers(by_path::find_loads(db, modules, &paths)?);
+    let importers = Importers::read(db, modules, question)?;
+    gone.add_importers(by_path::find_loads(db, modules, &importers.paths)?);
     let mut reach = |without: &FxHashSet<Link>| {
-        Reach::of(db, project, question, &paths, &start, &mut gone, without)
+        Reach::of(db, project, question, &importers, &mut gone, without)
     };
     let (Reach { walk, mut tests, setup_open_ends }, only_types) = only_types::split(
         reach(&FxHashSet::default())?,
@@ -468,17 +466,17 @@ impl Reach {
         db: &Connection,
         project: &AffectedProject,
         question: &AffectedQuestion,
-        paths: &[String],
-        start: &[String],
+        importers: &Importers,
         gone: &mut GoneFiles,
         without: &FxHashSet<Link>,
     ) -> Result<Self, Problem> {
+        let Importers { start, paths, .. } = importers;
         let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-        let mut walk = Walk::through_all(db, project, question, start, gone, max_depth, without)?;
+        let mut walk = Walk::through_all(db, importers, question, start, gone, max_depth, without)?;
         let mut tests = Tests::default();
         tests.extend(std::mem::take(&mut walk.tests));
-        let importers = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
-        let from: Vec<String> = question.changed.iter().chain(importers).cloned().collect();
+        let of_gone = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
+        let from: Vec<String> = question.changed.iter().chain(of_gone).cloned().collect();
         let is_known = |file: &str| tests.0.contains_key(file);
         let is_test = |file: &str| question.filter.takes(file, || has_suite(db, file));
         let mut loaded = loaded::find_tests(db, &from, without, max_depth, &is_known, &is_test)?;
@@ -535,30 +533,56 @@ struct Walk {
     unreadable: IndexSet<String>,
 }
 
+/// What each walk needs. It takes a while to read.
+struct Importers<'a> {
+    /// The changed files, and the packages that somebody asks about.
+    start: Vec<String>,
+    /// All files of the project.
+    paths: Vec<String>,
+    packages: PackageDependents<'a>,
+    loads: PatternLoads,
+}
+
+impl<'a> Importers<'a> {
+    fn read(
+        db: &Connection,
+        modules: &'a Modules,
+        question: &AffectedQuestion,
+    ) -> rusqlite::Result<Self> {
+        let asked = question.packages.iter().map(|name| updates::asked_key(name));
+        Ok(Self {
+            start: question.changed.iter().cloned().chain(asked).collect(),
+            paths: paths_of(db)?,
+            packages: PackageDependents::read(modules, db)?,
+            loads: PatternLoads::read(db)?,
+        })
+    }
+}
+
 impl Walk {
     /// Also along what is loaded without an import.
     fn through_all(
         db: &Connection,
-        project: &AffectedProject,
+        importers: &Importers,
         question: &AffectedQuestion,
         changed: &[String],
         gone: &mut GoneFiles,
         max_depth: u32,
         without: &FxHashSet<Link>,
     ) -> rusqlite::Result<Self> {
-        let walk = Self::along(db, project, question, changed, gone, max_depth, without)?;
+        let walk = Self::along(db, importers, question, changed, gone, max_depth, without)?;
         let reached = walk.reached.keys().map(String::as_str);
         let mocked = by_path::find_mocked(db, reached)?;
         if mocked.is_empty() {
             return Ok(walk);
         }
         gone.add_importers(mocked);
-        Self::along(db, project, question, changed, gone, max_depth, without)
+        Self::along(db, importers, question, changed, gone, max_depth, without)
     }
 
     fn along(
         db: &Connection,
-        project: &AffectedProject,
+        importers: &Importers,
         question: &AffectedQuestion,
         changed: &[String],
         gone: &GoneFiles,
@@ -566,15 +590,13 @@ impl Walk {
         without: &FxHashSet<Link>,
     ) -> rusqlite::Result<Self> {
         let one_more = max_depth.saturating_add(1);
-        let loads = PatternLoads::read(db)?;
-        let more =
-            MoreImporters { gone: Some(&gone.importers), loads: &loads, without: Some(without) };
+        let Importers { packages, loads, .. } = importers;
+        let more = MoreImporters { gone: Some(&gone.importers), loads, without: Some(without) };
         let followed = importers_of(db, changed, one_more, more)?;
-        let packages = PackageDependents::read(project.modules, db)?;
         let uses_packages =
             followed.keys().any(|file| !has_test_name(file) && !packages.of_file(file).is_empty());
         let reached = if uses_packages {
-            walk_with_packages(db, &packages, changed, one_more, more, |_| false)?
+            walk_with_packages(db, packages, changed, one_more, more, |_| false)?
         } else {
             IndexMap::new()
         };
@@ -582,7 +604,7 @@ impl Walk {
         for (file, depth) in &followed {
             if *depth <= max_depth {
                 walk.reached.insert(file.clone(), *depth);
-                walk.visit(&packages, file, *depth);
+                walk.visit(packages, file, *depth);
                 if question.filter.takes(file, || has_suite(db, file))? && is_indexed(db, file)? {
                     let test_path = file.clone();
                     walk.tests.push(AffectedTest::new(test_path, *depth));
@@ -600,7 +622,7 @@ impl Walk {
                 continue;
             }
             walk.reached.insert(file.clone(), depth);
-            walk.visit(&packages, &file, depth);
+            walk.visit(packages, &file, depth);
             if unfollowed_import.is_some()
                 && question.filter.takes(&file, || has_suite(db, &file))?
             {
@@ -612,7 +634,7 @@ impl Walk {
             }
         }
         let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
-        walk.possible_loads = possible_loads_of(db, &loads, &reached)?;
+        walk.possible_loads = possible_loads_of(db, loads, &reached)?;
         walk.computed = ComputedLoads::of(db, &reached)?;
         walk.possible_loads.append(&mut walk.computed.fitting);
         walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
