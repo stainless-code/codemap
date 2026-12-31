@@ -168,6 +168,24 @@ fn a_cycle_is_only_as_strong_as_its_weakest_import() {
 }
 
 #[test]
+fn a_folder_that_the_settings_add_counts_for_all() {
+    let settings = "import os, sys\nBASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\nsys.path.append(os.path.join(BASE, 'apps'))\n";
+    let (_folder, root) = project(&[
+        ("settings/common.py", settings),
+        ("apps/__init__.py", ""),
+        ("apps/shop/__init__.py", ""),
+        ("apps/shop/tools.py", "def scale():\n    pass\n"),
+        ("apps/jobs/__init__.py", ""),
+        ("apps/jobs/run.py", "from shop import tools as t\ndef go():\n    t.scale()\n"),
+    ]);
+    assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
+    write(&root, "settings/common.py", "import sys\n");
+    assert_eq!(callers(&root, "scale"), [""; 0]);
+    write(&root, "settings/common.py", settings);
+    assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
+}
+
+#[test]
 fn a_test_uses_the_fixtures_that_its_parameters_name() {
     let (_folder, root) = project(&[
         ("app.py", "def make():\n    pass\n"),

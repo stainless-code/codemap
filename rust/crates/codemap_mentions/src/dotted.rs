@@ -198,16 +198,22 @@ fn mentions_in(
         }
         let written = &text[found.start() - usize::from(is_relative)..found.end()];
         let Some((path, name)) = meant_by(written, named_in, modules) else {
-            // `class: helpers.Upper` in a config, where the code knows the folder.
+            // `class: helpers.Upper` in a config, where the code knows the folder, or
+            // `"helpers.Upper"` in the code beside it.
+            let folder = &named_in[..named_in.rfind('/').map_or(0, |slash| slash + 1)];
             if let Some((module, name)) = found.as_str().split_once('.')
-                && is_config(named_in)
+                && (is_python || is_config(named_in))
                 && !name.contains(['.', ':'])
                 && name != "py"
                 && let Some(paths) = own.by_name.get(module)
             {
                 let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
                 let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-                mentions.extend(paths.iter().map(|path| NameMention {
+                let is_near = |path: &&String| {
+                    path.strip_prefix(folder).is_some_and(|rest| !rest.contains('/'))
+                };
+                let paths = paths.iter().filter(|path| !is_python || is_near(path));
+                mentions.extend(paths.map(|path| NameMention {
                     path: path.clone(),
                     name: Some(name.to_owned()),
                     named_in: named_in.to_owned(),

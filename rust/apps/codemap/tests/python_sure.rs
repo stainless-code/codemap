@@ -218,16 +218,16 @@ const CASES: &[Sure] = &[
     Sure { what: "names that another language or a notebook asks for", files: &[
         ("box/__init__.py", ""), ("box/_x.py", "_CODES = {}\ndef _gone(): pass\nclass Fare: pass\nclass Taxi: pass\n"), ("src/types.rs", "static CODES: Lazy = Lazy::new(\"box._x\", &[\"_CODES\"]);\n// \"_gone\"\n"),
         ("docs/model.py", "class Shown: pass\nclass Lost: pass\n"), ("docs/index.qmd", "```{python}\nfrom model import Shown\n```\n"), ("docs/use.py", "import model\n"),
-        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\n"),
+        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\ndatabase = factories.make_proc()\nother = factories.make_proc()\ndef test_a(database): pass\n"),
         ("make/shown.py", "import unittest\nclass Basic(unittest.TestCase):\n    def test_a(self): pass\ndef helper(): pass\n"),
     ], uses: &[
-        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("helper", UNREAD),
+        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("database", &["possibly called_by_test_tool"]), ("other", UNUSED), ("helper", UNREAD),
     ] },
     Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
         ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
         ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
         ("app/clean.zcml", "<subscriber handler=\".tidy._sweep\" />\n"), ("app/tidy.py", "def _sweep(event): pass\ndef _swept(event): pass\n"), ("app/__init__.py", ""),
-        ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
+        ("tests/__init__.py", ""), ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
         ("app/words.py", "class Many(list): pass\nclass Locale:\n    Many = Many\n"),
     ], uses: &[
         ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
@@ -503,6 +503,7 @@ fn an_import_can_be_there_for_what_it_does() {
             "closed2/__init__.py",
             "__all__ = []\ntry:\n    if 1 > 0:\n        __all__ += ['dumps']\nexcept ValueError: pass\nif 1 > 0:\n    from json import dumps, loads\n",
         ),
+        ("ios/sitecustomize.py", "import _cross\n"),
         ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
         ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
@@ -549,11 +550,11 @@ fn an_import_can_be_there_for_what_it_does() {
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
     let left_out =
-        r#""count":9,"why":{"passed_on":4,"test_data":3,"runs_when_loaded":1,"syntax_error":1}"#;
+        r#""count":10,"why":{"passed_on":4,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 24);
+    assert_eq!(rows.len(), 25);
     assert!(
         rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()),
         "{rows:#?}"

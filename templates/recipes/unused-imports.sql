@@ -180,7 +180,8 @@ sure AS (
       WHEN file_path IN (SELECT file_path FROM parse_errors) THEN 'syntax_error'
       -- `{{cookiecutter.name}}/app.py` becomes a file of another project.
       WHEN file_path GLOB '*{{*' OR file_path IN (SELECT path FROM test_data_files) THEN 'test_data'
-      WHEN loads != '' THEN 'runs_when_loaded'
+      -- Python loads these two before everything else, for what they do.
+      WHEN loads != '' OR file_path GLOB '*customize.py' THEN 'runs_when_loaded'
       -- A package may offer what its `__init__.py` imports, unless `__all__` says more.
       WHEN file_path GLOB '*__init__.py' AND NOT EXISTS (
         SELECT 1 FROM symbols a

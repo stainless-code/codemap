@@ -193,7 +193,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   -- template becomes a file of another project.
   SELECT 7, path, '*', 'possibly', 'called_from_outside', NULL
   FROM module
-  WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/.*/*'
+  WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/samples/*'
+    OR place GLOB '*/.*/*'
     OR place GLOB '*{{*'
   UNION ALL
   -- Odoo loads each folder with a manifest of its own.
@@ -388,6 +389,15 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name IN ('pytest.fixture', 'fixture', 'pytest.importorskip', 'importorskip')
   CROSS JOIN symbols s ON s.file_path = m.path AND s.line_start = k.line_start
     AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
+  UNION ALL
+  -- `database = factories.postgresql_proc()`, and a test that takes `database`
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', p.file_path || ':' || MIN(p.line_start)
+  FROM module m
+  CROSS JOIN test_files t ON t.path = m.path
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
+  CROSS JOIN calls k ON k.file_path = m.path AND k.line_start = s.line_start
+  CROSS JOIN function_params p ON p.file_path = m.path AND p.name = s.name
+  GROUP BY s.file_path, s.name
   UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line

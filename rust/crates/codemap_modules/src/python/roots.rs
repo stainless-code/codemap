@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use codemap_text::is_python_settings;
 use toml::{Table, Value};
 
 use super::around;
@@ -9,6 +10,8 @@ use crate::paths::{join, name_of};
 
 pub(super) struct Roots {
     projects: Vec<Project>,
+    /// Folders that the settings add to `sys.path`.
+    added: Vec<String>,
 }
 
 struct Project {
@@ -46,20 +49,32 @@ struct Layout {
     sources: Vec<String>,
     /// `{"acme" = "src"}`: the package `acme` is in the folder `src`.
     renamed: Vec<(String, String)>,
+    /// `apps` in `sys.path.append(os.path.join(BASE, "apps"))`, from a folder above.
+    added: Vec<String>,
 }
 
 /// The part of a manifest that decides where imports lead, as a text to compare.
-pub(crate) fn what_counts(name: &str, text: &str) -> String {
-    format!("{:?}", layout_of(name, text))
+pub(crate) fn what_counts(path: &str, text: &str) -> String {
+    format!("{:?}", layout_of(path, text))
 }
 
 impl Roots {
     pub(super) fn read(root: &Path, manifests: &[String]) -> Self {
         let mut projects: Vec<Project> = Vec::new();
+        let mut added: Vec<String> = Vec::new();
         let mut manifests: Vec<&String> = manifests.iter().collect();
         manifests.sort_unstable();
         for path in manifests {
             let folder = around(path);
+            if is_python_settings(path) {
+                let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
+                added.extend(layout_of(path, &text).added.iter().filter_map(|below| {
+                    folders_above(folder)
+                        .map(|above| join(above, below))
+                        .find(|place| codemap_disk::is_dir(&root.join(place)))
+                }));
+                continue;
+            }
             let at = projects.iter().position(|project| project.folder == folder);
             let at = at.unwrap_or_else(|| {
                 projects.push(Project {
@@ -72,7 +87,7 @@ impl Roots {
             });
             let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
             projects[at].builds.read(path, &text);
-            let Layout { mut sources, renamed } = layout_of(name_of(path), &text);
+            let Layout { mut sources, renamed, .. } = layout_of(path, &text);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
             projects[at].renamed.extend(renamed);
             sources.push("src".to_owned());
@@ -90,7 +105,7 @@ impl Roots {
                 }
             }
         }
-        Self { projects }
+        Self { projects, added }
     }
 
     /// The innermost folder of sources that holds this one.
@@ -121,7 +136,7 @@ impl Roots {
         let folders = projects.iter().flat_map(|project| {
             project.sources.iter().chain([&project.folder]).map(String::as_str)
         });
-        folders.collect()
+        folders.chain(self.added.iter().map(String::as_str)).collect()
     }
 }
 
@@ -138,9 +153,17 @@ fn is_in(path: &str, folder: &str) -> bool {
     folder.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-fn layout_of(name: &str, text: &str) -> Layout {
-    let only = |sources| Layout { sources, renamed: Vec::new() };
-    match name {
+/// The folder itself, then the one around it, up to the root.
+fn folders_above(folder: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(folder), |folder| (!folder.is_empty()).then(|| around(folder)))
+}
+
+fn layout_of(path: &str, text: &str) -> Layout {
+    let only = |sources| Layout { sources, ..Layout::default() };
+    match name_of(path) {
+        _ if is_python_settings(path) => {
+            Layout { added: added_by_settings(text), ..Layout::default() }
+        }
         "pyproject.toml" => text.parse().map_or_default(|table| layout_of_toml(&table)),
         "setup.py" => only(sources_of_setup(text)),
         "setup.cfg" | "pytest.ini" | "tox.ini" => only(sources_of_ini(text)),
@@ -259,7 +282,40 @@ fn layout_of_toml(table: &Table) -> Layout {
     if let Some(Value::Array(packages)) = at(table, "tool.poetry.packages") {
         sources.extend(packages.iter().flat_map(|package| texts(package.get("from"))));
     }
-    Layout { sources, renamed }
+    Layout { sources, renamed, ..Layout::default() }
+}
+
+/// The last part of each folder that settings add to `sys.path`: a text in the line, or
+/// in the one that gives its name a value. Where the rest of it leads, the disk knows.
+fn added_by_settings(text: &str) -> Vec<String> {
+    let lines = || text.split(['\n', '\r']).map(str::trim_ascii);
+    let texts_in = |line: &str| -> Vec<String> {
+        let parts = line.split(['"', '\'']).skip(1).step_by(2);
+        parts.filter(|part| !matches!(*part, "" | "." | "..")).map(str::to_owned).collect()
+    };
+    let mut added = Vec::new();
+    for line in lines() {
+        let Some(call) = line.strip_prefix("sys.path.append(").or_else(|| {
+            line.strip_prefix("sys.path.insert(")
+                .and_then(|rest| rest.split_once(','))
+                .map(|it| it.1)
+        }) else {
+            continue;
+        };
+        let mut parts = texts_in(call);
+        let name = call.trim_ascii().trim_end_matches(')');
+        if parts.is_empty() {
+            let value = |line: &str| {
+                let value = line.strip_prefix(name)?.trim_ascii_start().strip_prefix('=')?;
+                Some(texts_in(value))
+            };
+            parts = lines().find_map(value).unwrap_or_default();
+        }
+        if !parts.is_empty() {
+            added.push(parts.join("/"));
+        }
+    }
+    added
 }
 
 /// `package_dir={"": "lib"}` and `find_packages("lib")`. It is code, so only what
@@ -319,4 +375,22 @@ fn sources_of_ini(text: &str) -> Vec<String> {
         }
     }
     sources
+}
+
+#[cfg(test)]
+mod tests {
+    use super::added_by_settings;
+
+    #[test]
+    fn settings_add_folders_in_several_ways() {
+        let cases = [
+            ("sys.path.append(os.path.join(BASE, 'apps'))", "apps"),
+            ("APPS = BASE / \"src\" / \"apps\"\nsys.path.insert(0, APPS)", "src/apps"),
+            ("    sys.path.insert(0, str(BASE / 'lib'))", "lib"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(added_by_settings(text), [expected], "{text}");
+        }
+        assert!(added_by_settings("sys.path.append(BASE)\nsys.path.append('..')").is_empty());
+    }
 }
