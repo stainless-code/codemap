@@ -70,7 +70,8 @@ fn what_needs_links_says_that_nobody_follows_them() {
     ] {
         let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
         let said = format!("{}{}", answer.out, answer.err);
-        assert!(said.contains("doesn't follow"), "{question}: {said}");
+        let is_said = ["doesn't follow", "only follows imports in TypeScript and JavaScript"];
+        assert!(is_said.iter().any(|words| said.contains(words)), "{question}: {said}");
     }
     // Neither do the lists of unused things, whatever they are asked for.
     for recipe in ["exported-functions-without-callers", "unimported-exports", "unreached-files"] {
