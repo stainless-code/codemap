@@ -689,6 +689,13 @@
           },
           "description": "Only in Go."
         },
+        "asked_methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskedMethod"
+          },
+          "description": "Only for Go: removed methods that an interface of the project asks for."
+        },
         "still_called": {
           "type": "array",
           "items": {
@@ -755,6 +762,7 @@
         "changed_settings",
         "package_names",
         "removed_exports_in_use",
+        "asked_methods",
         "import_cycles",
         "grown_cycles",
         "declared_packages",
@@ -937,6 +945,30 @@
         "line_start"
       ],
       "description": "A line of a file, written `src/save.ts:3`."
+    },
+    "AskedMethod": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "interface": {
+          "type": "string"
+        },
+        "interface_in": {
+          "$ref": "#/$defs/Place"
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "interface",
+        "interface_in"
+      ],
+      "description": "A method that is gone, though its type had every method of this interface before."
     },
     "StillCalled": {
       "type": "object",

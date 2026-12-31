@@ -19,7 +19,7 @@ use super::exports::{
     PackageEntries, compare_package_names, find_declarations_of, find_removed_exports_in_use,
 };
 use super::files::{find_files_without_change, sort_files};
-use super::go::{self, OtherVersion, find_other_versions};
+use super::go::{self, AskedMethod, OtherVersion, find_asked_methods, find_other_versions};
 use super::lost_uses::find_lost_uses;
 use super::nearest_test::{NearestTests, Packages};
 use super::open_aliases::OpenAliases;
@@ -49,6 +49,8 @@ pub struct ChangeFacts {
     /// Only in Go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_versions: Vec<OtherVersion>,
+    /// Only for Go: removed methods that an interface of the project asks for.
+    pub asked_methods: Vec<AskedMethod>,
     /// Only in Python.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_called: Vec<StillCalled>,
@@ -258,6 +260,7 @@ pub(super) fn describe_change(
         package_names: compare_package_names(before.db, now.db)?,
         removed_exports_in_use: removed_in_use,
         other_versions: find_other_versions(&now, &changes)?,
+        asked_methods: find_asked_methods(&before, &now, &changes)?,
         still_called: find_still_called(&now, &changes)?,
         import_cycles,
         grown_cycles,

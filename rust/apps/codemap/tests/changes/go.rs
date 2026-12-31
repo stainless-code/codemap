@@ -119,3 +119,19 @@ fn what_loses_its_last_use_is_named_also_in_its_package() {
     // An interface of somebody else can ask for an exported method.
     assert!(!text.contains("Lost the last use: `Box.Drop`"), "{text}");
 }
+
+#[test]
+fn a_removed_method_that_an_interface_asks_for() {
+    const JARS: &str = "package store\n\ntype Keeper interface {\n\tFill(n int) int\n\tDrop()\n}\n\ntype Dropper interface {\n\tDrop()\n\tHold()\n}\n";
+    let project = project();
+    project.write(&[("store/jars.go", JARS)]);
+    project.commit();
+    project.write(&[("store/drop.go", "package store\n")]);
+    let removed = text(&project);
+    let expected = "- `Box.Drop` is removed, but the interface `Keeper` in `store/jars.go:3` asks for it. An embedded type may still have it";
+    assert!(removed.contains(expected), "{removed}");
+    // `Box` never had `Hold`.
+    assert!(!removed.contains("`Dropper`"), "{removed}");
+    project.write(&[("store/jars.go", &JARS.replace("\tDrop()\n", ""))]);
+    assert!(!text(&project).contains("asks for it"));
+}

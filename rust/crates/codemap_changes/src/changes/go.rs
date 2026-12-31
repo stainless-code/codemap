@@ -8,7 +8,7 @@ use codemap_commits::ChangedFile;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::Place;
 use codemap_text::has_go_ending;
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,15 @@ pub struct OtherVersion {
     pub name: String,
     pub file_path: String,
     pub still_in: Place,
+}
+
+/// A method that is gone, though its type had every method of this interface before.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct AskedMethod {
+    pub name: String,
+    pub file_path: String,
+    pub interface: String,
+    pub interface_in: Place,
 }
 
 /// What these files use, without themselves.
@@ -67,6 +76,21 @@ const USERS: &str = r#"
 const ASKED_BY_AN_INTERFACE: &str = "
     SELECT 1 FROM symbols m JOIN symbols i ON i.file_path = m.file_path AND i.name = m.parent_name
     WHERE m.name = ? AND m.kind = 'method' AND i.kind = 'interface'";
+
+/// Every method of the interfaces that ask for this name.
+const INTERFACES: &str = "
+    SELECT i.name, i.file_path, i.line_start, other.name
+    FROM symbols m JOIN symbols i ON i.file_path = m.file_path AND i.name = m.parent_name
+    JOIN symbols other ON other.file_path = i.file_path AND other.parent_name = i.name
+    JOIN files f ON f.path = i.file_path
+    WHERE m.name = ? AND m.kind = 'method' AND other.kind = 'method'
+      AND i.kind = 'interface' AND i.scope_local_id = 0 AND f.language = 'go'
+    ORDER BY i.file_path, i.line_start";
+
+const METHODS: &str = "
+    SELECT s.name FROM symbols s
+    WHERE s.parent_name = ?2 AND s.kind = 'method'
+      AND rtrim(s.file_path, replace(s.file_path, '/', '')) = ?1";
 
 struct Version {
     id: i64,
@@ -120,6 +144,46 @@ pub(crate) fn find_other_versions(
             file_path: gone.file_path.clone(),
             still_in: other.place,
         }));
+    }
+    Ok(found)
+}
+
+/// The compiler says it only where a value of the type is used as the interface.
+pub(crate) fn find_asked_methods(
+    before: &Side,
+    now: &Side,
+    changes: &[Change],
+) -> rusqlite::Result<Vec<AskedMethod>> {
+    let mut found = Vec::new();
+    for change in changes.iter().filter(|change| change.kind == Kind::Removed) {
+        let gone = change.declaration();
+        let Some((receiver, name)) = gone.name.split_once('.') else { continue };
+        let folder = folder_of(&gone.file_path);
+        if !has_go_ending(&gone.file_path)
+            || versions(now.db, folder, receiver, None)?.is_empty()
+            || !versions(now.db, folder, name, Some(receiver))?.is_empty()
+        {
+            continue;
+        }
+        let mut interfaces: IndexMap<(String, Place), Vec<String>> = IndexMap::new();
+        for (interface, method) in rows(now.db, INTERFACES, [name], |row| {
+            let place = Place { file_path: row.get(1)?, line_start: row.get(2)? };
+            Ok(((row.get(0)?, place), row.get(3)?))
+        })? {
+            interfaces.entry(interface).or_default().push(method);
+        }
+        let had: Vec<String> = rows(before.db, METHODS, (folder, receiver), |row| row.get(0))?;
+        found.extend(
+            interfaces
+                .into_iter()
+                .filter(|(_, asked)| asked.iter().all(|method| had.contains(method)))
+                .map(|((interface, interface_in), _)| AskedMethod {
+                    name: gone.name.clone(),
+                    file_path: gone.file_path.clone(),
+                    interface,
+                    interface_in,
+                }),
+        );
     }
     Ok(found)
 }

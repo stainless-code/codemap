@@ -230,6 +230,8 @@ interface ChangesAnswer {
   removed_exports_in_use: RemovedExport[];
   /** Only in Go. */
   other_versions?: OtherVersion[];
+  /** Only for Go: removed methods that an interface of the project asks for. */
+  asked_methods: AskedMethod[];
   /** Only in Python. */
   still_called?: StillCalled[];
   import_cycles: ImportCycle[];
@@ -290,6 +292,14 @@ interface OtherVersion {
 interface Place {
   file_path: string;
   line_start: number;
+}
+
+/** A method that is gone, though its type had every method of this interface before. */
+interface AskedMethod {
+  name: string;
+  file_path: string;
+  interface: string;
+  interface_in: Place;
 }
 
 interface StillCalled {
