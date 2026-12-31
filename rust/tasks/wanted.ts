@@ -903,6 +903,15 @@ export const WANTED: readonly Wanted[] = [
     added: { dynamic_imports: ({ source_kind }) => source_kind === "pattern" },
   },
   {
+    name: "A package of a private workspace that nobody can install counts as private",
+    columns: {
+      "package_entries.is_private": (before, after, { file_path }) =>
+        before === 0 &&
+        after === 1 &&
+        /\.[cm]?tsx?$|^null$/.test(String(file_path)),
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
@@ -921,6 +930,7 @@ export const KEYS: Record<string, readonly string[]> = {
   imports: ["file_path", "source", "kind", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
+  package_entries: ["declared_in", "kind", "subpath"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
   runtime_markers: ["file_path", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],

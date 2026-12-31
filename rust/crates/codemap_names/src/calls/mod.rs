@@ -57,7 +57,7 @@ const CALLS: &str = "
 
 /// A name that creates an object member calls that member.
 const CREATED_MEMBERS: &str = "
-    UPDATE call_rows AS call SET
+    UPDATE main.calls AS call SET
       callee_resolution_kind = 'same-file',
       callee_symbol_id = (
         SELECT s.id FROM file_numbers f JOIN symbols s ON s.file_path = f.path
@@ -69,7 +69,7 @@ const CREATED_MEMBERS: &str = "
     WHERE provenance = 'creates'";
 
 const UPDATE: &str = "
-    UPDATE call_rows SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
+    UPDATE main.calls SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
     WHERE id = ?";
 
 /// An answer that differs from the one in the index.

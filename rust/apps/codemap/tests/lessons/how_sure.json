@@ -185,7 +185,7 @@
       "parts/ui/index.ts": "export const x = 1;\n",
       "parts/ui/parts/button.ts": "export const x = 1;\n",
       "parts/ui/parts/lost.ts": "export const x = 1;\n",
-      "parts/open/package.json": "{\"name\": \"@w/open\", \"exports\": {\"./parts/*\": \"./parts/*.ts\"}}",
+      "parts/open/package.json": "{\"name\": \"@w/open\", \"files\": [\"parts\"], \"exports\": {\"./parts/*\": \"./parts/*.ts\"}}",
       "parts/open/parts/button.ts": "export const x = 1;\n",
       "parts/ui/a.test.ts": "import { x } from \"@w/ui/parts/button\";\ntest(\"x\", () => x);\n"
     },

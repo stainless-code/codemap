@@ -28,9 +28,10 @@ use rusqlite::{
 pub use store::FileStore;
 
 /// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files,
-/// only `views.sql`.
+/// only `file_numbers.sql` and `views.sql`.
 const TABLES: &str = include_str!("schema/tables.sql");
-/// Tables that this version stores in another way than `src/db.ts`.
+/// What `src/db.ts` doesn't have.
+const FILE_NUMBERS: &str = include_str!("schema/file_numbers.sql");
 const VIEWS: &str = include_str!("schema/views.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
@@ -124,6 +125,7 @@ fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     db.execute_batch(SETTINGS)?;
+    show_paths(&db)?;
     Ok(db)
 }
 
@@ -141,6 +143,7 @@ pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
         db.busy_timeout(PATIENCE)?;
     }
     db.execute_batch(SETTINGS)?;
+    show_paths(&db)?;
     Ok(db)
 }
 
@@ -174,7 +177,7 @@ pub fn drop_index(db: &Connection) -> rusqlite::Result<()> {
     let saved = saved::TABLES.map(|table| format!("'{table}'")).join(", ");
     let drops: Vec<String> = db
         .prepare(&format!(
-            "SELECT format('DROP %s \"%w\"', type, name) FROM sqlite_schema
+            "SELECT format('DROP %s main.\"%w\"', type, name) FROM sqlite_schema
              WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
                AND name NOT IN ({saved})
              ORDER BY type DESC"
@@ -219,20 +222,17 @@ pub fn words_of(error: &rusqlite::Error) -> String {
     }
 }
 
-/// The table with the rows of a view that shows the paths of files instead of
-/// their numbers, or the table itself.
-pub fn rows_of(table: &str) -> &str {
-    match table {
-        "calls" => "call_rows",
-        "references" => "reference_rows",
-        _ => table,
-    }
+/// Lets this connection read the calls and references with the paths of their
+/// files. Whatever changes `temp_store` deletes these views again.
+pub fn show_paths(db: &Connection) -> rusqlite::Result<()> {
+    db.execute_batch(VIEWS)
 }
 
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
     own::mark(db)?;
     db.execute_batch(TABLES)?;
-    db.execute_batch(VIEWS)
+    db.execute_batch(FILE_NUMBERS)?;
+    show_paths(db)
 }
 
 /// After all rows of the files: sorting once is faster than keeping them up to date.
@@ -277,6 +277,7 @@ pub fn rebuild<T, E: From<rusqlite::Error>>(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;
          PRAGMA ignore_check_constraints = OFF;",
     )?;
+    show_paths(db)?;
     result
 }
 

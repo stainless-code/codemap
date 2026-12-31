@@ -8,6 +8,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+**The texts of the tools and of the start** are written in Rust now, shorter and with a sentence for each argument. `src/serve-cases.test.ts` compares everything else about the tools.
+
 ### src/application/circular-imports.test.ts
 
 - circular-imports > lists a file with its strongest cycle: `d.ts` only uses its import of `c.ts` in `typeof` in a type. TypeScript writes no such import, so the way has `d.ts -type-> c.ts`.
@@ -84,6 +86,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected.test.ts
 
+- codemap affected — test_glob_only > counts the newer suffixes only with test_glob_only on: `a.test.mjs` is a test by its name alone, as `a.test.ts` is. Without that, `affected` says that no test file imports a change, although one does.
 - codemap affected — unindexed repo (scoped indexing) > answers from a scoped index and reports partial coverage: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — --no-auto-index > refuses a partial index that does not cover the plan, without extending it: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — unindexed repo (scoped indexing) > runs affected from a scoped index: `affected` makes no index, so it reports none, or full coverage.
@@ -238,6 +241,20 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 - a stylesheet that stops the CSS parser (bun source) > child process > is stopped at the time limit, and the rest is indexed: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
 - a stylesheet that stops the CSS parser (bun source) > child process > ends with codemap on SIGTERM, even inside the parser: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
 - a stylesheet that stops the CSS parser (bun source) > child process > ends after the current file when codemap is killed: It looks for the process that the TypeScript version starts for stylesheets. Here a thread reads them. `a_file_that_crashes_or_hangs_does_not_stop_the_others` in `codemap_index` checks the same.
+
+### src/cli/cmd-index-killed-update.test.ts
+
+- an update that is killed > leaves the previous index (incremental, at `INSERT INTO bindings`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (incremental, at `UPDATE calls`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (incremental, at `INTO file_churn`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (files, at `INSERT INTO bindings`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (files, at `UPDATE calls`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- an update that is killed > leaves the previous index (files, at `INTO file_churn`): It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+- a killed run keeps rows and what the index says about them together > for --files on a partial index: It kills an update of the TypeScript code on an index that Rust has made, whose `calls` have a number for the file. `a_run_that_is_killed_leaves_the_old_index` in `apps/codemap/tests/runs.rs` kills updates and full runs of this version.
+
+### src/cli/cmd-query-plan.test.ts
+
+- query --print-plan — legacy calls table > reports full with a note when calls lacks provenance: The plan is the same, and says so. Then the test asks an index of this version whose `calls` have lost a column, which no version makes. An index of an older version is made again before the question, see `an_index_of_an_older_version_is_made_again` in `apps/codemap/tests/runs.rs`.
 
 ### src/cli/cmd-sqlite-contention.test.ts
 

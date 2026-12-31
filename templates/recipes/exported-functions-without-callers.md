@@ -62,7 +62,11 @@ codemap query --recipe exported-functions-without-callers --params file_path=src
 
 ## How sure a row is
 
-`used`, `why` and `seen_at` say whether something may use the function after all, with the words that [`unimported-exports`](unimported-exports.md) explains. Only rows with `used` = `no` are listed, unless you pass `include_uncertain=1`. The answer says how many were left out, and why. The most common reasons:
+`used`, `why` and `seen_at` say whether something may use the function after all, with the words that [`unimported-exports`](unimported-exports.md) explains. Only rows with `used` = `no` are listed, unless you pass `include_uncertain=1`.
+
+**`imported_not_called`** is `no`, too: nobody calls the function, but the file at `seen_at` still imports it or passes it on. Take that away with the function, or the file breaks.
+
+The first line says how many were left out, and why. The most common reasons:
 
 - **`called_from_outside`:** a package without `"private": true`, or an [entry file](unimported-exports.md#entry-files), offers it to somebody outside of the code.
 - **`file_not_imported`:** nobody imports its file. [`unreached-files`](unreached-files.md) says whether anything leads to the file.

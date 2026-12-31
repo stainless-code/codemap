@@ -13,13 +13,24 @@ use crate::{Notes, Planned, Unwritten, add, beside, is_noting, noting, unwritten
 /// With fewer, starting the threads takes longer than the work.
 const WORTH_THREADS: usize = 64;
 const AT_ONCE: usize = 32;
+/// So many paths for each thread that only asks for times.
+const WORTH_A_THREAD: usize = 1024;
 
 /// Looks at many files at once. The results have the order of the items.
 pub fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    if items.len() < WORTH_THREADS {
+    map_on(if items.len() < WORTH_THREADS { 1 } else { 8 }, items, look)
+}
+
+/// The same for a look that takes only a few microseconds.
+pub(crate) fn map_quick<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    map_on(items.len().div_ceil(WORTH_A_THREAD).min(8), items, look)
+}
+
+fn map_on<T: Sync, R: Send>(most: usize, items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = thread::available_parallelism().map_or(1, usize::from).min(most);
+    if threads <= 1 {
         return items.iter().map(look).collect();
     }
-    let threads = thread::available_parallelism().map_or(1, usize::from).min(8);
     let next = AtomicUsize::new(0);
     let work = || {
         let mut done = Vec::new();

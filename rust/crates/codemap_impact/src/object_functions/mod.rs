@@ -126,15 +126,15 @@ fn find_unread_imports(
     Ok(in_components.iter().chain(&to_no_file).map(|found| asked[found.step].id).collect())
 }
 
-const MEMBER_USES: &str = "
+const MEMBER_USES: &str = r#"
   SELECT m.id, c.id AS call_id, EXISTS (
-    SELECT 1 FROM reference_rows w
+    SELECT 1 FROM main."references" w
     WHERE w.file = m.file AND w.line_start = m.line_start
       AND w.column_start = m.column_start AND w.is_write = 1) AS is_written
   FROM json_each(?) wanted
-  CROSS JOIN reference_rows m ON m.id = wanted.value
-  LEFT JOIN call_rows c ON c.file = m.file AND c.line_start = m.line_start
-    AND c.column_start = m.column_start";
+  CROSS JOIN main."references" m ON m.id = wanted.value
+  LEFT JOIN main.calls c ON c.file = m.file AND c.line_start = m.line_start
+    AND c.column_start = m.column_start"#;
 
 /// The calls, and the functions that may be replaced by others.
 fn follow_members(
