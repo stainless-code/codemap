@@ -3,11 +3,12 @@
 
 use std::sync::LazyLock;
 
-use codemap_js::load_patterns::{Call, Calls, as_glob, is_join};
+use codemap_js::load_patterns::{Call, Calls, VARIABLE, as_glob, is_join};
 use codemap_js::oxc::ast::ast::Expression;
 use codemap_js::{Allocator, Source};
 use codemap_modules::load_patterns::{NameTest, places, places_of};
-use codemap_text::js;
+use codemap_modules::paths::join;
+use codemap_text::{escaped_glob, js};
 use regex::Regex;
 
 use crate::names::{Fitting, Names};
@@ -79,9 +80,13 @@ pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         let home = Home { file: named_in, package: names.package_of(named_in) };
         let mut places = Vec::new();
         for call in &calls.calls {
+            let at = call.at as usize;
             for fitting in uses_of(&calls, call, &home) {
-                let paths = names.files_fitting(&fitting);
-                places.push(Place::new(call.at as usize, paths));
+                places.push(Place::new(at, names.files_fitting(&fitting)));
+            }
+            if let Some(fitting) = below_unknown_start(&calls, call, &home) {
+                let paths = names.in_one_folder(&names.files_fitting(&fitting), named_in);
+                places.push(Place { at, paths, is_string: true });
             }
         }
         places
@@ -100,7 +105,7 @@ fn may_have_patterns(code: &str) -> bool {
         )
     });
     code.contains("import.meta.") && META.is_match(code)
-        || code.contains("__dirname") && JOIN.is_match(code)
+        || JOIN.is_match(code)
         || LOAD.is_match(code)
 }
 
@@ -136,21 +141,41 @@ fn uses_of<'a>(calls: &Calls<'a>, call: &Call<'a>, home: &Home) -> Vec<Fitting> 
     }
 }
 
+/// `join(basePath, "workers", `${name}.js`)`: nobody knows where it starts, so these are
+/// files of the one folder in the package with this name.
+fn below_unknown_start<'a>(calls: &Calls<'a>, call: &Call<'a>, home: &Home) -> Option<Fitting> {
+    if !is_join(&call.name) {
+        return None;
+    }
+    let joined = calls.joined(&call.args, 0);
+    let rest = joined.strip_prefix(VARIABLE)?.strip_prefix('/')?;
+    let folder = rest.split(VARIABLE).next()?;
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/_.-".contains(c);
+    let is_folder = folder.ends_with('/') && folder.len() > 1 && folder.chars().all(is_plain);
+    if !is_folder || rest.len() == folder.len() {
+        return None;
+    }
+    let below = join(&escaped_glob(home.package), "**");
+    let place = with_ending(format!("{below}/{}", as_glob(rest)));
+    Some(Fitting { places: vec![place], is_named: None })
+}
+
 impl Home<'_> {
-    /// A path in code can leave out the ending, and lead to an `index`.
     fn with_endings(&self, glob: &str) -> Vec<Vec<String>> {
-        let with_endings = |place: String| {
-            let ending = place.rsplit_once('.').map_or("", |(_, ending)| ending);
-            match ending.strip_prefix(['c', 'm']).unwrap_or(ending) {
-                "ts" | "tsx" => vec![place],
-                "js" | "jsx" => {
-                    let start = &place[..place.len() - ending.len() - 1];
-                    vec![format!("{start}{ENDING}"), format!("{start}/index{ENDING}")]
-                }
-                _ => vec![format!("{place}{ENDING}"), format!("{place}/index{ENDING}")],
-            }
-        };
-        places(glob, self.file, self.package).into_iter().map(with_endings).collect()
+        places(glob, self.file, self.package).into_iter().map(with_ending).collect()
+    }
+}
+
+/// A path in code can leave out the ending, and lead to an `index`.
+fn with_ending(place: String) -> Vec<String> {
+    let ending = place.rsplit_once('.').map_or("", |(_, ending)| ending);
+    match ending.strip_prefix(['c', 'm']).unwrap_or(ending) {
+        "ts" | "tsx" => vec![place],
+        "js" | "jsx" => {
+            let start = &place[..place.len() - ending.len() - 1];
+            vec![format!("{start}{ENDING}"), format!("{start}/index{ENDING}")]
+        }
+        _ => vec![format!("{place}{ENDING}"), format!("{place}/index{ENDING}")],
     }
 }
 

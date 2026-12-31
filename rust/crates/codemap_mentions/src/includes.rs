@@ -26,6 +26,8 @@ static BEFORE: LazyLock<Regex> = LazyLock::new(|| {
         r"\{(?:literal)?include\}\s*",
         // AsciiDoc: `include::a.ts[]`
         r"^\s*include::",
+        // MDX: `{/* @import {X} from "./a.js" */}`, which gives the page its types
+        r#"\{/\*\*?\s*@import\b[^"']*\bfrom\s*["']"#,
         // VitePress and VuePress: `<!--@include: ./a.md{3,}-->`; embedme: `<!-- embedme a.ts -->`
         r"<!--\s*(?:@?include:?|embedme)\s*",
         // markdown-magic: `<!-- docs CODE src="./a.js" -->`, `(CODE:src=./a.js)`
@@ -132,6 +134,7 @@ mod tests {
             "<Code lang=\"ts\" src=\"./x.ts\" />",
             "<CodeBlock file={'./x.ts'}>",
             "[title](_media/x.ts ':include :type=code')",
+            "{/* @import {Parts} from '../../shared/x.ts' */}",
         ] {
             assert!(is_included(line), "{line}");
         }
