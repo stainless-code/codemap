@@ -25,6 +25,8 @@ impl Repository {
         let top = paths::canonical(folder.path());
         let repository = Self { _folder: folder, top };
         repository.git(&["init", "-q", "-b", "main"]);
+        // Git for Windows asks the settings of the computer, which have no say here.
+        repository.git(&["config", "core.symlinks", "true"]);
         repository.write(files);
         repository.commit();
         repository
