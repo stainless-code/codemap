@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use crate::disk_state::{CHANGED_SINCE_READ, hash, state_before, state_of};
+use crate::framework_names;
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
@@ -277,6 +278,7 @@ impl<'a> Finder<'a> {
         let mapped = mappings.iter().flat_map(|mapping| mapping.targets(source));
         let mut places: Vec<String> =
             mapped.map(|target| self.relative(Path::new(&target))).collect();
+        places.extend(framework_names::places_of(self.resolver.packages(), file, source));
         let mut sources = Vec::new();
         if source.starts_with('#') {
             places.extend(self.resolver.packages().private_import_places(folder, source));

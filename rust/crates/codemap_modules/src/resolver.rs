@@ -10,6 +10,7 @@ use oxc_resolver::{
 
 use crate::disk_spelling::DiskSpelling;
 use crate::door::Resolver as Oxc;
+use crate::framework_names;
 use crate::json::is_truthy;
 use crate::manifest::Manifest;
 use crate::memo::Memo;
@@ -218,10 +219,17 @@ impl Resolver {
             Some(package) => self.find_own(&query_with_conditions, source, &package, found),
             None => found,
         };
-        found.or_else(|| {
-            let query = Query { only_declarations: true, ..query_with_conditions };
-            self.find_in_project(&query, source)
-        })
+        found
+            .or_else(|| {
+                let places = framework_names::places_of(&self.packages, file, source);
+                places.iter().find_map(|place| {
+                    self.find(&query, &text(&self.root.join(place)), false).path()
+                })
+            })
+            .or_else(|| {
+                let query = Query { only_declarations: true, ..query_with_conditions };
+                self.find_in_project(&query, source)
+            })
     }
 
     fn find_in_project(&self, query: &Query, source: &str) -> Option<String> {

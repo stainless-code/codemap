@@ -87,6 +87,19 @@ impl OwnPackages {
         })
     }
 
+    /// The nearest folder around `folder` whose `package.json` names `package`.
+    pub(crate) fn folder_using(&self, folder: &str, package: &str) -> Option<String> {
+        if !is_own_code(folder) {
+            return None;
+        }
+        folders_up_from(folder).find_map(|folder| match self.manifest_in(folder) {
+            Found::Manifest(manifest) if manifest.dependency(package).is_some() => {
+                Some(folder.to_owned())
+            }
+            _ => None,
+        })
+    }
+
     /// The package whose `package.json` is in this very folder.
     pub(crate) fn named_package_in(&self, folder: &str) -> Option<Rc<Manifest>> {
         if !is_own_code(folder) {
