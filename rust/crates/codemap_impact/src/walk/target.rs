@@ -54,10 +54,16 @@ impl Target {
         Self::new(Kind::Package, name, Vec::new())
     }
 
-    pub(crate) fn enum_member(holder: &str, name: &str, matched_in: Vec<String>) -> Self {
+    /// One that is no symbol of its own.
+    pub(crate) fn member(
+        kind: PropertyKind,
+        holder: &str,
+        name: &str,
+        matched_in: Vec<String>,
+    ) -> Self {
         Self {
             member_of: Some(holder.to_owned()),
-            property_kind: Some(PropertyKind::EnumMember),
+            property_kind: Some(kind),
             ..Self::new(Kind::Symbol, name, matched_in)
         }
     }

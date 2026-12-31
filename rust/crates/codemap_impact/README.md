@@ -79,6 +79,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 
+- **`impact Shape.width` finds the uses of a member of a `type`,** as it does for an interface (`answer/type_member.rs`). These members are no symbols, only rows in `type_members`. The TypeScript version says `No indexed file defines "Shape.width".` Of 63 projects, 55 have such members, 55,000 in all.
 - **`impact` on a constant, a type or an enum says which imports it can't follow,** as it does for a function: `Uses may be missing: 3 files import its name from a path that leads to no file, first …`. The TypeScript version says only `codemap knows of no use of it`.
 - **`affected` names imports through an alias that nobody can follow,** if they may mean a file that the change reaches. SvelteKit and Nuxt write the tsconfig with `$lib` or `~` when somebody installs the dependencies. In a fresh checkout of huggingface/chat-ui, 2,510 imports lead nowhere, and for `src/lib/APIClient.ts` the TypeScript version just says that no test file imports it. Here `summary.terminated_by` is `unresolved`, and the answer adds:
 

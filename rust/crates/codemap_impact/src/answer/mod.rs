@@ -2,11 +2,13 @@
 
 mod enum_member;
 pub(crate) mod groups;
+mod member;
 pub(crate) mod notes;
 mod package;
 mod python;
 mod reach;
 mod text;
+mod type_member;
 mod unfollowed;
 
 use std::cmp::Reverse;
@@ -31,7 +33,7 @@ use crate::place::Place;
 use crate::possible_calls::{
     NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
 };
-use crate::properties::{PropertyUses, find_property_uses};
+use crate::properties::{PropertyUses, Wanted, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
 use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
@@ -194,6 +196,9 @@ pub fn find_impact(
         if let Some(impact) = enum_member::answer(db, project, question)? {
             return Ok(impact);
         }
+        if let Some(impact) = type_member::answer(db, project, question)? {
+            return Ok(impact);
+        }
         if let Some(impact) = package::answer(db, project, question)? {
             return Ok(impact);
         }
@@ -232,7 +237,9 @@ fn answer(
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
     let is_open_property = target.property_kind.is_some() && !target.is_private;
     let property_uses = (callers.is_some() && is_open_property)
-        .then(|| find_property_uses(db, &target_ids, most, &places_of_calls(&rows)))
+        .then(|| {
+            find_property_uses(db, Wanted::Symbols(&target_ids), most, &places_of_calls(&rows))
+        })
         .transpose()?;
     let is_graph_broken = rows.is_empty() && walk.warning.is_some();
     let has_no_caller = callers.is_some() && DirectRows::among(&rows).callers() == 0;

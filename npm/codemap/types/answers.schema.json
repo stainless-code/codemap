@@ -3324,7 +3324,8 @@
         "getter",
         "setter",
         "getter and setter",
-        "enum_member"
+        "enum_member",
+        "type_member"
       ]
     },
     "Directions": {

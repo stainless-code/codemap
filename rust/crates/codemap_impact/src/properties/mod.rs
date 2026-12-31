@@ -14,8 +14,32 @@ const READ_AT_ONCE: usize = 1000;
 
 const RELATED_TYPES: &str = include_str!("related_types.sql");
 
-static USES_OF_NAME: LazyLock<String> =
-    LazyLock::new(|| format!(include_str!("uses_of_name.sql"), limit = READ_AT_ONCE));
+/// Symbols, by their ids.
+const TARGETS: &str =
+    "SELECT s.id, s.name, s.parent_name, s.file_path, s.name_line, s.name_column_start
+  FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value";
+
+/// `[id of the type, name of the member]`. No symbol has this id.
+const TARGETS_OF_TYPES: &str =
+    "SELECT -1 AS id, target.value ->> 1 AS name, s.name AS parent_name, s.file_path,
+    s.name_line, s.name_column_start
+  FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value ->> 0";
+
+static USES_OF_NAME: LazyLock<String> = LazyLock::new(|| uses_of_name(TARGETS));
+static USES_OF_TYPE_MEMBER: LazyLock<String> = LazyLock::new(|| uses_of_name(TARGETS_OF_TYPES));
+
+fn uses_of_name(targets: &str) -> String {
+    format!(include_str!("uses_of_name.sql"), targets = targets, limit = READ_AT_ONCE)
+}
+
+/// Whose uses are looked for.
+#[derive(Clone, Copy)]
+pub(crate) enum Wanted<'a> {
+    /// Members of classes and interfaces.
+    Symbols(&'a [i64]),
+    /// The member with that name of each `type`.
+    OfTypes { types: &'a [i64], name: &'a str },
+}
 
 const IS_STATIC: &str = "(member.signature GLOB 'static *' \
      OR member.signature GLOB 'private static *' OR member.signature GLOB 'protected static *')";
@@ -85,16 +109,21 @@ pub(crate) struct PropertyUses {
 
 pub(crate) fn find_property_uses(
     db: &Connection,
-    target_ids: &[i64],
+    wanted: Wanted,
     limit: usize,
     lines_of_callers: &FxHashSet<Place>,
 ) -> rusqlite::Result<PropertyUses> {
-    let targets = json(target_ids);
-    let types = Types::read(db, target_ids)?;
+    let (query, targets, types) = match wanted {
+        Wanted::Symbols(ids) => (&*USES_OF_NAME, json(ids), Types::read(db, ids)?),
+        Wanted::OfTypes { types, name } => {
+            let targets: Vec<_> = types.iter().map(|id| (id, name)).collect();
+            (&*USES_OF_TYPE_MEMBER, json(&targets), Types::themselves(types))
+        }
+    };
     let mut lines: IndexMap<Place, (u32, Certainty)> = IndexMap::new();
     for page in 0.. {
         let params = params![targets, types.are_of_interface, page * READ_AT_ONCE];
-        let found = rows(db, &USES_OF_NAME, params, |row| {
+        let found = rows(db, query, params, |row| {
             Ok(FoundUse {
                 reference_id: row.get(0)?,
                 place: Place::read(row, 1)?,
@@ -140,6 +169,8 @@ pub(crate) fn find_property_uses(
 /// The classes and interfaces that have the property, above and below.
 struct Types {
     targets: FxHashSet<i64>,
+    /// Each `type` that has it, if its members are no symbols.
+    without_symbols: FxHashSet<i64>,
     related: FxHashSet<i64>,
     are_of_interface: bool,
     are_of_class: bool,
@@ -155,15 +186,28 @@ impl Types {
         let are_of_interface = owners.any(|(_, is_interface, _)| *is_interface);
         Ok(Self {
             targets: target_ids.iter().copied().collect(),
+            without_symbols: FxHashSet::default(),
             related: types.iter().map(|(id, ..)| *id).collect(),
             are_of_interface,
             are_of_class: has_owner && !are_of_interface,
         })
     }
 
+    /// The attributes of JSX count, as for an interface: a `type` can hold properties too.
+    fn themselves(types: &[i64]) -> Self {
+        Self {
+            targets: FxHashSet::default(),
+            without_symbols: types.iter().copied().collect(),
+            related: FxHashSet::default(),
+            are_of_interface: true,
+            are_of_class: false,
+        }
+    }
+
     fn certainty_of(&self, objects: &[KnownObject]) -> Certainty {
         let is_target = |object: &KnownObject| {
             object.member_id.is_some_and(|member| self.targets.contains(&member))
+                || object.type_id.is_some_and(|id| self.without_symbols.contains(&id))
         };
         if objects.iter().any(is_target) {
             return Certainty::Sure;
