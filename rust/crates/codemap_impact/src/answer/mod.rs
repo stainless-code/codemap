@@ -6,7 +6,7 @@ pub(crate) mod groups;
 mod member;
 pub(crate) mod notes;
 mod package;
-mod python;
+pub(crate) mod python;
 mod reach;
 mod text;
 mod type_member;
@@ -205,6 +205,7 @@ fn called_by_itself(
     callers: &mut CallerWalk,
 ) -> Result<Option<String>, Problem> {
     go::add_texts(db, project, targets, callers)?;
+    callers.open.asked_by_name = python::asked_by_name(db, targets)?;
     let by_python = python::calls_by_itself(db, targets)?;
     Ok(by_python.or(go::called_from_outside(db, targets)?))
 }

@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 80;
+export const SCHEMA_VERSION = 81;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -523,7 +523,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import','asked-name','text-name')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -1380,7 +1380,7 @@ export function createBaseIndexes(db: CodemapDatabase) {
 
     CREATE INDEX IF NOT EXISTS idx_function_params_owner ON function_params(file_path, owner_name);
 
-    CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind);
+    CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind, detail);
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_file ON runtime_markers(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_test_suites_file ON test_suites(file_path);

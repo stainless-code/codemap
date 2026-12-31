@@ -75,7 +75,7 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
 
     CREATE INDEX IF NOT EXISTS idx_function_params_owner ON function_params(file_path, owner_name);
 
-    CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind);
+    CREATE INDEX IF NOT EXISTS idx_runtime_markers_kind ON runtime_markers(kind, detail);
     CREATE INDEX IF NOT EXISTS idx_runtime_markers_file ON runtime_markers(file_path);
 
     CREATE INDEX IF NOT EXISTS idx_test_suites_file ON test_suites(file_path);

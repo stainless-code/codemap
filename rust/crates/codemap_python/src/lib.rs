@@ -1,5 +1,6 @@
 //! Reads Python files: what they declare, call and import. See `README.md`.
 
+mod asked_names;
 mod assigned;
 mod bound;
 mod calls;
@@ -96,6 +97,7 @@ fn read(
     let lines = Lines::of(source);
     let mut walk = Walk::new(source, path, &lines, modules);
     walk.module(parsed.suite());
+    walk.note_asked_names();
     let (mut facts, docstrings) = walk.finish();
     let errors = parsed.errors().iter().take(MOST_ERRORS).map(|error| {
         let at = lines.position(error.location.start().to_u32());

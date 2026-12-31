@@ -4,6 +4,7 @@
 mod affected;
 mod aliases;
 mod answer;
+mod asked_names;
 mod by_framework;
 mod class_members;
 mod conditions;
@@ -24,6 +25,7 @@ mod open_importers;
 mod place;
 mod possible_calls;
 mod properties;
+mod removed_member;
 mod snippets;
 mod sql;
 mod still_named;
@@ -56,6 +58,7 @@ pub use aliases::{
 pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
+pub use asked_names::{Asked, find_asked_names};
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use conditions::uses_under_conditions;
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
@@ -68,6 +71,7 @@ pub use module_objects::{
 pub use open_importers::OpenImporters;
 pub use place::Place;
 pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};
+pub use removed_member::{MemberUse, RunBy, find_member_uses, who_runs_member};
 pub use snippets::{Snippet, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use still_named::StillNamed;

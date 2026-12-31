@@ -37,4 +37,4 @@ pub use question::{Found, Prepared, Question, Texts};
 pub use row_key::{add_row_keys, row_key};
 pub use schema::{TableDefinition, read_schema};
 pub use surface::{DecisionSurface, surface, write_surface};
-pub use unused_lists::RulesOfLists;
+pub use unused_lists::{RulesOfLists, who_names_file};

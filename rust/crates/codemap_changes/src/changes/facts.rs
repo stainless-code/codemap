@@ -21,6 +21,7 @@ use super::exports::{
 use super::files::{find_files_without_change, sort_files};
 use super::go::{self, AskedMethod, OtherVersion, find_asked_methods, find_other_versions};
 use super::lost_uses::find_lost_uses;
+use super::may_be_used::{MayBeUsed, Search};
 use super::nearest_test::{NearestTests, Packages};
 use super::open_aliases::OpenAliases;
 use super::package_updates::{UnreadLockfile, find_package_updates};
@@ -65,6 +66,9 @@ pub struct ChangeFacts {
     pub list: Vec<DeclarationFacts>,
     pub left_out: usize,
     pub removed_without_use_outside: Vec<RemovedDeclaration>,
+    /// No use of these is known either, but something speaks against it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_but_may_be_used: Vec<MayBeUsed>,
     pub unknown: Unknown,
 }
 
@@ -236,6 +240,16 @@ pub(super) fn describe_change(
             .flat_map(|change| std::iter::once(change).chain(change.methods.iter().flatten()));
         all.filter(|change| change.kind == kind).count()
     };
+    let still_called = find_still_called(&now, &changes)?;
+    let search = Search {
+        config,
+        before: &before,
+        now: &now,
+        changed: &paths,
+        said: still_called.iter().flat_map(|one| &one.places).collect(),
+    };
+    let settled = settled.into_iter().map(|(_, one)| (one.declaration(), one.removed()));
+    let (removed_without_use_outside, removed_but_may_be_used) = search.sort(settled.collect())?;
     let (import_cycles, grown_cycles) = compare_import_cycles(before.db, now.db, files)?;
 
     let mut lost_last_use = find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?;
@@ -262,22 +276,14 @@ pub(super) fn describe_change(
         removed_exports_in_use: removed_in_use,
         other_versions: find_other_versions(&now, &changes)?,
         asked_methods: find_asked_methods(&before, &now, &changes)?,
-        still_called: find_still_called(&now, &changes)?,
+        still_called,
         import_cycles,
         grown_cycles,
         lost_last_use,
         list: describe_listed(now.db, config, listed, &paths, &aliases)?,
         left_out: left_out.iter().map(|ranked| 1 + ranked.methods().len()).sum(),
-        removed_without_use_outside: settled
-            .into_iter()
-            .map(|(_, ranked)| RemovedDeclaration {
-                name: ranked.declaration().name.clone(),
-                file_path: ranked.declaration().file_path.clone(),
-                methods: ranked.methods.as_ref().map(|methods| {
-                    methods.iter().map(|method| method.declaration().name.clone()).collect()
-                }),
-            })
-            .collect(),
+        removed_without_use_outside,
+        removed_but_may_be_used,
         unknown: Unknown {
             settings: settings.unknown,
             unresolved_imports: read_unresolved_imports(now.db, &modules, &sorted.compared)?,
@@ -310,6 +316,17 @@ impl Ranked {
 
     fn methods(&self) -> &[Self] {
         self.methods.as_deref().unwrap_or_default()
+    }
+
+    fn removed(&self) -> RemovedDeclaration {
+        let names = |methods: &Vec<Self>| {
+            methods.iter().map(|method| method.declaration().name.clone()).collect()
+        };
+        RemovedDeclaration {
+            name: self.declaration().name.clone(),
+            file_path: self.declaration().file_path.clone(),
+            methods: self.methods.as_ref().map(names),
+        }
     }
 
     fn is_added_without_use_outside(&self) -> bool {

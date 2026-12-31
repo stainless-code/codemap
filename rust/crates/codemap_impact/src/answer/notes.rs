@@ -6,7 +6,7 @@ use crate::conditions::ConditionalImport;
 use crate::coverage::ResolutionCoverage;
 use crate::line_code::LeftOut;
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, OutsideCaller, PossibleCalls};
+use crate::possible_calls::{ModulePassedOn, NotChecked, OutsideCaller, PossibleCalls};
 use crate::properties::PropertyUses;
 use crate::walk::{Target, WalkedNode};
 use crate::words::{by_count, count, name_paths};
@@ -53,6 +53,13 @@ pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
     warnings
 }
 
+fn asked_by_name(asked: &ModulePassedOn) -> String {
+    let first = asked.places.first().map_or("", |place| place.split(',').next().unwrap_or(""));
+    let lead = if asked.uses == 1 { ":" } else { ", first" };
+    let lines = count(asked.uses, "line");
+    format!("{lines} may ask for it by its name, as `getattr` does{lead} {first}")
+}
+
 /// What of `not_checked` is about the target itself. `created_by` are the
 /// functions in the answer that make it, with their files.
 pub(crate) fn unchecked_of_target(
@@ -88,6 +95,8 @@ pub(crate) fn unchecked_of_target(
             count(taken.uses, "line")
         ));
     }
+    facts
+        .extend(not_checked.asked_by_name.iter().filter(|one| one.name == name).map(asked_by_name));
     let from_outside = not_checked.outside_callers.iter().filter(|one| one.name == name);
     facts.extend(from_outside.map(OutsideCaller::sentence));
     for same_name in not_checked.same_name.iter().filter(|one| one.name == name) {
@@ -223,6 +232,26 @@ pub(super) fn object_keys_note(name: &str) -> String {
     format!(
         "Lines that build an object with `{name}: …` are not listed. To find them: `codemap search -w \"{name}:\"`."
     )
+}
+
+/// What the list of tags that set a prop doesn't have: `spreads` are the tags with
+/// `v-bind="rest"`, `handed_on` places such as `import("./Shop.vue")`.
+pub(super) fn props_note(name: &str, file: &str, spreads: &[Place], handed_on: &[Place]) -> String {
+    let mut notes = Vec::new();
+    if let Some(first) = spreads.first() {
+        let tags = count(spreads.len(), "more tag");
+        let verb = by_count(spreads.len(), "passes", "pass");
+        notes.push(format!("{tags} {verb} on an object that may hold `{name}`, first {first}."));
+    }
+    if let Some(first) = handed_on.first() {
+        let places = count(handed_on.len(), "place");
+        let verb = by_count(handed_on.len(), "hands", "hand");
+        notes.push(format!(
+            "{places} {verb} the component on, first {first}, and tags behind that are not listed."
+        ));
+    }
+    notes.push(format!("Uses of `{name}` in {file} itself are not listed."));
+    notes.join(" ")
 }
 
 pub(crate) fn unfollowed_warning(rows: &[WalkedNode]) -> Option<String> {

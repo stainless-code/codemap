@@ -1174,6 +1174,54 @@ fn a_package_of_python_moves() {
     assert_eq!(reason, "it should be shop.sales.basket.main, here and wherever the file uses it");
 }
 
+/// `import app.util` can be enough for `app.util.old.Warn`, if something else loads the
+/// module. No import of the file names it.
+#[test]
+fn a_module_that_code_reaches_through_its_package() {
+    let files = [
+        ("app/__init__.py", ""),
+        ("app/util/__init__.py", "from .old import Warn\n"),
+        ("app/util/old.py", "class Warn: pass\nclass More: pass\n"),
+        ("app/util/other.py", "old = 1\n"),
+        (
+            "tests/test_a.py",
+            "import app.util\nfrom app import util as u\n\n\ndef test_a(x):\n    assert app.util.old.Warn\n    assert u.old.More\n    assert x.util.old, app.util.other.old\n",
+        ),
+        (
+            "tests/test_b.py",
+            "def test_b():\n    import app\n    return app.util.old.Warn\n\n\ndef test_c(app):\n    return app.util.old\n",
+        ),
+        ("tests/test_c.py", "import app.util.old\napp.util.old.Warn\n"),
+        ("tests/test_d.py", "from app.util import old\nold.Warn\n"),
+    ];
+    let (changed, left) = move_python(&files, "app/util/old.py", "app/util/new.py");
+    let expected = [
+        "app/util/__init__.py: from .new import Warn",
+        "tests/test_d.py: from app.util import new as old",
+    ];
+    assert_eq!(changed, expected);
+    let expected = [
+        "tests/test_a.py:6 app.util.old",
+        "tests/test_a.py:7 u.old",
+        "tests/test_b.py:3 app.util.old",
+        "tests/test_c.py:1 app.util.old",
+    ];
+    assert_eq!(left[..4], expected);
+    let files = [&files[..], &[WITH_PYTHON]].concat();
+    let moved = Project::new(&files).check_move("app/util/old.py", "app/util/new.py");
+    let reason = |at: usize| moved.answer["left_alone"][at]["reason"].as_str().unwrap();
+    assert_eq!(reason(0), "its module is app.util.new now");
+    let moved = Project::new(&files).check_move("app/util", "app/tools");
+    assert_eq!(
+        moved.left_alone(),
+        [
+            "tests/test_a.py:1 app.util",
+            "tests/test_b.py:3 app.util.old",
+            "tests/test_c.py:1 app.util.old",
+        ]
+    );
+}
+
 #[test]
 fn a_module_of_python_comes_into_the_sources() {
     let files = [

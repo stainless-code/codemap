@@ -2,7 +2,7 @@
 
 What a change does, for whoever reviews or continues it. Both sides are asked: the index of the project and the one of the base commit, see `codemap_commits`.
 
-- **`changes`**: declarations that were added, changed or removed, with their uses, sizes and nearest tests; what nobody uses any more; exports, packages, import cycles and settings. Port of `change-*.ts` and `lost-uses.ts`.
+- **`changes`**: declarations that were added, changed or removed, with their uses, sizes and nearest tests; what nobody uses any more; exports, packages, import cycles and settings. Port of `change-*.ts` and `lost-uses.ts`. In Python, and for members in TypeScript, `removed_but_may_be_used` has what is gone without a known use, although only the name fits somewhere, a text names it, or a tool runs it. The TypeScript version says of these that nobody used them.
 - **`pr_comment`**: one Markdown comment from the JSON or SARIF of other commands. Port of `pr-comment-engine.ts`.
 - **`gate`**: questions whose rows are counted against a limit. `Limits` says which count: those of the project, or of the commit where the change starts. `run_gates` asks them. Port of `gate-*.ts` and `starter-gates.ts`.
 

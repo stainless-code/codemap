@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use codemap_modules::paths::{folder_of, join};
 use codemap_project::Config;
-use codemap_text::js;
+use codemap_text::{is_distinctive, js};
 use memchr::memchr3_iter;
 use memchr::memmem;
 use regex::Regex;
@@ -20,7 +20,6 @@ use crate::comments::Comments;
 use crate::folders::own_paths;
 use crate::names::{is_script, stem_of};
 use crate::patterns::{Handler, handlers, has_commands};
-use crate::words::is_distinctive;
 use crate::{LineCounter, Problem, read_texts};
 
 /// The first place in another file that names an export, in one of these ways.

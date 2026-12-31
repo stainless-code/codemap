@@ -30,6 +30,128 @@ pub const PLAIN_DECORATORS: [&str; 25] = [
     "wraps",
 ];
 
+/// Without the underscores. Each operator has one with `r` and one with `i` in front too.
+const OPERATORS: [&str; 14] = [
+    "add", "and", "divmod", "floordiv", "lshift", "matmul", "mod", "mul", "or", "pow", "rshift",
+    "sub", "truediv", "xor",
+];
+
+/// The other methods that Python, or its own library, calls without their names.
+/// <https://docs.python.org/3/reference/datamodel.html#special-method-names>
+const SPECIAL_METHODS: [&str; 80] = [
+    "abs",
+    "aenter",
+    "aexit",
+    "aiter",
+    "anext",
+    "annotate",
+    "await",
+    "bool",
+    "buffer",
+    "bytes",
+    "call",
+    "ceil",
+    "class_getitem",
+    "complex",
+    "contains",
+    "copy",
+    "deepcopy",
+    "del",
+    "delattr",
+    "delete",
+    "delitem",
+    "dir",
+    "enter",
+    "eq",
+    "exit",
+    "float",
+    "floor",
+    "format",
+    "fspath",
+    "ge",
+    "get",
+    "getattr",
+    "getattribute",
+    "getinitargs",
+    "getitem",
+    "getnewargs",
+    "getnewargs_ex",
+    "getstate",
+    "gt",
+    "hash",
+    "index",
+    "init",
+    "init_subclass",
+    "instancecheck",
+    "int",
+    "invert",
+    "iter",
+    "le",
+    "len",
+    "length_hint",
+    "lt",
+    "missing",
+    "mro_entries",
+    "ne",
+    "neg",
+    "new",
+    "next",
+    "pos",
+    "post_init",
+    "prepare",
+    "reduce",
+    "reduce_ex",
+    "release_buffer",
+    "replace",
+    "repr",
+    "reversed",
+    "round",
+    "set",
+    "set_name",
+    "setattr",
+    "setitem",
+    "setstate",
+    "sizeof",
+    "str",
+    "subclasscheck",
+    "subclasshook",
+    "trunc",
+    "getformat",
+    "setformat",
+    "subclasses",
+];
+
+/// What a method with two underscores on both sides is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dunder {
+    /// `__len__`
+    OfPython,
+    /// `__rich_repr__`: a package asks for it by this name.
+    OfOthers,
+}
+
+impl Dunder {
+    /// Nothing for any other name.
+    pub fn of(name: &str) -> Option<Self> {
+        let name = name.strip_prefix("__")?.strip_suffix("__").filter(|name| !name.is_empty())?;
+        let is_operator = |name: &str| OPERATORS.contains(&name);
+        let is_of_python = SPECIAL_METHODS.contains(&name)
+            || is_operator(name)
+            || name.strip_prefix(['r', 'i']).is_some_and(is_operator);
+        Some(if is_of_python { Self::OfPython } else { Self::OfOthers })
+    }
+}
+
+/// Whether a word hardly means something else than a name: `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
+pub fn is_distinctive(name: &str) -> bool {
+    let inner = name.trim_matches('_');
+    if name.starts_with('_') && !name.starts_with("__") && inner.len() > 1 {
+        return true;
+    }
+    let has_upper_inside = inner.chars().skip(1).any(char::is_uppercase);
+    inner.contains('_') || has_upper_inside && inner.contains(char::is_lowercase)
+}
+
 /// A base class that isn't in the project. What nobody knows can have any member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutsideBase {

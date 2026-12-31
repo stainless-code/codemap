@@ -243,6 +243,8 @@ interface ChangesAnswer {
   list: DeclarationFacts[];
   left_out: number;
   removed_without_use_outside: RemovedDeclaration[];
+  /** No use of these is known either, but something speaks against it. */
+  removed_but_may_be_used?: MayBeUsed[];
   unknown: UnknownFacts;
 }
 
@@ -446,6 +448,25 @@ interface RemovedDeclaration {
   file_path: string;
   methods?: string[];
 }
+
+/** The first reason that there is. */
+interface MayBeUsed {
+  name: string;
+  file_path: string;
+  methods?: string[];
+  reason: MayBeUsedReason;
+  /** The words of `unimported-exports`, if the reason is `lists`. */
+  why?: string;
+  /** The decorator or the class. */
+  who?: string;
+  /** The first places. */
+  places?: string[];
+  more_places?: number;
+  /** There are even more, and nobody counted them. */
+  is_cut?: boolean;
+}
+
+type MayBeUsedReason = "decorator" | "class_decorator" | "used" | "name_fits" | "asked_by_name" | "language" | "convention" | "base_class" | "lists";
 
 interface UnknownFacts {
   settings: string | null;
@@ -984,7 +1005,7 @@ interface ImpactTarget {
 
 type NodeKind = "symbol" | "file" | "package";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member" | "type_member";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member" | "type_member" | "prop";
 
 type Directions = "up" | "down" | "both";
 
@@ -1080,6 +1101,11 @@ interface NotChecked {
   more_in_unnamed_objects?: number;
   taken_from_unknown_files?: ModulePassedOn[];
   more_taken_from_unknown_files?: number;
+  /**
+   * Lines with a text that may be the name of the target, as in `getattr(part, "save")`
+   * or `f"on_{event}"`. Only in Python.
+   */
+  asked_by_name?: ModulePassedOn[];
   outside_callers?: OutsideCaller[];
   more_outside_callers?: number;
   creators?: Creator[];
