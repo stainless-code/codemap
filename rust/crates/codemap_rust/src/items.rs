@@ -123,6 +123,7 @@ impl<'a> Walk<'a> {
         let symbol = self.facts.symbols.len();
         self.facts.symbols.push(Symbol {
             value_type: None,
+            return_type: None,
             name: named.name,
             kind: named.kind,
             line_start: lines.0,

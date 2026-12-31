@@ -30,7 +30,8 @@ pub(crate) enum Kind {
 impl From<&str> for Kind {
     fn from(kind: &str) -> Self {
         match kind {
-            "class" => Self::Class,
+            // In Go, `struct`.
+            "class" | "struct" => Self::Class,
             "interface" => Self::Interface,
             "type" => Self::Type,
             "type-param" => Self::TypeParam,

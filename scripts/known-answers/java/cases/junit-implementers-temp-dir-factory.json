@@ -1,0 +1,28 @@
+{
+  "kind": "implementers",
+  "question": "Which types with a name extend or implement `TempDirFactory` (junit-jupiter-api/src/main/java/org/junit/jupiter/api/io/TempDirFactory.java) themselves, with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=TempDirFactory,file_path=junit-jupiter-api/src/main/java/org/junit/jupiter/api/io/TempDirFactory.java,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "documentation/src/test/java/example/TempDirectoryDemo.java#Factory",
+    "documentation/src/test/java/example/TempDirectoryDemo.java#JimfsTempDirFactory",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/io/TempDirFactory.java#Standard",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/config/DefaultJupiterConfigurationTests.java#CustomFactory",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/CloseablePathTests.java#Factory",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/CloseablePathTests.java#JimfsFactory",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/TempDirectoryTests.java#Factory",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/TempDirectoryTests.java#FactoryNotReturningDirectory"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

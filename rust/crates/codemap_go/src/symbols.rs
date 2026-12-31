@@ -1,5 +1,7 @@
 //! Functions, types, constants and variables, with the fields and methods of a type.
 
+use std::rc::Rc;
+
 use codemap_facts::{Base, Function, Param, Symbol};
 use codemap_text::Position;
 use gosyn::ast::{
@@ -9,7 +11,8 @@ use gosyn::ast::{
 use gosyn::token::{LitKind, Operator};
 
 use crate::copied;
-use crate::text::{on_one_line, unquote};
+use crate::text::{on_one_line, type_on_one_line, unquote};
+use crate::values::Way;
 use crate::walk::{Local, OpenFunction, Walk};
 
 /// The name of a type that another one is made of.
@@ -95,6 +98,7 @@ impl<'a> Walk<'a> {
         let symbol = self.add_symbol(Symbol {
             signature: on_one_line(&format!("{written}{signature}")),
             parent: around.map(|around| self.facts.symbols[around].name),
+            return_type: self.results(&function.typ),
             function: Some(self.function_facts(&function.typ, Some(function.body.pos))),
             ..self.symbol(name, "function", extent)
         });
@@ -125,10 +129,6 @@ impl<'a> Walk<'a> {
     }
 
     fn function_facts(&self, function: &FuncType, body: Option<(usize, usize)>) -> Function<'a> {
-        let result = &function.result;
-        let result_start = result.pos.map(|(start, _)| start);
-        let result_start =
-            result_start.or_else(|| result.list.first().map(|first| first.typ.pos()));
         let has_lines = |(start, end): &(usize, usize)| {
             let code = self.places.between(start + 1, *end);
             // As for JavaScript, one line is no copy.
@@ -138,14 +138,20 @@ impl<'a> Walk<'a> {
         };
         Function {
             params: function.params.list.iter().map(|one| one.name.len().max(1)).sum(),
-            return_type: result_start
-                .zip(self.places.end_of_fields(result))
-                .map(|(start, end)| self.text(start, end)),
+            return_type: self.results(function),
             body_hash: body
                 .filter(has_lines)
                 .map(|(start, end)| copied::body_hash(self.places.between(start, end + 1))),
             ..Function::default()
         }
+    }
+
+    /// `(*Store, error)`
+    fn results(&self, function: &FuncType) -> Option<&'a str> {
+        let result = &function.result;
+        let start = result.pos.map(|(start, _)| start);
+        let start = start.or_else(|| result.list.first().map(|first| first.typ.pos()))?;
+        Some(self.text(start, self.places.end_of_fields(result)?))
     }
 
     pub(crate) fn bind_signature(&mut self, function: &FuncType) {
@@ -197,9 +203,14 @@ impl<'a> Walk<'a> {
             self.begins_in(types, one.name.pos);
             // In a function, a type may name itself.
             if !self.is_top() {
-                self.bind(one.name.pos, Local::Declared);
+                self.bind(one.name.pos, Local::Type(None));
             }
             self.one_type(one, extent_start(types, one.name.pos));
+            if !self.is_top() {
+                let is_generic = !one.params.list.is_empty();
+                let text = if is_generic { None } else { self.type_text(&one.typ) };
+                self.bind(one.name.pos, Local::Type(text.map(Into::into)));
+            }
         }
     }
 
@@ -220,8 +231,11 @@ impl<'a> Walk<'a> {
             }
             _ => format!("type {}", self.text(one.name.pos, extent.end)),
         };
+        // Of `type Handlers []Handler` and `type Old = New`.
+        let is_other = word.is_none() || one.alias;
         let symbol = self.add_symbol(Symbol {
             signature: on_one_line(&head),
+            value_type: is_other.then(|| type_on_one_line(self.text_of(&one.typ))),
             ..self.symbol(&one.name, kind, extent)
         });
         let name = self.token(one.name.pos);
@@ -259,8 +273,14 @@ impl<'a> Walk<'a> {
                 let rest = self.text(member.typ.pos(), end);
                 let written = self.token(name.pos);
                 let space = if is_method { "" } else { " " };
+                let value_type = (!is_method).then(|| type_on_one_line(self.text_of(&member.typ)));
                 self.add_symbol(Symbol {
                     signature: on_one_line(&format!("{written}{space}{rest}")),
+                    value_type,
+                    return_type: match &member.typ {
+                        Expression::TypeFunction(function) if is_method => self.results(function),
+                        _ => None,
+                    },
                     parent: Some(parent),
                     ..self.symbol(
                         name,
@@ -302,9 +322,19 @@ impl<'a> Walk<'a> {
     }
 
     pub(crate) fn constants(&mut self, constants: &Decl<ConstSpec>) {
+        let mut repeated: Option<Way> = None;
         for one in &constants.specs {
             self.begins_in(constants, one.name.first().map_or(constants.pos0, |name| name.pos));
-            self.names("const", &one.name, one.typ.as_ref(), &one.values, |name| {
+            // `Second` in `First Level = iota; Second` is a `Level` too.
+            if !one.values.is_empty() {
+                repeated = match (&one.typ, &*one.values) {
+                    (Some(typ), _) => Some(self.way_to_type(typ)),
+                    (None, [value]) => Some(self.way_to(value)),
+                    _ => None,
+                };
+            }
+            let way = repeated.clone().filter(|_| one.values.is_empty()).flatten();
+            self.names("const", &one.name, one.typ.as_ref(), &one.values, way.as_ref(), |name| {
                 extent_start(constants, name)
             });
         }
@@ -313,7 +343,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn variables(&mut self, variables: &Decl<VarSpec>) {
         for one in &variables.specs {
             self.begins_in(variables, one.name.first().map_or(variables.pos0, |name| name.pos));
-            self.names("var", &one.name, one.typ.as_ref(), &one.values, |name| {
+            self.names("var", &one.name, one.typ.as_ref(), &one.values, None, |name| {
                 extent_start(variables, name)
             });
         }
@@ -326,6 +356,7 @@ impl<'a> Walk<'a> {
         names: &[Ident],
         typ: Option<&Expression>,
         values: &[Expression],
+        repeated: Option<&Rc<str>>,
         start: impl Fn(usize) -> usize,
     ) {
         if let Some(typ) = typ {
@@ -339,16 +370,21 @@ impl<'a> Walk<'a> {
                 && name.name != "_"
             {
                 self.named_literal(name, function);
-                locals.push((name.pos, Local::Declared));
+                locals.push((name.pos, self.local_function(function)));
                 continue;
             }
             let way = typ.map_or_else(
                 || match value {
                     Some(value) => self.way_to(value),
-                    None => values.first().and_then(|value| self.way_to_part(value, at)),
+                    None => match values.first() {
+                        Some(value) => self.way_to_part(value, at),
+                        None => repeated.cloned(),
+                    },
                 },
                 |typ| self.way_to_type(typ),
             );
+            let written = typ.map(|typ| type_on_one_line(self.text_of(typ)));
+            let value_type = written.or_else(|| way.as_deref().map(shown));
             locals.push((name.pos, Local::Variable(way)));
             if is_top && name.name != "_" {
                 let end = value.or(typ).map(|last| self.places.end(last));
@@ -357,6 +393,7 @@ impl<'a> Walk<'a> {
                 self.add_symbol(Symbol {
                     signature: on_one_line(&format!("{}{typ}", self.token(name.pos))),
                     value: value.and_then(|value| self.plain_value(value)),
+                    value_type,
                     ..self.symbol(name, kind, Extent { start: start(name.pos), end })
                 });
             }
@@ -370,6 +407,10 @@ impl<'a> Walk<'a> {
                 self.bind(name, local);
             }
         }
+    }
+
+    fn local_function(&self, function: &FuncLit) -> Local {
+        Local::Function(Some(format!(":{}", self.function_text(&function.typ)).into()))
     }
 
     pub(crate) fn assign(&mut self, assign: &AssignStmt) {
@@ -386,7 +427,7 @@ impl<'a> Walk<'a> {
             match value {
                 Some(Expression::FuncLit(function)) if name.name != "_" => {
                     self.named_literal(name, function);
-                    locals.push((name.pos, Local::Declared));
+                    locals.push((name.pos, self.local_function(function)));
                 }
                 value => {
                     self.expressions(value);
@@ -460,6 +501,7 @@ impl<'a> Walk<'a> {
             scope: self.innermost().scope,
             class_scope: None,
             is_public: self.is_top() && name.starts_with(char::is_uppercase),
+            return_type: None,
             function: None,
         }
     }
@@ -468,6 +510,11 @@ impl<'a> Walk<'a> {
         self.facts.symbols.push(symbol);
         self.facts.symbols.len() - 1
     }
+}
+
+/// `*Store` for the way `:*Store`, and `=New()#0` for one that only linking can go.
+fn shown(way: &str) -> String {
+    way.strip_prefix(':').map_or_else(|| format!("={way}"), str::to_owned)
 }
 
 /// `type A struct` starts at `type`, one of a group at its name.

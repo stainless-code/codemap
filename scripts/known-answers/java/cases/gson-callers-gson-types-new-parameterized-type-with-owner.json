@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls `GsonTypes.newParameterizedTypeWithOwner` (gson/src/main/java/com/google/gson/internal/GsonTypes.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "GsonTypes.newParameterizedTypeWithOwner",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/GsonTypes.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java#GsonTypes.resolve",
+    "gson/src/main/java/com/google/gson/reflect/TypeToken.java#TypeToken.getParameterized",
+    "gson/src/test/java/com/google/gson/GenericArrayTypeTest.java#GenericArrayTypeTest.setUp",
+    "gson/src/test/java/com/google/gson/ParameterizedTypeTest.java#ParameterizedTypeTest.setUp",
+    "gson/src/test/java/com/google/gson/functional/MapTest.java#MapTest.testCustomSerializerForSpecificMapType",
+    "gson/src/test/java/com/google/gson/internal/GsonTypesTest.java#GsonTypesTest.testGetFirstTypeArgument",
+    "gson/src/test/java/com/google/gson/internal/GsonTypesTest.java#GsonTypesTest.testNewParameterizedTypeWithoutOwner"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

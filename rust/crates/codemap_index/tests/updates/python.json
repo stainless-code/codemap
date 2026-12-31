@@ -35,13 +35,17 @@
     "import shop.price\nimport shop.money.sums as s\nclass Cart:\n    def pay(self):\n        return shop.price.total(s.total([]))\n",
     "def pay():\n    from .price import total\n    return total(1)\n",
     "from .money import sums\nfrom shop import total\ndef pay():\n    return sums.total(total(1))\n",
-    "from .gen import Value\ndef pay():\n    Value.get(Value())\n    from tools import other\n    other()\n"
+    "from .gen import Value\ndef pay():\n    Value.get(Value())\n    from tools import other\n    other()\n",
+    "from .base import Base, Till\nfrom .root import Root\nclass Cart:\n    def __init__(self, base: Base):\n        self.base = base\n        self.root = Root()\n    def pay(self, till: Till):\n        self.base.pay().check()\n        till.owner.check()\n        till.open().check()\n        self.root.check()\n        one = Till()\n        one.owner.go(1)\n",
+    "from . import base\nclass Cart:\n    def __init__(self):\n        self.base = base.Till()\n        self.root = None\n    def pay(self):\n        self.base.owner.check()\n        self.base = base.Base()\n"
   ],
   "shop/base.py": [
     "class Base:\n    def check(self): pass\n    def pay(self): return self.check()\n",
     "from .root import Base\n",
     "from .root import Root\nclass Base(Root):\n    def pay(self): return self.check()\n",
-    "class Base(:\n"
+    "class Base(:\n",
+    "class Base:\n    def check(self): pass\n    def pay(self) -> 'Base': return self\nclass Till:\n    owner: Base\n    def open(self) -> Base: return self.owner\n",
+    "from .root import Root\nclass Base:\n    def check(self): pass\n    def pay(self) -> Root: return Root()\nclass Till:\n    owner: 'Root'\n    def open(self) -> 'Root': return self.owner\n"
   ],
   "shop/root.py": [
     "class Root:\n    def check(self): pass\nBase = Root\n",
@@ -53,12 +57,16 @@
     "def helper(): pass\ndef other(): return helper()\n",
     "from shop import *\ndef helper(): return total(1)\n"
   ],
-  "tools.py": ["def helper(): return 1\n"],
+  "tools.py": [
+    "def helper(): return 1\n",
+    "from shop.base import Base\nfrom shop.root import Root as Other\ncurrent: Base = Other()\nplain = Other()\ndef helper() -> Base: return current\ndef other():\n    current.check()\n    plain.check()\n    helper().check()\n"
+  ],
   "main.py": [
     "import json\nfrom tools import helper\nfrom shop.cart import Cart\ndef run():\n    json.loads('')\n    helper()\n    Cart().pay()\n    Cart.pay(None)\nif __name__ == '__main__':\n    run()\n",
     "from shop import *\nfrom lib.tools import *\ndef run():\n    helper()\n    return total(1)\n",
     "import shop\nimport shop.money\ndef run():\n    return shop.total(shop.price.half(shop.money.total(1)))\n",
-    "import shop\nshop.price.total(1)\nshop.money.sums.total(1)\nshop.cart.Cart()\nshop.gen.other()\nx: shop.price.total\n"
+    "import shop\nshop.price.total(1)\nshop.money.sums.total(1)\nshop.cart.Cart()\nshop.gen.other()\nx: shop.price.total\n",
+    "from shop.cart import Cart\ncart = Cart(None)\ndef run():\n    cart.base.check()\n    cart.pay(None)\n    now = cart\n    now.root.check()\n"
   ],
   "conftest.py": [
     "import pytest\npytest_plugins = ['tests.plugin']\n@pytest.fixture\ndef app(): return 1\n",

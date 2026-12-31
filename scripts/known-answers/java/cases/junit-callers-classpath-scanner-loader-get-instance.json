@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ClasspathScannerLoader.getInstance` (junit-platform-commons/src/main/java/org/junit/platform/commons/util/ClasspathScannerLoader.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ClasspathScannerLoader.getInstance",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ClasspathScannerLoader.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

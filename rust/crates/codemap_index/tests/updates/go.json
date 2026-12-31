@@ -1,0 +1,58 @@
+{
+  "go.mod": [
+    "module example.com/shop\n\ngo 1.23\n",
+    "module example.com/shop\n\ngo 1.23\n\nreplace example.com/lib => ./lib\n",
+    "module example.com/store\n\ngo 1.23\n"
+  ],
+  "main.go": [
+    "package main\n\nimport (\n\t\"example.com/shop/cart\"\n\t\"example.com/shop/store\"\n)\n\nfunc main() {\n\ts := store.Open()\n\ts.Run()\n\tcart.New(s).Pay()\n}\n",
+    "package main\n\nimport s \"example.com/shop/store\"\n\nfunc main() {\n\tvar x s.Store\n\tx.Run()\n\thelp()\n}\n",
+    "package main\n\nimport . \"example.com/shop/store\"\n\nfunc main() {\n\tOpen().Run()\n}\n"
+  ],
+  "help.go": [
+    "package main\n\nfunc help() {}\n",
+    "package main\n\nimport _ \"example.com/shop/driver\"\n\nfunc help() { main() }\n"
+  ],
+  "store/open.go": [
+    "package store\n\nfunc Open() *Store {\n\treturn &Store{key: newKey()}\n}\n",
+    "package store\n\nfunc Open() *Store {\n\treturn nil\n}\n\nfunc newKey() Key {\n\treturn 1\n}\n",
+    "package store\n"
+  ],
+  "store/key.go": [
+    "package store\n\ntype Key int\n\nfunc newKey() Key {\n\treturn 0\n}\n",
+    "package store\n\ntype Key int\n",
+    "package store\n\ntype Key struct{ Base }\n\nfunc newKey() Key {\n\treturn Key{}\n}\n"
+  ],
+  "store/store.go": [
+    "package store\n\ntype Store struct {\n\tkey Key\n}\n\nfunc (s *Store) Run() { s.close() }\n\nfunc (s *Store) close() {}\n",
+    "package store\n\ntype Base struct{}\n\nfunc (b Base) Run() {}\n\ntype Store struct {\n\tBase\n\tkey Key\n}\n",
+    "package store\n\nimport \"example.com/shop/lib\"\n\ntype Store struct {\n\tlib.Data\n\tkey Key\n}\n"
+  ],
+  "store/backend_linux.go": [
+    "package store\n\nfunc newBackend() {}\n",
+    "package store\n\nfunc newBackend() { newKey() }\n\nfunc Open() *Store { return nil }\n"
+  ],
+  "store/backend_windows.go": [
+    "package store\n\nfunc newBackend() {}\n",
+    "//go:build windows\n\npackage store\n\nfunc newBackend() {}\n\nfunc Close() {}\n"
+  ],
+  "store/open_test.go": [
+    "package store\n\nimport \"testing\"\n\nfunc TestOpen(t *testing.T) {\n\tOpen().Run()\n}\n",
+    "package store_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/store\"\n)\n\nfunc TestOpen(t *testing.T) {\n\tstore.Open().Run()\n}\n"
+  ],
+  "cart/cart.go": [
+    "package cart\n\nimport \"example.com/shop/store\"\n\ntype Cart struct{ s *store.Store }\n\nfunc New(s *store.Store) Cart { return Cart{s} }\n\nfunc (c Cart) Pay() { c.s.Run() }\n",
+    "package cart\n\ntype runner interface{ Run() }\n\ntype Cart struct{ s runner }\n\nfunc New(s runner) Cart { return Cart{s} }\n\nfunc (c Cart) Pay() { c.s.Run() }\n",
+    "package basket\n\nfunc New(x any) Cart { return Cart{} }\n\ntype Cart struct{}\n\nfunc (c Cart) Pay() {}\n"
+  ],
+  "driver/driver.go": [
+    "package driver\n\nfunc init() { register() }\n\nfunc register() {}\n",
+    "package driver\n\nfunc register() {}\n"
+  ],
+  "lib/data.go": [
+    "package lib\n\ntype Data struct{}\n\nfunc (d Data) Run() {}\n",
+    "package lib\n\ntype Data interface{ Run() }\n",
+    "package lib\n\nfunc Data() {}\n"
+  ],
+  "lib/go.mod": ["module example.com/lib\n\ngo 1.23\n"]
+}

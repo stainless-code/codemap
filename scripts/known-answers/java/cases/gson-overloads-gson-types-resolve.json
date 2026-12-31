@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `GsonTypes.resolve` (gson/src/main/java/com/google/gson/internal/GsonTypes.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "GsonTypes.resolve",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/GsonTypes.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java#GsonTypes.getSupertype",
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java#GsonTypes.resolve",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java#ReflectiveTypeAdapterFactory.getBoundFields"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

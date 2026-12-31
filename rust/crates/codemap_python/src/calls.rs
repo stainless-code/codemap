@@ -214,7 +214,10 @@ impl<'a> Walk<'a> {
         let at = self.columns(at).0;
         let around = self.innermost();
         let (in_async, scope) = (around.is_async, around.scope);
-        let import = DynamicImport { at, source, is_literal, in_async, scope };
+        let import = {
+            let kind = if is_literal { "literal" } else { "expression" };
+            DynamicImport { at, source, kind, in_async, scope }
+        };
         self.facts.dynamic_imports.push(import);
     }
 

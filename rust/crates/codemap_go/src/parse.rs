@@ -156,7 +156,8 @@ impl Mistake {
     fn error_in(&self, source: &str) -> ParseError {
         let line = source.split('\n').nth(self.line).unwrap_or_default();
         let column = line.chars().take(self.column).map(|c| count(c.len_utf16())).sum();
-        ParseError { line: count(self.line) + 1, column, message: self.message.clone() }
+        let message = self.message.clone();
+        ParseError { line: count(self.line) + 1, column, message, line_end: None }
     }
 }
 

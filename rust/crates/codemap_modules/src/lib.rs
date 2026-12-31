@@ -11,11 +11,13 @@ mod door;
 mod export_graph;
 mod fingerprint;
 mod framework_names;
+mod go;
 mod gone;
 mod import_folders;
 mod imports;
 mod inputs;
 mod json;
+mod language;
 mod libraries;
 pub mod load_patterns;
 mod loading_links;
@@ -40,6 +42,7 @@ mod update;
 mod version_range;
 mod workspaces;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -48,25 +51,26 @@ pub use codemap_disk::Planned;
 use codemap_text::js;
 use rusqlite::Connection;
 
-pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, most_frequent};
+pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, SCRIPTS, most_frequent};
 pub use deno::compared_fields;
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use go::{GoModules, is_go_file};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
-pub use imports::folders_on_search_path;
 pub use inputs::{
-    Project, ResolverInputs, find_python_manifests, is_lockfile, is_read_by_name, tsconfigs_behind,
+    Project, ResolverInputs, find_manifests_of, is_lockfile, is_read_by_name, tsconfigs_behind,
 };
+pub use language::{Earlier, GO, Language, LanguageModules, PYTHON, Target};
 pub use loading_links::Brought;
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
 pub use packages::{imported_name, is_manifest};
 pub use python::{
-    BuiltPackage, KeptImports, PackageOfModule, PythonModules, Target, comes_with_python,
-    find_kept_imports,
+    BuiltPackage, KeptImports, PackageOfModule, PythonModules, comes_with_python,
+    find_kept_imports, folders_on_search_path,
 };
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
@@ -114,10 +118,10 @@ impl Modules {
         }
     }
 
-    /// Also follows the imports of files in Python.
+    /// Also follows the imports of files in this language.
     #[must_use]
-    pub fn with_python(mut self, python: Option<Arc<PythonModules>>) -> Self {
-        self.resolver.python = python;
+    pub fn with_language(mut self, modules: Arc<dyn LanguageModules>) -> Self {
+        self.resolver.languages.push(modules);
         self
     }
 
@@ -148,16 +152,16 @@ impl Modules {
         is_known.then_some(name)
     }
 
-    /// Whether `module`, as a file in Python names it, would have been in the file
-    /// `gone`, or below the folder `gone`.
-    pub fn python_module_was_in(&self, file: &str, module: &str, gone: &str) -> bool {
-        let python = self.resolver.python.as_ref();
-        python.is_some_and(|python| python.could_be_in(file, module, gone))
+    /// Whether `module`, as a file names it, would have been in the file `gone`, or
+    /// below the folder `gone`. JavaScript has [`GonePaths`] for that.
+    pub fn module_was_in(&self, file: &str, module: &str, gone: &str) -> bool {
+        let modules = self.resolver.language_of(file);
+        modules.is_some_and(|modules| modules.could_be_in(file, module, gone))
     }
 
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
-        match self.resolver.python_target(file, specifier) {
+        match self.resolver.target_in_language(file, specifier) {
             Some(target) => matches!(target, Target::Package | Target::StandardLibrary),
             None => self.libraries.has(&self.resolver, file, specifier),
         }
@@ -214,6 +218,17 @@ impl Modules {
         cycles::write_cycles(db, exports, |file| self.resolver.keeps_type_imports(file))
     }
 
+    /// Without such a language, `meta` stays as it is.
+    fn store_what_sources_say(&self, db: &Connection) -> rusqlite::Result<BTreeMap<&str, String>> {
+        let said = self.resolver.learn(db)?;
+        if said.is_empty() {
+            db.execute("DELETE FROM meta WHERE key = ?", [SAID_BY_SOURCES])?;
+        } else {
+            set_meta(db, SAID_BY_SOURCES, &serde_json::json!(said).to_string())?;
+        }
+        Ok(said)
+    }
+
     /// Fills `resolution_coverage`, `import_folders`, `tsconfig_files` and
     /// `tracked_manifests` in `meta`, and returns the first, to be shown.
     /// `listed_at` is when the run began to list the files, in milliseconds
@@ -242,10 +257,15 @@ impl Modules {
         inputs: &ResolverInputs,
     ) -> rusqlite::Result<Coverage> {
         let coverage = Coverage::count(db, &self.resolver, &self.libraries)?;
+        self.store_what_sources_say(db)?;
         store_inputs(db, inputs)?;
         Ok(coverage)
     }
 }
+
+/// Has an entry in `meta` for each language whose sources say something about
+/// modules.
+const SAID_BY_SOURCES: &str = "modules_said_by_sources";
 
 fn store_inputs(db: &Connection, inputs: &ResolverInputs) -> rusqlite::Result<()> {
     let list = |paths: &[String]| serde_json::Value::from(paths).to_string();

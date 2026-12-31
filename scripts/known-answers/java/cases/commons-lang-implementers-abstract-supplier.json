@@ -1,0 +1,23 @@
+{
+  "kind": "implementers",
+  "question": "Which types with a name extend or implement `AbstractSupplier` (src/main/java/org/apache/commons/lang3/builder/AbstractSupplier.java) themselves, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=AbstractSupplier,file_path=src/main/java/org/apache/commons/lang3/builder/AbstractSupplier.java,kind=class,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/Strings.java#Builder",
+    "src/main/java/org/apache/commons/lang3/concurrent/AbstractConcurrentInitializer.java#AbstractBuilder",
+    "src/main/java/org/apache/commons/lang3/concurrent/locks/LockingVisitors.java#LVBuilder"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

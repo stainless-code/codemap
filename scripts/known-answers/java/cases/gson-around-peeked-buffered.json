@@ -1,0 +1,27 @@
+{
+  "kind": "text",
+  "question": "Which method is around each line with `PEEKED_BUFFERED`, or which class for the constant itself?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "PEEKED_BUFFERED",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path LIKE 'gson/src/main/%.java' AND symbol_name IS NOT NULL"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.peek",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.nextString",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.nextDouble",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.nextLong",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.nextInt",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader"
+  ],
+  "found": "the text of the files, with the methods of javac 17's parser",
+  "changed": [
+    "2026-12-31, after codemap had answered: the constant is in no method, so its class counts."
+  ]
+}

@@ -69,7 +69,7 @@ pub fn extract(
     depth::with_stack(source, || read(source, path, rows, add_file, wants_clone_tokens, modules))
         .unwrap_or_else(|| {
             let message = "nested too deeply to parse".to_owned();
-            let error = ParseError { line: 1, column: 0, message };
+            let error = ParseError { line: 1, column: 0, message, line_end: None };
             let facts = Facts { errors: vec![error], ..Facts::default() };
             let place = add_file(rows, false);
             facts.add_to(rows, place);
@@ -93,7 +93,8 @@ fn read(
     let (mut facts, docstrings) = walk.finish();
     let errors = parsed.errors().iter().take(MOST_ERRORS).map(|error| {
         let at = lines.position(error.location.start().to_u32());
-        ParseError { line: at.line, column: at.column, message: error.error.to_string() }
+        let message = error.error.to_string();
+        ParseError { line: at.line, column: at.column, message, line_end: None }
     });
     facts.errors = errors.collect();
 

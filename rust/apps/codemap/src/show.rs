@@ -248,5 +248,10 @@ fn block(one: &Match, has_others: bool) -> String {
     let parent = parent.map_or_else(String::new, |parent| format!(" (in {parent})"));
     let code = one.source.as_ref().and_then(|source| source.text.as_ref().or(source.note.as_ref()));
     let code = code.map_or_else(String::new, |code| format!("\n{code}"));
-    format!("{file_path}:{line_start}-{line_end}{stale}{missing}\n  {signature}{parent}{code}")
+    let near = one.syntax_error_line.map_or_else(String::new, |line| {
+        format!(" (syntax error in line {line}: this may be wrong)")
+    });
+    format!(
+        "{file_path}:{line_start}-{line_end}{stale}{missing}{near}\n  {signature}{parent}{code}"
+    )
 }

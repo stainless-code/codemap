@@ -28,9 +28,36 @@ impl<'a> MoreImporters<'a> {
     }
 }
 
-const IMPORTERS: &str = "
-    SELECT DISTINCT d.from_path FROM json_each(?) wanted
-    CROSS JOIN dependencies d ON d.to_path = wanted.value";
+/// Go builds a package as a whole, and tests it with all tests in its folder. A test
+/// concerns no code.
+macro_rules! rest_of_go_package {
+    ($columns:literal) => {
+        concat!(
+            "SELECT ",
+            $columns,
+            " FROM (
+               SELECT f.path, rtrim(f.path, replace(f.path, '/', '')) AS folder,
+                 m.owner_symbol_name AS package
+               FROM json_each(?1) wanted
+               CROSS JOIN files f ON f.path = wanted.value AND f.language = 'go'
+               CROSS JOIN scopes m ON m.file_path = f.path AND m.local_id = 0
+             ) own
+             CROSS JOIN files other ON other.language = 'go'
+               AND other.path >= own.folder AND other.path < own.folder || char(1114111)
+               AND instr(substr(other.path, length(own.folder) + 1), '/') = 0
+             CROSS JOIN scopes m ON m.file_path = other.path AND m.local_id = 0
+             WHERE other.path GLOB '*_test.go'
+               OR own.path NOT GLOB '*_test.go' AND m.owner_symbol_name IS own.package"
+        )
+    };
+}
+
+const IMPORTERS: &str = concat!(
+    "SELECT d.from_path FROM json_each(?1) wanted
+     CROSS JOIN dependencies d ON d.to_path = wanted.value
+     UNION ",
+    rest_of_go_package!("other.path")
+);
 
 /// All files that import `changed`, with the number of steps to them.
 pub fn importers_of(
@@ -65,9 +92,12 @@ pub struct ReachedFile {
     pub unfollowed_import: Option<String>,
 }
 
-const EDGES: &str = "
-    SELECT d.from_path, d.to_path FROM json_each(?) wanted
-    CROSS JOIN dependencies d ON d.to_path = wanted.value";
+const EDGES: &str = concat!(
+    "SELECT d.from_path, d.to_path FROM json_each(?1) wanted
+     CROSS JOIN dependencies d ON d.to_path = wanted.value
+     UNION ALL ",
+    rest_of_go_package!("other.path, own.path")
+);
 
 /// Like the walk along the imports, but a change also concerns those who import
 /// its package without leading to its source. Ends after the step with a goal.

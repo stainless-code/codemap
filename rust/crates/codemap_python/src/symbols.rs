@@ -299,6 +299,7 @@ impl<'a> Walk<'a> {
             scope: around.scope,
             class_scope: (around.kind == AroundKind::Class).then_some(around.scope),
             is_public: false,
+            return_type: None,
             function: None,
         }
     }

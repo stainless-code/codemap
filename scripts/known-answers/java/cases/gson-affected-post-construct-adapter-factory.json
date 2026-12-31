@@ -1,0 +1,18 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in extras/src/main/java/com/google/gson/typeadapters/PostConstructAdapterFactory.java reach, over any number of uses?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "affected",
+      "extras/src/main/java/com/google/gson/typeadapters/PostConstructAdapterFactory.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "extras/src/test/java/com/google/gson/typeadapters/PostConstructAdapterFactoryTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}
