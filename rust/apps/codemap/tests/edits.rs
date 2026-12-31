@@ -207,7 +207,7 @@ fn a_rename_lists_names_in_quotes_behind_an_import_in_a_type() {
     for code in codes {
         let files = [("lib.ts", "export const foo = 1;\n"), ("use.ts", code)];
         let (_folder, said) = rename(&files, &["foo", "bar", "--define-in", "lib.ts"]);
-        let line = code.lines().count();
+        let line = code.matches('\n').count() + 1;
         let expected = format!("1 possible use not renamed — check by hand:\n  - use.ts:{line}");
         assert!(said.contains(&expected), "{code}\n{said}");
     }
