@@ -26,6 +26,7 @@ codemap_impact = { path = "crates/codemap_impact" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
 codemap_mentions = { path = "crates/codemap_mentions" }
+codemap_lockfiles = { path = "crates/codemap_lockfiles" }
 codemap_modules = { path = "crates/codemap_modules" }
 codemap_names = { path = "crates/codemap_names" }
 codemap_plan = { path = "crates/codemap_plan" }
