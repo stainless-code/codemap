@@ -192,6 +192,10 @@ impl Go {
         Ok(())
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
     pub(crate) fn has(&self, file: File) -> bool {
         self.files.contains_key(&file)
     }

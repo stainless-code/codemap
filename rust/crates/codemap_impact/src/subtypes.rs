@@ -10,7 +10,8 @@ const SUBTYPES: &str = "
   FROM json_each(?) base
   CROSS JOIN type_heritage h ON h.base_symbol_id = base.value
   LEFT JOIN symbols s ON s.name = h.child_name AND s.file_path = h.child_file_path
-    AND s.class_scope_id = h.child_class_scope_id AND s.kind IN ('class', 'interface')
+    AND s.class_scope_id IS nullif(h.child_class_scope_id, 0)
+    AND s.kind IN ('class', 'interface', 'struct', 'type')
   ORDER BY h.child_file_path, h.child_line_start";
 
 /// What extends or implements the targets, step by step.

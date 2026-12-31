@@ -3,6 +3,7 @@
 mod bindings;
 mod calls;
 mod heritage;
+mod implementers;
 mod index;
 mod reach;
 mod sql;
@@ -39,7 +40,8 @@ impl<'db> Names<'db> {
 
     /// Fills the bases in `type_heritage`.
     pub fn resolve_heritage(&mut self) -> rusqlite::Result<()> {
-        heritage::resolve(self.db, &mut self.index, &mut self.texts, &Chosen::ALL)
+        heritage::resolve(self.db, &mut self.index, &mut self.texts, &Chosen::ALL)?;
+        implementers::resolve(self.db, &mut self.index, &mut self.texts)
     }
 
     /// Fills the targets in `calls`, and `call_sources`.
@@ -86,7 +88,12 @@ impl<'db> ChangedNames<'db> {
     /// Updates the bases in `type_heritage`.
     pub fn resolve_heritage(&mut self) -> rusqlite::Result<()> {
         let files = Chosen::only(self.reach.heritage.iter().map(String::as_str));
-        heritage::resolve(self.db, &mut self.index, &mut self.texts, &files)
+        heritage::resolve(self.db, &mut self.index, &mut self.texts, &files)?;
+        let mut changed = self.reach.heritage.iter().chain(&self.reach.bindings);
+        if changed.any(|path| path.ends_with(".go")) {
+            implementers::resolve(self.db, &mut self.index, &mut self.texts)?;
+        }
+        Ok(())
     }
 
     /// Updates the targets in `calls`, and `call_sources`. `is_library` is that

@@ -2,7 +2,7 @@
 //! too, because only it knows what a name in them means.
 
 /// Behind the bracket that closes the one at the start.
-fn end_of_brackets(text: &str) -> usize {
+pub fn end_of_brackets(text: &str) -> usize {
     let mut depth = 0_usize;
     for (at, sign) in text.char_indices() {
         match sign {
@@ -19,7 +19,7 @@ fn end_of_brackets(text: &str) -> usize {
     text.len()
 }
 
-fn end_of_name(text: &str) -> usize {
+pub fn end_of_name(text: &str) -> usize {
     text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len())
 }
 
@@ -147,18 +147,37 @@ pub fn result(text: &str, place: usize) -> Option<&str> {
     if !is_list {
         return (place == 0).then_some(text);
     }
-    let parts = split(&text[1..text.len() - 1]);
-    // In `(a, b int)`, both are an `int`.
-    let typ = |part: &'_ str| -> Option<usize> {
+    types_in(&text[1..text.len() - 1]).get(place).copied()
+}
+
+/// The type of each one in `a, b int, rest ...string`, or in `int, error`.
+pub fn types_in(list: &str) -> Vec<&str> {
+    // Where the type starts, behind a name.
+    let behind_name = |part: &str| -> Option<usize> {
         let end = end_of_name(part);
         let is_word = matches!(&part[..end], "chan" | "func" | "map" | "struct" | "interface");
         (end > 0 && !is_word && part[end..].starts_with(' ')).then_some(end + 1)
     };
-    let part = *parts.get(place)?;
-    if parts.iter().any(|part| typ(part).is_some()) {
-        return parts[place..].iter().find_map(|part| typ(part).map(|start| part[start..].trim()));
+    let mut parts = split(list);
+    if parts.iter().any(|part| behind_name(part).is_some()) {
+        // In `a, b int`, both are an `int`.
+        let mut last = "";
+        for part in parts.iter_mut().rev() {
+            if let Some(start) = behind_name(part) {
+                last = part[start..].trim();
+            }
+            *part = last;
+        }
     }
-    Some(part)
+    parts
+}
+
+/// Whether a `type Set[K comparable] struct` is made with other types.
+pub fn has_parameters(signature: &str) -> bool {
+    let name = signature.strip_prefix("type ").unwrap_or(signature);
+    let rest = &name[end_of_name(name)..];
+    // `type List []Item` has a space there.
+    rest.starts_with('[')
 }
 
 /// At the commas that aren't in brackets.

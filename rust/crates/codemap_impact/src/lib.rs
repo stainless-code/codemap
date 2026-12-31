@@ -10,6 +10,7 @@ mod coverage;
 mod explore;
 mod folders;
 mod glob;
+mod go_types;
 mod languages;
 mod left_out;
 mod line_code;
