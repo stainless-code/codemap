@@ -774,6 +774,20 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A call with a type around the name is a call",
+    added: { calls: (_, hasTwin) => !hasTwin },
+  },
+  {
+    name: "What a tagged template gives is a result",
+    columns: Object.fromEntries(
+      ["symbols.value_type", "calls.receiver_type"].map((column) => [
+        column,
+        (before: unknown, after: unknown) =>
+          before === null && /^\[.*,\[\][\],]/.test(String(after)),
+      ]),
+    ),
+  },
+  {
     name: "`typeof name` in a type is marked",
     columns: {
       "references.is_qualifier": (before, after, { kind }) =>
