@@ -118,6 +118,13 @@ pub fn other_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'
     Ok(find_language(db, path)?.map(|language| language.shown))
 }
 
+/// `Go` for a file that `move` can't give a new place, because nobody would correct the
+/// others.
+pub fn unmoved_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static str>> {
+    let language = find_language(db, path)?.filter(|language| !language.is_moved);
+    Ok(language.map(|language| language.shown))
+}
+
 /// Whether the index knows who imports a file that isn't JavaScript.
 pub fn is_followed(db: &Connection, path: &str) -> rusqlite::Result<bool> {
     Ok(find_language(db, path)?.is_some_and(|language| language.is_followed))
@@ -138,13 +145,6 @@ pub fn followed_languages(db: &Connection) -> rusqlite::Result<String> {
 
 fn is_read(db: &Connection, language: &Language) -> rusqlite::Result<bool> {
     db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([language.name])
-}
-
-/// `Go` for a file that `move` can't give a new place, because nobody would correct the
-/// others.
-pub fn unmoved_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static str>> {
-    let language = find_language(db, path)?.filter(|language| !language.is_moved);
-    Ok(language.map(|language| language.shown))
 }
 
 fn find_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static Language>> {
