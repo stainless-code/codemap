@@ -13,11 +13,13 @@ use std::path::Path;
 use codemap_text::DENO_CONFIGS;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use serde_json::Value;
 
 use crate::deno;
 use crate::json::{self, Object};
 use crate::manifest::DEPENDENCY_FIELDS;
 use crate::paths::name_of;
+use crate::workspaces::pnpm_patterns;
 pub(crate) use lockfile::LOCKFILES;
 
 use facts::PackageFacts;
@@ -46,6 +48,10 @@ impl ManifestFile {
 
     fn name(&self) -> Option<&str> {
         self.fields.get("name")?.as_str()
+    }
+
+    fn is_marked_private(&self) -> bool {
+        self.fields.get("private") == Some(&Value::Bool(true))
     }
 }
 
@@ -113,13 +119,23 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
         .filter(|path| is_manifest(path) && !is_beside_another_config(path, &files))
         .filter_map(|path| Some((path.clone(), ManifestFile::read(root, path)?)))
         .collect();
+    let is_workspace = is_private_workspace(root, &manifests);
     for manifest in manifests.values() {
-        entries::write_entries(db, manifest, &files)?;
+        entries::write_entries(db, manifest, &files, is_workspace)?;
     }
     let sought = write_declared(db, root, &manifests)?;
     let is_indexed = |path: &str| files.contains(path);
     let configs = files.iter().filter(|path| config_files::is_config_file(path, is_indexed));
     write_mentions(db, root, configs, &manifests, &sought)
+}
+
+/// Whether the project itself is no package, but holds some. pnpm has its settings
+/// in the same file as its list of packages.
+fn is_private_workspace(root: &Path, manifests: &Manifests) -> bool {
+    manifests.get("package.json").is_some_and(|manifest| {
+        manifest.is_marked_private()
+            && (manifest.fields.contains_key("workspaces") || !pnpm_patterns(root).is_empty())
+    })
 }
 
 fn write_declared(

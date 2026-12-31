@@ -145,6 +145,21 @@ open_calls AS MATERIALIZED (
   WHERE callee_resolution_kind = 'unresolved' AND provenance IS NOT 'creates'
   GROUP BY callee_name
 ),
+-- Files that name a function without a call: they import it, or pass it on.
+named(module, name, place) AS MATERIALIZED (
+  SELECT module, name, MIN(place)
+  FROM (
+    SELECT i.resolved_path AS module, p.imported_name AS name, p.file_path || ':' || p.line AS place
+    FROM import_specifiers p CROSS JOIN imports i ON i.id = p.import_id AND i.resolved_path IS NOT NULL
+    WHERE p.kind IN ('named', 'default')
+    UNION ALL
+    SELECT re_export_resolved_path, re_export_imported_name, file_path || ':' || line_start
+    FROM exports
+    WHERE is_re_export = 1 AND re_export_resolved_path IS NOT NULL
+      AND re_export_imported_name IS NOT NULL AND kind <> 'internal'
+  )
+  GROUP BY module, name
+),
 uncalled AS MATERIALIZED (
   SELECT
     s.id, s.name, s.file_path, s.line_start, s.is_default_export,
@@ -173,7 +188,12 @@ uncalled AS MATERIALIZED (
       -- `Shapes.draw()` for `namespace Shapes { export function draw() {} }`
       SELECT MIN(r.file_path || ':' || r.line_start) FROM "references" r
       WHERE r.name = s.name AND r.kind = 'member'
-    )) AS open_call
+    )) AS open_call,
+    (
+      SELECT MIN(n.place) FROM named n
+      WHERE n.module = s.file_path
+        AND n.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name))
+    ) AS named_at
   FROM symbols s
   CROSS JOIN params p
   LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
@@ -244,6 +264,7 @@ judged AS MATERIALIZED (
       WHEN open_call IS NOT NULL THEN 'called_on_unknown_object'
       WHEN outside IS NOT NULL THEN substr(outside, 2, instr(outside, ' ') - 2)
       WHEN same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL THEN 'loaded_by_computed_name'
+      WHEN named_at IS NOT NULL THEN 'imported_not_called'
       ELSE 'no_use_found'
     END AS why
   FROM (
@@ -267,7 +288,7 @@ judged AS MATERIALIZED (
 ranked AS MATERIALIZED (
   SELECT *,
     CASE
-      WHEN why = 'no_use_found' THEN 0
+      WHEN why IN ('no_use_found', 'imported_not_called') THEN 0
       WHEN why = uncertain_why THEN iif(uncertain = 'possibly', 1, 2)
       WHEN why IN ('called_on_unknown_object', 'file_not_imported', 'passed_on') THEN 1
       WHEN why = 'loaded_by_computed_name' AND outside IS NULL THEN 1
@@ -284,6 +305,7 @@ SELECT
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
     WHEN r.why = 'called_on_unknown_object' THEN r.open_call
+    WHEN r.why = 'imported_not_called' THEN r.named_at
     WHEN r.why = 'loaded_by_computed_name' AND r.rank = 1 THEN ifnull(r.asked_at, r.open_load)
     WHEN r.outside IS NOT NULL THEN nullif(substr(r.outside, instr(r.outside, ' ') + 1), '')
   END AS seen_at,

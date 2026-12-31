@@ -81,7 +81,7 @@ it.each(presets)(
       mkdirSync(join(root, "src/ui"));
       writeFileSync(
         join(root, "src/ui/old.ts"),
-        "/** @deprecated */\nexport const old = 1;\n",
+        "/** @deprecated */\nexport const old = 1;\nexport const never = 2;\n",
       );
       mkdirSync(join(root, "src/server"));
       writeFileSync(join(root, "src/server/db.ts"), "export const db = 1;\n");

@@ -361,13 +361,13 @@ Columns: `file_path`, `line_number`, `package`, `is_type_only`, `is_resolved`
 
 ### declared_packages
 
-What each `package.json` declares, and which packages the `imports` of a `deno.json` or `deno.jsonc` name.
+What each `package.json` declares.
 
 Columns: `declared_in`, `package`, `kind`, `version`, `imported_as`, `short_name`, `commands`, `required_peers`
 
 | Column | Meaning |
 | --- | --- |
-| `declared_in` | The `package.json`, `deno.json` or `deno.jsonc` |
+| `declared_in` | The `package.json` |
 | `commands` | Commands of the installed package, as JSON |
 
 ### package_mentions
@@ -382,7 +382,7 @@ Columns: `file_path`, `package`, `line_number`, `word`, `is_possible`
 
 ### package_entries
 
-The files that a `package.json`, `deno.json` or `deno.jsonc` offers to others.
+The files that a `package.json` offers to others.
 
 Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_path`
 
@@ -390,7 +390,7 @@ Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_p
 
 ### test_suites
 
-Each `describe`, `it`, `test` and `Deno.test`.
+Each `describe`, `it` and `test`.
 
 Columns: `id`, `file_path`, `name`, `kind`, `line_start`, `line_end`, `parent_suite_id`, `is_skipped`, `is_only`, `is_todo`, `is_conditional`, `framework`
 
