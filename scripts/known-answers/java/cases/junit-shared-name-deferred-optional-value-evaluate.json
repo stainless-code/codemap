@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `DeferredOptionalValue.evaluate` (junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "DeferredOptionalValue.evaluate",
+      "--in",
+      "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#DeferredOptionalValue.isPresent"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

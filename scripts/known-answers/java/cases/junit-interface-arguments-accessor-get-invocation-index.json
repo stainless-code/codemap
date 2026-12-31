@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `ArgumentsAccessor.getInvocationIndex` of this interface (junit-jupiter-params/src/main/java/org/junit/jupiter/params/aggregator/ArgumentsAccessor.java), with tests? A call of a class that implements it isn't one of the interface.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ArgumentsAccessor.getInvocationIndex",
+      "--in",
+      "junit-jupiter-params/src/main/java/org/junit/jupiter/params/aggregator/ArgumentsAccessor.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "jupiter-tests/src/test/java/org/junit/jupiter/params/aggregator/AggregatorIntegrationTests.java#AggregatorIntegrationTests.argumentsAccessorInvocationIndex"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

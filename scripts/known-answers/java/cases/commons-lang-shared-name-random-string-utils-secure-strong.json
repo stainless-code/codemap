@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `RandomStringUtils.secureStrong` (src/main/java/org/apache/commons/lang3/RandomStringUtils.java), with tests? Other types have a method with this name too.",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "RandomStringUtils.secureStrong",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/RandomStringUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/test/java/org/apache/commons/lang3/RandomStringUtilsTest.java#RandomStringUtilsTest.randomProvider"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}
