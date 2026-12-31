@@ -8,14 +8,14 @@ mod wanted;
 
 use std::cell::RefCell;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::place::Place;
 use crate::sql::{json, rows};
 pub use all::{ModuleObjectUse, all_module_object_uses};
-use queries::{LOCAL_REFERENCES, LOCALS, MEMBERS};
+use queries::{LOCAL_REFERENCES, LOCALS, MEMBERS, PATHS};
 use wanted::Wanted;
 
 /// A use that can't be told: the whole object is handed on.
@@ -141,6 +141,21 @@ struct Known {
 impl<'db> ModuleObjectSearch<'db> {
     pub(crate) fn new(db: &'db Connection) -> Self {
         Self { db, known: RefCell::default() }
+    }
+
+    /// Each symbol with a module that has it, and the name there: its own, or that
+    /// of the object that holds it.
+    pub(crate) fn names_in_modules(
+        &self,
+        symbol_ids: &[i64],
+    ) -> rusqlite::Result<IndexSet<(i64, String, String)>> {
+        let first = |path: String| path.split('.').next().unwrap_or_default().to_owned();
+        self.db
+            .prepare_cached(&PATHS)?
+            .query_map([json(symbol_ids)], |row| {
+                Ok((row.get(0)?, row.get(1)?, first(row.get(2)?)))
+            })?
+            .collect()
     }
 
     pub(crate) fn find(&self, symbol_ids: &[i64]) -> rusqlite::Result<ModuleObjectUses> {

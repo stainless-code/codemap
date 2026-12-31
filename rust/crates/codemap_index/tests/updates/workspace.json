@@ -227,5 +227,29 @@
   ],
   "app/use-rules.ts": [
     "import type { Docs, Inner } from \"./typings/rules\";\nexport class Rule implements Docs, Inner {}"
-  ]
+  ],
+  "app/keys.ts": [
+    "export enum Key { Go = \"go\", Stop = \"stop\" }\nexport const other = 1;",
+    "export enum Key { Go = \"stop\", Stop = \"go\" }\nexport const other = 1;"
+  ],
+  "app/robot.ts": [
+    "import { Key } from \"./keys\";\nexport class Robot { go() {} stop() {} }\nexport function start(robot: Robot) { robot[Key.Go](); }"
+  ],
+  "app/whole/lib.ts": [
+    "export function target() {}\nexport function same() {}",
+    "export function same() {}\nexport const target = 1;"
+  ],
+  "app/whole/other.ts": ["export function target() {}"],
+  "app/whole/barrel.ts": [
+    "export * as whole from \"./lib\";",
+    "export * as whole from \"./other\";"
+  ],
+  "app/whole/use.ts": [
+    "import { whole } from \"./barrel\";\nexport function go() { whole.target(); whole.same(); }"
+  ],
+  "app/ring/a.ts": [
+    "import { b } from \"./b\";\nexport type B = typeof b;\nexport const a = 1;",
+    "import { b } from \"./b\";\nexport type B = typeof b;\nexport const a = b;"
+  ],
+  "app/ring/b.ts": ["import { a } from \"./a\";\nexport const b = a + 1;"]
 }

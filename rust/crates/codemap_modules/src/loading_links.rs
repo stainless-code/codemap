@@ -22,12 +22,20 @@ pub(crate) fn loading_links(
     let mut loading = FxHashSet::default();
     // A declaration, and the links that bring it.
     let mut brought: Vec<((String, String), Link)> = Vec::new();
-    for (link, name) in brought_names(db, links.iter().map(|(from, _)| from.as_str()))? {
+    let mut only_types = Vec::new();
+    for Brought { link, name, is_only_in_types } in
+        brought_names(db, links.iter().map(|(from, _)| from.as_str()))?
+    {
         if !links.contains(&link) || loading.contains(&link) {
             continue;
         }
+        let is_typescript = ends_with_one(&link.0, &TYPESCRIPT);
+        if is_typescript && is_only_in_types {
+            only_types.push(link);
+            continue;
+        }
         let origin = name
-            .filter(|_| ends_with_one(&link.0, &TYPESCRIPT))
+            .filter(|_| is_typescript)
             .and_then(|name| exports.find_origin(&link.1, &name))
             .filter(|origin| !origin.is_truncated);
         match origin {
@@ -41,11 +49,15 @@ pub(crate) fn loading_links(
         }
     }
     let types = types_in(db, brought.iter().map(|((file, _), _)| file.as_str()))?;
-    let (only_types, values): (Vec<_>, Vec<_>) =
-        brought.into_iter().partition(|(declaration, _)| types.contains(declaration));
-    loading.extend(values.into_iter().map(|(_, link)| link));
+    for (declaration, link) in brought {
+        if types.contains(&declaration) {
+            only_types.push(link);
+        } else {
+            loading.insert(link);
+        }
+    }
     let mut keeping: FxHashMap<String, bool> = FxHashMap::default();
-    for (_, link) in only_types {
+    for link in only_types {
         let is_kept =
             *keeping.entry(link.0.clone()).or_insert_with_key(|file| keeps_type_imports(file));
         if is_kept {
@@ -55,26 +67,49 @@ pub(crate) fn loading_links(
     Ok(loading)
 }
 
-/// Without a name: the whole module.
+/// What an import or a re-export brings.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Brought {
+    pub(crate) link: Link,
+    /// Nothing for the whole module.
+    pub(crate) name: Option<String>,
+    /// `import { api } from "./api"; type Api = typeof api;`
+    pub(crate) is_only_in_types: bool,
+}
+
 pub(crate) fn brought_names<'a>(
     db: &Connection,
     importers: impl Iterator<Item = &'a str>,
-) -> rusqlite::Result<Vec<(Link, Option<String>)>> {
+) -> rusqlite::Result<Vec<Brought>> {
     db.prepare(
-        "WITH importer(path) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+        r#"WITH importer(path) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
          SELECT i.file_path, i.resolved_path,
-                CASE s.kind WHEN 'named' THEN s.imported_name END
+                CASE s.kind WHEN 'named' THEN s.imported_name END,
+                EXISTS (
+                  SELECT 1 FROM "references" r
+                  WHERE r.name = s.local_name AND r.file_path = s.file_path
+                    AND r.kind = 'value' AND r.is_qualifier = 1
+                ) AND NOT EXISTS (
+                  SELECT 1 FROM "references" r
+                  WHERE r.name = s.local_name AND r.file_path = s.file_path
+                    AND r.kind IN ('value', 'jsx') AND r.is_qualifier = 0
+                    AND NOT (r.line_start = s.line
+                      AND r.column_start BETWEEN s.column_start AND s.column_end)
+                )
          FROM importer CROSS JOIN imports i ON i.file_path = importer.path
          LEFT JOIN import_specifiers s ON s.import_id = i.id
          WHERE i.is_type_only = 0 AND i.kind <> 'lazy' AND i.resolved_path IS NOT NULL
            AND s.is_type_only IS NOT 1
          UNION
-         SELECT e.file_path, e.re_export_resolved_path, e.re_export_imported_name
+         SELECT e.file_path, e.re_export_resolved_path, e.re_export_imported_name, 0
          FROM importer CROSS JOIN exports e ON e.file_path = importer.path
          WHERE e.is_re_export = 1 AND e.is_type_only = 0
-           AND e.re_export_resolved_path IS NOT NULL",
+           AND e.re_export_resolved_path IS NOT NULL"#,
     )?
-    .query_map([json_list(importers)], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))?
+    .query_map([json_list(importers)], |row| {
+        let link = (row.get(0)?, row.get(1)?);
+        Ok(Brought { link, name: row.get(2)?, is_only_in_types: row.get(3)? })
+    })?
     .collect()
 }
 

@@ -51,7 +51,7 @@ pub use module_objects::{
     find_module_object_uses,
 };
 pub use place::Place;
-pub use possible_calls::{NotChecked, PossibleCallPlace, PossibleCalls};
+pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};
 pub use snippets::{Snippet, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use target_kind::PropertyKind;
