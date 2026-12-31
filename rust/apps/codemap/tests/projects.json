@@ -155,7 +155,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -312,7 +312,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -379,7 +379,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -484,7 +484,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -583,7 +583,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -684,7 +684,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -754,7 +754,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -969,7 +969,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1231,7 +1231,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1476,7 +1476,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1557,7 +1557,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1626,7 +1626,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1724,7 +1724,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -1888,7 +1888,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2003,7 +2003,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2103,7 +2103,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2174,7 +2174,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2266,7 +2266,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2371,7 +2371,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2451,7 +2451,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2562,7 +2562,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -2676,7 +2676,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -3614,7 +3614,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -4710,6 +4710,26 @@
       },
       {
         "before": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",0,\"export\",\".\",\"packages/app/src/main.ts\"]"
+        },
+        "after": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",1,\"export\",\".\",\"packages/app/src/main.ts\"]"
+        }
+      },
+      {
+        "before": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",0,\"package\",null,null]"
+        },
+        "after": {
+          "table": "package_entries",
+          "row": "[\"packages/app/package.json\",\"@w/app\",1,\"package\",null,null]"
+        }
+      },
+      {
+        "before": {
           "table": "symbols",
           "row": "[13,\"packages/app/src/tools.ts\",\"work\",\"param\",2,2,\"work\",0,0,null,null,null,\"run\",null,null,null,2,23,27,1,null,null,null,null,0,0,null,null,null,null]"
         },
@@ -5175,7 +5195,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -5469,7 +5489,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -6022,7 +6042,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -6553,7 +6573,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -6797,7 +6817,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -7195,7 +7215,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -7782,7 +7802,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -8426,7 +8446,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -9245,7 +9265,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -9798,7 +9818,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -9920,7 +9940,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -10139,7 +10159,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",
@@ -11031,7 +11051,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"57\"]"
+          "row": "[\"schema_version\",\"58\"]"
         },
         {
           "table": "meta",

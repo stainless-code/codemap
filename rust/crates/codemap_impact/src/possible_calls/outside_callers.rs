@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{OpenCalls, WalkStep};
+use super::{Importable, OpenCalls, WalkStep};
 use crate::place::Place;
 use crate::sql::{is_zero, json, rows};
 
@@ -37,8 +37,16 @@ pub enum Outsider {
     Language,
     Decorator,
     ClassDecorator,
+    /// It gets the class as the type of a parameter or a property.
+    DecoratedType,
     Extends,
     Implements,
+    /// A published package offers it.
+    Package,
+    /// A framework or a tool finds its file by the name, or a person starts it.
+    EntryFile,
+    /// Nothing in the index imports its file, so something else may load it.
+    FileNotImported,
 }
 
 impl OutsideCaller {
@@ -63,6 +71,18 @@ impl OutsideCaller {
             Outsider::ClassDecorator => {
                 format!("the decorator `@{who}` in {place} gets `{class}` and may {call} `{name}`")
             }
+            Outsider::DecoratedType => format!(
+                "the decorator `@{who}` in {place} is on something of this type, and may {call} `{name}`"
+            ),
+            Outsider::Package => format!(
+                "the package `{who}` offers `{name}` in {place}, and code outside of the project may {call} it"
+            ),
+            Outsider::EntryFile => format!(
+                "`{who}` is a file that a framework, a tool or a person starts, which may {call} `{name}`"
+            ),
+            Outsider::FileNotImported => format!(
+                "nothing that codemap reads imports `{who}`, and what else loads it may {call} `{name}`"
+            ),
             Outsider::Extends if who == "(expression)" => format!(
                 "`{class}` in {place} extends a class that codemap can't follow, which may {call} `{name}`"
             ),
@@ -118,6 +138,7 @@ pub(super) fn find(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Vec<Ou
         let by = match row.get_ref(1)?.as_str()? {
             "decorator" => Outsider::Decorator,
             "class_decorator" => Outsider::ClassDecorator,
+            "decorated_type" => Outsider::DecoratedType,
             "extends" => Outsider::Extends,
             _ => Outsider::Implements,
         };
@@ -145,4 +166,59 @@ pub(super) fn find(db: &Connection, open: &OpenCalls) -> rusqlite::Result<Vec<Ou
     }
     found.extend(by_name.into_values());
     Ok(found)
+}
+
+const PACKAGES: &str = "
+  SELECT p.package_name, p.file_path
+  FROM json_each(?) module CROSS JOIN package_entries p ON p.file_path = module.value
+  WHERE p.kind = 'export' AND p.is_private = 0 AND p.package_name IS NOT NULL
+  ORDER BY module.key LIMIT 1";
+
+const ENTRY_FILES: &str = "
+  SELECT path FROM framework_entry_files WHERE path IN (SELECT value FROM json_each(?))
+  ORDER BY path LIMIT 1";
+
+const FILES_NOT_IMPORTED: &str = "
+  SELECT module.value FROM json_each(?) module
+  WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = module.value)
+    AND NOT EXISTS (SELECT 1 FROM dynamic_imports d WHERE d.resolved_path = module.value)
+  ORDER BY module.key LIMIT 1";
+
+/// Whether something that isn't in the index can import the target. Only worth the
+/// time if nobody else may call it.
+pub(super) fn find_importers(
+    db: &Connection,
+    open: &OpenCalls,
+    importables: &[Importable],
+) -> rusqlite::Result<Vec<OutsideCaller>> {
+    let targets: Vec<_> = importables.iter().filter(|one| one.is_target).collect();
+    let Some(first) = targets.first().filter(|_| !open.has_certain_caller) else {
+        return Ok(Vec::new());
+    };
+    let ids: Vec<_> = targets.iter().map(|one| one.symbol_id).collect();
+    let found = open.module_objects.names_in_modules(&ids)?;
+    let modules = json(&found.iter().map(|(_, module, _)| module).collect::<Vec<_>>());
+    let caller = |by, who, place| OutsideCaller {
+        name: open.steps[first.step].name.clone(),
+        by,
+        who,
+        class: None,
+        place,
+        more: 0,
+        is_property: false,
+    };
+    let packages: Vec<(String, String)> =
+        rows(db, PACKAGES, [&modules], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    if let Some((package, file)) = packages.into_iter().next() {
+        return Ok(vec![caller(Outsider::Package, package, Some(file))]);
+    }
+    for (by, sql) in
+        [(Outsider::EntryFile, ENTRY_FILES), (Outsider::FileNotImported, FILES_NOT_IMPORTED)]
+    {
+        let files: Vec<String> = rows(db, sql, [&modules], |row| row.get(0))?;
+        if let Some(file) = files.into_iter().next() {
+            return Ok(vec![caller(by, file, None)]);
+        }
+    }
+    Ok(Vec::new())
 }

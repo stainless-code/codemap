@@ -92,14 +92,28 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    let Ok(snapshot) = look(db, config)? else { return Ok(State::Unusable) };
+    let (Ok(snapshot), tree) = look_with_tree(db, config)? else { return Ok(State::Unusable) };
     let stored = snapshot.stored.as_ref();
     let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok(State::Behind(Box::new(snapshot)))
     } else {
+        note_the_folders(config, tree.as_ref());
         Ok(State::Current { commit: snapshot.commit })
+    }
+}
+
+/// Git opens all folders already, and this does it once more. So it is only for a look
+/// that somebody remembers: one that found nothing to do.
+fn note_the_folders(config: &Config, tree: Option<&GitTree>) {
+    if !codemap_disk::is_noting() {
+        return;
+    }
+    match tree {
+        Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
+        Some(_) => codemap_disk::doubt(),
+        None => look_at_folders(config, &[]),
     }
 }
 
@@ -149,13 +163,6 @@ pub(crate) fn look_with_tree(
         }
     });
     let seen = seen?;
-    if codemap_disk::is_noting() {
-        match &tree {
-            Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
-            Some(_) => codemap_disk::doubt(),
-            None => look_at_folders(config, &[]),
-        }
-    }
     let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
     let (known_to_git, manifests) = match &tree {
         Some(tree) => (&tree.files, tree.manifests.clone()),

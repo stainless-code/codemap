@@ -5,87 +5,52 @@ WITH RECURSIVE params(path_prefix, row_limit, include_uncertain) AS (
 unlinked AS MATERIALIZED (
   SELECT path FROM unlinked_files
 ),
-links(from_path, to_path) AS MATERIALIZED (
-  SELECT d.from_path, d.to_path
-  FROM unlinked u CROSS JOIN dependencies d ON d.to_path = u.path
-  UNION
-  SELECT named_in, path FROM file_mentions WHERE is_note = 0 AND is_string = 0
+-- What leads to a file that no entry file reaches. All that is in use is the one
+-- place ''. A string in code only has the path.
+links(from_path, to_path, is_string, place) AS MATERIALIZED (
+  SELECT iif(f.path IS NULL, '', l.from_path), l.to_path, l.is_string, l.place
+  FROM (
+    SELECT d.from_path, d.to_path, 0 AS is_string, NULL AS place
+    FROM unlinked u CROSS JOIN dependencies d ON d.to_path = u.path
+    UNION ALL
+    SELECT named_in, path, is_string, named_in || ':' || line_start
+    FROM file_mentions
+    WHERE is_note = 0
+  ) l
+  LEFT JOIN unlinked f ON f.path = l.from_path
 ),
-reached(path) AS (
-  SELECT to_path FROM links WHERE from_path NOT IN (SELECT path FROM unlinked)
+-- From what is in use to what it loads, and from files that something else may
+-- load to what they load. SQLite expands a CTE again for each place that names it,
+-- so this is one walk.
+walk(path, used, why, seen_at) AS (
+  SELECT '', 'yes', NULL, NULL
   UNION
-  SELECT file_path FROM suppressions WHERE recipe_id = 'unreached-files' AND line_number = 0
+  SELECT file_path, 'yes', NULL, NULL
+  FROM suppressions WHERE recipe_id = 'unreached-files' AND line_number = 0
   UNION
-  SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
-),
--- The package of each file.
-packages(manifest, folder) AS MATERIALIZED (
-  SELECT path, substr(path, 1, length(path) - length('package.json'))
-  FROM files WHERE '/' || path GLOB '*/package.json'
-),
--- With one MAX, SQLite takes the other columns from the same row.
-homes(path, manifest, folder, depth) AS MATERIALIZED (
-  SELECT u.path, p.manifest, p.folder, MAX(length(p.folder))
-  FROM unlinked u CROSS JOIN packages p ON substr(u.path, 1, length(p.folder)) = p.folder
-  GROUP BY u.path
-),
--- Something reaches these, and they are no config.
-code_in_use(path) AS NOT MATERIALIZED (
-  SELECT f.path FROM files f
-  WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-    AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
-    AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
-    AND f.path NOT IN (SELECT path FROM unlinked)
-),
-started(manifest) AS MATERIALIZED (
-  SELECT manifest FROM homes WHERE path IN (SELECT path FROM reached)
+  SELECT file_path, used, why, seen_at FROM uncertain_uses WHERE name = '*'
   UNION
-  SELECT h.manifest
-  FROM (SELECT DISTINCT manifest, folder FROM homes) h
-  WHERE EXISTS (
-    SELECT 1 FROM code_in_use f
-    -- The paths in a folder sort between "folder/" and "folder0".
-    WHERE f.path > h.folder AND f.path < iif(h.folder = '', '~', rtrim(h.folder, '/') || '0')
-      AND NOT EXISTS (
-        SELECT 1 FROM packages p
-        WHERE length(p.folder) > length(h.folder) AND substr(f.path, 1, length(p.folder)) = p.folder
-      )
-  )
-),
--- Files that something else may load, and what they load.
-doubtful(path, used, why, seen_at) AS (
-  SELECT c.file_path, c.used, c.why, c.seen_at
-  FROM uncertain_uses c
-  WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
-  UNION
-  -- Codemap doesn't know who starts the package, so this says nothing about the file.
-  -- If it knows no start at all, the list is still the best that there is.
-  SELECT path, 'possibly', 'package_without_start', manifest
-  FROM homes
-  WHERE manifest NOT IN (SELECT manifest FROM started) AND path NOT GLOB '*.py'
-    AND (EXISTS (SELECT 1 FROM started) OR EXISTS (SELECT 1 FROM code_in_use))
-  UNION
-  -- Code that is in use has its path in a string.
-  SELECT m.path, 'possibly', 'named_in_text', m.named_in || ':' || m.line_start
-  FROM file_mentions m
-  WHERE m.is_string = 1 AND m.is_note = 0
-    AND (m.named_in NOT IN (SELECT path FROM unlinked) OR m.named_in IN (SELECT path FROM reached))
-  UNION
-  SELECT l.to_path, d.used, d.why, d.seen_at FROM doubtful d CROSS JOIN links l ON l.from_path = d.path
+  SELECT l.to_path,
+    iif(l.is_string = 1, 'possibly', w.used),
+    iif(l.is_string = 1, 'named_in_text', w.why),
+    iif(l.is_string = 1, l.place, w.seen_at)
+  FROM walk w CROSS JOIN links l ON l.from_path = w.path
+  WHERE l.is_string = 0 OR w.used = 'yes'
   UNION
   -- Python runs the package around a module first.
-  SELECT u.path, d.used, d.why, d.seen_at
-  FROM doubtful d
-  CROSS JOIN unlinked u ON u.path = rtrim(
-      iif(d.path GLOB '*/__init__.py', substr(d.path, 1, length(d.path) - 12), d.path),
-      replace(iif(d.path GLOB '*/__init__.py', substr(d.path, 1, length(d.path) - 12), d.path), '/', '')
-    ) || '__init__.py'
-  WHERE d.path GLOB '*.py'
+  SELECT rtrim(
+      iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path),
+      replace(iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path), '/', '')
+    ) || '__init__.py', used, why, seen_at
+  FROM walk
+  WHERE path GLOB '*.py' AND used != 'yes'
 ),
-doubts AS MATERIALIZED (
+known AS MATERIALIZED (
   SELECT path, used, why, seen_at,
-    ROW_NUMBER() OVER (PARTITION BY path ORDER BY why = 'package_without_start', seen_at IS NULL, seen_at, used DESC, why) AS position
-  FROM doubtful
+    ROW_NUMBER() OVER (
+      PARTITION BY path ORDER BY used != 'yes', seen_at IS NULL, seen_at, used DESC, why
+    ) AS position
+  FROM walk
 ),
 names AS (
   SELECT
@@ -93,25 +58,75 @@ names AS (
     named_in || ':' || line_start AS place,
     ROW_NUMBER() OVER (PARTITION BY path ORDER BY is_note, named_in, line_start) AS position
   FROM file_mentions
-  WHERE path NOT IN (SELECT path FROM reached)
+),
+-- The folder of each package. Without a name, it stands for the whole project.
+packages(manifest, folder) AS MATERIALIZED (
+  SELECT path, substr(path, 1, length(path) - length('package.json'))
+  FROM files WHERE '/' || path GLOB '*/package.json'
+  UNION ALL
+  SELECT '', ''
+),
+-- Those with code that is in use and no config.
+started(manifest) AS MATERIALIZED (
+  SELECT h.manifest FROM packages h
+  WHERE EXISTS (
+    SELECT 1 FROM files f
+    -- The paths in a folder sort between "folder/" and "folder0".
+    WHERE f.path > h.folder AND f.path < iif(h.folder = '', '~', rtrim(h.folder, '/') || '0')
+      AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
+      AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
+      AND f.path NOT IN (SELECT path FROM unlinked)
+      AND (h.manifest = '' OR NOT EXISTS (
+        SELECT 1 FROM packages p
+        WHERE length(p.folder) > length(h.folder) AND substr(f.path, 1, length(p.folder)) = p.folder
+      ))
+  )
+),
+found AS MATERIALIZED (
+  SELECT u.path, k.used, k.why, k.seen_at, (
+      SELECT p.manifest FROM packages p
+      WHERE p.manifest != '' AND substr(u.path, 1, length(p.folder)) = p.folder
+      ORDER BY length(p.folder) DESC
+      LIMIT 1
+    ) AS manifest,
+    s.manifests AS started
+  FROM unlinked u
+  CROSS JOIN (SELECT json_group_array(manifest) AS manifests FROM started) s
+  LEFT JOIN known k ON k.path = u.path AND k.position = 1
+),
+-- Codemap doesn't know who starts such a package, so this says nothing about the
+-- file. If it knows no start at all, the list is still the best that there is.
+judged AS MATERIALIZED (
+  SELECT path, manifest,
+    ifnull(used, iif(is_without_start, 'possibly', 'no')) AS used,
+    ifnull(why, iif(is_without_start, 'package_without_start', 'no_use_found')) AS why,
+    iif(used IS NULL AND is_without_start, manifest, seen_at) AS seen_at
+  FROM (
+    SELECT *,
+      manifest IS NOT NULL AND path NOT GLOB '*.py'
+      AND manifest NOT IN (SELECT value FROM json_each(started))
+      AND NOT MAX(used IS 'yes') OVER (PARTITION BY manifest)
+      AND (MAX(used IS 'yes') OVER () OR started != '[]') AS is_without_start
+    FROM found
+  )
 )
 SELECT
   f.path AS file_path,
   f.line_count,
-  ifnull(d.used, 'no') AS used,
-  ifnull(d.why, 'no_use_found') AS why,
-  d.seen_at,
+  j.used,
+  j.why,
+  j.seen_at,
   (
     SELECT COUNT(*) FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
   ) AS unreached_importers,
   n.place AS named_in
-FROM unlinked u
-CROSS JOIN files f ON f.path = u.path
+FROM judged j
+CROSS JOIN files f ON f.path = j.path
 CROSS JOIN params p
 LEFT JOIN names n ON n.path = f.path AND n.position = 1
-LEFT JOIN doubts d ON d.path = f.path AND d.position = 1
-WHERE f.path NOT IN (SELECT path FROM reached)
+WHERE j.used != 'yes'
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
-  AND (p.include_uncertain = 1 OR d.path IS NULL)
-ORDER BY d.path IS NOT NULL, named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
+  AND (p.include_uncertain = 1 OR j.used = 'no')
+ORDER BY j.used != 'no', named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
 LIMIT (SELECT row_limit FROM params)

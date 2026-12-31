@@ -173,16 +173,19 @@ impl Index {
                 part = choose().map_err(|refusal| failure_of(&refusal.into()))?;
             }
             let work = Work { command: &[INDEX], config, part: part.as_ref() };
-            let Done { said, is_own } = self.run.run(work, call, || not_yet(config))?;
-            // A run that was going on may have read a file before its last edit,
-            // or work with other settings, or have failed because of them.
-            need.no_update = is_own;
+            let Done { said, is_enough } = self.run.run(work, call, || not_yet(config))?;
+            // Another run may have read a file before its last edit, or work with
+            // other settings, or have failed because of them.
+            need.no_update = is_enough;
             let said = match said {
-                Err(reason) if is_own => return Err(Failure::new(500, reason)),
+                Err(reason) if is_enough => return Err(Failure::new(500, reason)),
                 said => said.unwrap_or_default(),
             };
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
+            if auto_indexed.is_none() {
+                self.memory.forget();
+            }
         }
     }
 
@@ -207,17 +210,36 @@ impl Index {
         }
     }
 
-    /// Looks once more after a run in the background, so that the next question only
-    /// compares times. Not while nobody asks: people edit for hours beside a server
-    /// that they don't use.
-    pub(crate) fn look_ahead(&self, config: &Config) {
+    /// What a watcher does after a change. While somebody asks, it looks by itself, so
+    /// that the next question only compares times, and a question that comes meanwhile
+    /// doesn't look once more. Otherwise it leaves that to the run: people edit for
+    /// hours beside a server that they don't use.
+    pub(crate) fn follow_files(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+        if self.is_in_use() {
+            self.run.wait_for_rest();
+            if self.is_current(config) {
+                return Ok(None);
+            }
+        }
+        let done = self.update(config)?;
+        if self.is_in_use() {
+            self.is_current(config);
+        }
+        Ok(done)
+    }
+
+    fn is_in_use(&self) -> bool {
         const IN_USE: Duration = Duration::from_mins(10);
         let last = *self.last_question.lock().unwrap_or_else(PoisonError::into_inner);
-        if config.auto_index && last.is_some_and(|last| last.elapsed() < IN_USE) {
-            let need = Need { reader: "codemap", churn: true, no_update: false };
-            // If it fails, the next question says why.
-            drop(open_if_current(config, &need, &self.memory));
-        }
+        last.is_some_and(|last| last.elapsed() < IN_USE)
+    }
+
+    /// Whether there is nothing to do. The next question remembers what this saw.
+    fn is_current(&self, config: &Config) -> bool {
+        let need = Need { reader: "codemap", churn: true, no_update: false };
+        // If it fails, the run or the next question says why.
+        config.auto_index
+            && open_if_current(config, &need, &self.memory).is_ok_and(|current| current.is_some())
     }
 
     /// Brings the index up to date, also if questions don't. Gives what the run
@@ -233,10 +255,10 @@ impl Index {
         let config = &Config { user, ..config.clone() };
         let work = Work { command: &[INDEX], config, part: None };
         loop {
-            let Done { said, is_own } =
+            let Done { said, is_enough } =
                 self.run.run(work, &Call::without_end(config), String::new)?;
             // Another run may have begun before the change.
-            if is_own {
+            if is_enough {
                 return said
                     .map(|report| read_report(&report))
                     .map_err(|reason| Failure::new(500, reason));
@@ -253,8 +275,8 @@ impl Index {
                 .to_owned()
         };
         while !base.is_there() {
-            let Done { is_own, .. } = self.base_run.run(work, call, not_yet)?;
-            if is_own {
+            let Done { is_enough, .. } = self.base_run.run(work, call, not_yet)?;
+            if is_enough {
                 break;
             }
         }

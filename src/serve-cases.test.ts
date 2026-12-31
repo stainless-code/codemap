@@ -16,20 +16,6 @@ const TOOLS = join(CRATE, "src/tools/tools.json");
 const RESOURCES = join(CRATE, "tests/resources.json");
 const ARGUMENTS = join(CRATE, "tests/arguments.json");
 
-const STRIP_PREFIX =
-  ", `strip_prefix` (optional: for a report of a checkout elsewhere, such as CI, the folder that its paths start with; codemap finds it when only one fits, else the answer lists `possible_prefixes`).";
-
-const PACKAGES = [
-  [
-    "changed_since",
-    "packages (names of packages from outside of the project, such as one to update: the tests that reach an import of it, or of a package that needs it), changed_since",
-  ],
-  [
-    "or a package.json could not be read, else `exhausted`.",
-    "or a package.json could not be read, or when nobody knows what an updated package reaches, else `exhausted`. A changed lock file or package.json counts as an update of its packages: `package_updates` in the summary.",
-  ],
-] as const;
-
 const SCHEMAS = {
   query: handlers.queryArgsSchema,
   query_batch: handlers.queryBatchArgsSchema,
@@ -96,49 +82,57 @@ const [tools, resources, templates] = await ask(
 interface Tool {
   name: string;
   description: string;
-  inputSchema: { properties: Record<string, unknown> };
+  inputSchema: { properties: Record<string, object> };
 }
 
-function withPackages(tool: Tool): Tool {
-  const { paths, ...others } = tool.inputSchema.properties;
-  const properties = {
-    paths,
-    packages: { type: "array", items: { type: "string" } },
-    ...others,
+const TEXT = { type: "string", minLength: 1 };
+const ONLY_IN_RUST: Record<string, Record<string, object>> = {
+  affected: { packages: { type: "array", items: { type: "string" } } },
+  ingest_coverage: { strip_prefix: TEXT },
+};
+
+const rustTools = (JSON.parse(readFileSync(TOOLS, "utf8")) as { tools: Tool[] })
+  .tools;
+
+function withTextsOfRust(tool: Tool): Tool {
+  const rust = rustTools.find(({ name }) => name === tool.name)!;
+  const known: Record<string, object> = {
+    ...tool.inputSchema.properties,
+    ...ONLY_IN_RUST[tool.name],
+    root: TEXT,
   };
-  let description = tool.description;
-  for (const [before, now] of PACKAGES) {
-    description = description.replace(before, now);
-  }
+  const texts = rust.inputSchema.properties as Record<
+    string,
+    { description?: string }
+  >;
+  const names = new Set([...Object.keys(texts), ...Object.keys(known)]);
+  const properties = Object.fromEntries(
+    [...names]
+      .filter((name) => name in known)
+      .map((name) => [
+        name,
+        {
+          description: texts[name]?.description,
+          ...withoutDescription(known[name]!),
+        },
+      ]),
+  );
   return {
     ...tool,
-    description,
+    description: rust.description,
     inputSchema: { ...tool.inputSchema, properties },
   };
 }
 
-function withWhatOnlyRustHas(tool: Tool): Tool {
-  if (tool.name === "affected") return withPackages(tool);
-  if (tool.name !== "ingest_coverage") return tool;
-  const { description, inputSchema } = tool;
-  const properties = {
-    ...inputSchema.properties,
-    strip_prefix: { type: "string", minLength: 1 },
-  };
-  return {
-    ...tool,
-    description: description.replace(/\.$/, STRIP_PREFIX),
-    inputSchema: { ...inputSchema, properties },
-  };
+function withoutDescription(schema: { description?: string }): object {
+  const { description: _, ...rest } = schema;
+  return rest;
 }
 
 const isRecipe = ({ uri }: { uri: string }) =>
   uri.startsWith("codemap://recipes/");
 const RESULT = [
-  [
-    TOOLS,
-    { tools: (tools as { tools: Tool[] }).tools.map(withWhatOnlyRustHas) },
-  ],
+  [TOOLS, { tools: (tools as { tools: Tool[] }).tools.map(withTextsOfRust) }],
   [
     RESOURCES,
     {

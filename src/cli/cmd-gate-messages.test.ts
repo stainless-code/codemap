@@ -68,7 +68,7 @@ function messagesOfQuery(root: string, recipe: string): string[] {
 
 const withoutCountOfLeftOut = (messages: string[] | undefined) =>
   messages?.filter(
-    (message) => !message.includes("because something may use them"),
+    (message) => !message.includes("in a way that codemap can't follow"),
   );
 
 it("shows the messages of query in every format", async () => {
@@ -117,7 +117,7 @@ it("shows the messages of query in every format", async () => {
       .split("\n")
       .filter(isNotice)
       .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""))
-      .filter((line) => !line.includes("because something may use them"));
+      .filter((line) => !line.includes("in a way that codemap can't follow"));
   expect(noticesIn(as("annotations"))).toEqual(notices);
   expect(noticesIn(as("markdown"))).toEqual(notices);
   const sarif = join(makeDir("codemap-gate-sarif-"), "gate.sarif");

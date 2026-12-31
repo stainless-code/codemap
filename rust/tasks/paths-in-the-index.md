@@ -32,7 +32,7 @@ A finished index of n8n was changed by hand, only the two largest tables: `refer
 
 ## Built
 
-`file_numbers` gives each file a number that it keeps until it is deleted. `call_rows` and `reference_rows` have that number, and `calls` and `"references"` are views with the same columns as before (`crates/codemap_db/src/schema/views.sql`). The same program with and without it, by turns, on a busy machine. Instructions hardly depend on the load, times do:
+`file_numbers` gives each file a number that it keeps until it is deleted. `calls` and `"references"` have that number. Each connection hides them behind temporary views with the same names, which have the path as before (`crates/codemap_db/src/schema/views.sql`). In the file, such views would break the way back: 0.18.1 deletes `calls` and `"references"` as tables before it makes its own index, and SQLite refuses that for a view. The same program with and without it, by turns, on a busy machine. Instructions hardly depend on the load, times do:
 
 |                                     | With paths    | With numbers  |
 | ----------------------------------- | ------------- | ------------- |
@@ -47,7 +47,7 @@ The last two rows are billions of instructions. All answers were the same.
 
 What made questions slow at first, and what helped:
 
-- **`LEFT JOIN calls`:** SQLite can't look into a view of two tables there, and copies all calls first. `codemap_impact` joins `call_rows` by the number instead. For the SQL of other people, `codemap_query` compares both plans, and puts a view of one table in front if that is better. It never is if the rows are found by path only, so a note says why that takes long.
+- **`LEFT JOIN calls`:** SQLite can't look into a view of two tables there, and copies all calls first. `codemap_impact` joins `main.calls` by the number instead. For the SQL of other people, `codemap_query` compares both plans, and puts a view of one table in front if that is better. It never is if the rows are found by path only, so a note says why that takes long.
 - **The view itself has a `LEFT JOIN`.** With a plain `JOIN`, SQLite sometimes began with all files: `deprecated-symbols` took 7.5 s in n8n instead of 0.5 s.
 - **`count(*)` and other queries that name no path** would look it up for each row. They get the view of one table too.
 

@@ -625,7 +625,17 @@
               "code": 0,
               "out": "{\"answer\":\"`isolatedFn` has no direct caller.\",\"warning\":\"Graph result is empty, but 7 of 7 local import specifiers (100%) do not produce dependency edges in this index (unresolved: 7, not indexed: 0); top: ./missing-a (2), @app/a (1), @app/b (1). Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "\"target\":{\"kind\"",
+                "after": "\"note\":\"No missing caller was found, but nothing that codemap reads imports `src/isolated.ts`, and what else loads it may call `isolatedFn` (`not_checked`).\",\"target\":{\"kind\""
+              },
+              {
+                "before": "\"terminated_by\":\"exhausted\"}",
+                "after": "\"terminated_by\":\"not_everything_checked\"},\"not_checked\":{\"outside_callers\":[{\"name\":\"isolatedFn\",\"by\":\"file_not_imported\",\"who\":\"src/isolated.ts\"}]}"
+              }
+            ]
           }
         ]
       },
@@ -673,7 +683,21 @@
               "code": 0,
               "out": "{\"answer\":\"`isolatedFn` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " codemap knows of no place that may call it.",
+                "after": ""
+              },
+              {
+                "before": "\"target\":{\"kind\"",
+                "after": "\"note\":\"No missing caller was found, but nothing that codemap reads imports `src/isolated.ts`, and what else loads it may call `isolatedFn` (`not_checked`).\",\"target\":{\"kind\""
+              },
+              {
+                "before": "\"terminated_by\":\"exhausted\"}",
+                "after": "\"terminated_by\":\"not_everything_checked\"},\"not_checked\":{\"outside_callers\":[{\"name\":\"isolatedFn\",\"by\":\"file_not_imported\",\"who\":\"src/isolated.ts\"}]}"
+              }
+            ]
           }
         ]
       }
@@ -697,7 +721,21 @@
               "code": 0,
               "out": "{\"answer\":\"`isolatedFn` has no direct caller. codemap knows of no place that may call it.\",\"target\":{\"kind\":\"symbol\",\"name\":\"isolatedFn\",\"matched_in\":[\"src/isolated.ts\"]},\"direction\":\"both\",\"via\":[\"calls\"],\"depth_limit\":3,\"matches\":[],\"summary\":{\"nodes\":0,\"max_depth_reached\":0,\"by_kind\":{},\"terminated_by\":\"exhausted\"}}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " codemap knows of no place that may call it.",
+                "after": ""
+              },
+              {
+                "before": "\"target\":{\"kind\"",
+                "after": "\"note\":\"No missing caller was found, but nothing that codemap reads imports `src/isolated.ts`, and what else loads it may call `isolatedFn` (`not_checked`).\",\"target\":{\"kind\""
+              },
+              {
+                "before": "\"terminated_by\":\"exhausted\"}",
+                "after": "\"terminated_by\":\"not_everything_checked\"},\"not_checked\":{\"outside_callers\":[{\"name\":\"isolatedFn\",\"by\":\"file_not_imported\",\"who\":\"src/isolated.ts\"}]}"
+              }
+            ]
           }
         ]
       },
