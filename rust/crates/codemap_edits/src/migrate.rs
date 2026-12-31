@@ -104,7 +104,8 @@ impl Migration<'_> {
         let exports = Exports::new(symbol, definitions, &lookup);
         let sites: Vec<Site> = rows.iter().filter_map(Site::of).collect();
         // `Date.now` needs no import.
-        let is_name = !replacement.contains('.');
+        // With `replacement_from`, each file has an import of its own.
+        let is_name = !replacement.contains('.') && self.text(4).is_none_or(str::is_empty);
         if is_name {
             check_exports(ask, &sites, rows, replacement, &exports)?;
         }

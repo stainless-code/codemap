@@ -15,6 +15,7 @@ mod moving;
 mod recipe;
 mod rename;
 mod replace;
+mod replacement;
 mod rows;
 mod sources;
 mod target;
@@ -31,15 +32,12 @@ pub use moving::{
     ChangedName, LeftAlone, MoveAnswer, MoveRequest, MoveSummary, MovedFile, move_files,
 };
 pub use recipe::{
-    Consent, Recipe, Request, apply_recipe, fill_rows, preview_recipe, rename_refusal,
+    Consent, Recipe, Request, apply_recipe, fill_rows, is_filled, preview_recipe, rename_refusal,
 };
 pub use rows::{Row, read_rows};
 pub use until_empty::apply_until_empty;
 
 use std::fmt;
-
-/// The recipes whose rows are completed with what stands in the files.
-pub const FILLED_RECIPES: [&str; 3] = [imports::RECIPES[0], imports::RECIPES[1], unexport::RECIPE];
 
 /// Why there is no answer.
 #[derive(Debug)]

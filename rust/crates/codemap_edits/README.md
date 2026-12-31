@@ -58,6 +58,10 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 
 `unexport/` is behind the recipe `remove-export-keyword`. It has no TypeScript version. `unimported-exports` says who imports what, so both always agree. `file.rs` then decides from the tree of each file: a type stays an export if another export needs it in its own type, also through types that aren't exported, because `tsc --declaration` has to name it. Where a type is written down, as in `function f(): number`, the code behind it doesn't count. What stays is in `skipped_uses`, each with a reason.
 
+## A replacement from another module
+
+`replacement/` is behind `replacement_from` of `migrate-deprecated`. The recipe finds the uses as for a path such as `Date.now`. Its rows begin with a zero byte then, which no file has: whoever doesn't add the imports, like the TypeScript version, writes nothing. `mod.rs` decides about each file, `imports.rs` finds the way for the new name into the imports, and the name of the module comes from `name_like`, with the old import as the example. `tsc` runs on every test, with `noUnusedLocals` and `verbatimModuleSyntax`.
+
 ## Differences
 
 - **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
