@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
-          # The last release is found by its tag.
+          # The last release is found by its tag. A preview is none.
           fetch-depth: 0
 
       - name: Setup
@@ -38,7 +38,7 @@ jobs:
         id: compare
         run: |
           set -o pipefail
-          release="$(git describe --tags --abbrev=0 --match '@stainless-code/codemap@*')"
+          release="$(git describe --tags --abbrev=0 --match '@stainless-code/codemap@*' --exclude '*-next.*')"
           echo "Compared with $release." > "$RUNNER_TEMP/report.md"
           bun run measure n8n vscode --check "$release" --runs 2 | tee -a "$RUNNER_TEMP/report.md"
 

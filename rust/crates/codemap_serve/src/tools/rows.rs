@@ -20,8 +20,8 @@ use super::query::{joined, open};
 use super::read;
 use super::search::MOST_HITS;
 use crate::answer::{Answer, Failure, Notes};
+use crate::checkout::{Call, Checkout};
 use crate::index::to_write;
-use crate::server::{Call, Server};
 
 /// SQL, or a recipe with its values.
 struct Source {
@@ -37,7 +37,7 @@ fn refuse(reason: impl Into<String>) -> Failure {
 impl Source {
     /// `unknown` says that there is no recipe with this id.
     fn read(
-        server: &Server,
+        checkout: &Checkout,
         root: &Path,
         sql: Option<String>,
         recipe: Option<&str>,
@@ -48,7 +48,7 @@ impl Source {
             let sql = sql.unwrap_or_default();
             return Ok(Self { sql, recipe: None, values: Resolved(Vec::new()) });
         };
-        let recipe = server.catalog().find(id).ok_or_else(|| Failure::new(404, unknown(id)))?;
+        let recipe = checkout.catalog().find(id).ok_or_else(|| Failure::new(404, unknown(id)))?;
         let given = params.cloned().unwrap_or_default();
         let values = recipe.resolve(&given, Some(root)).map_err(refuse)?;
         Ok(Self { sql: recipe.sql.clone(), recipe: Some(recipe), values })
@@ -63,19 +63,25 @@ struct Save {
     params: Option<Values>,
 }
 
-pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn save(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Save { name, sql, recipe, params } = read(args)?;
     if sql.is_some() == recipe.is_some() {
         return Err(refuse("save_baseline: pass exactly one of `sql` or `recipe`."));
     }
     let unknown = |id: &str| {
-        server.catalog().problem(id).unwrap_or_else(|| {
+        checkout.catalog().problem(id).unwrap_or_else(|| {
             format!("save_baseline: unknown recipe \"{id}\". List available recipes via the codemap://recipes resource.")
         })
     };
-    let Source { sql, recipe, values } =
-        Source::read(server, &call.config.root, sql, recipe.as_deref(), params.as_ref(), unknown)?;
-    let open = open(server, sql::reads_churn(&sql), call)?;
+    let Source { sql, recipe, values } = Source::read(
+        checkout,
+        &call.config.root,
+        sql,
+        recipe.as_deref(),
+        params.as_ref(),
+        unknown,
+    )?;
+    let open = open(checkout, sql::reads_churn(&sql), call)?;
     let config = &call.config;
     let bounds = call.stop.bounds(MOST_HITS);
     let question = Question {
@@ -105,8 +111,8 @@ pub(super) fn save(server: &'static Server, args: Value, call: &Call) -> Result<
     Ok(Answer::json(js::stringify(&baseline.saved())).with(open))
 }
 
-pub(super) fn list(server: &'static Server, call: &Call) -> Result<Answer, Failure> {
-    let open = server.index.open_any(&call.config, "list_baselines", call)?;
+pub(super) fn list(checkout: &Checkout, call: &Call) -> Result<Answer, Failure> {
+    let open = checkout.index.open_any(&call.config, "list_baselines", call)?;
     let baselines = list_baselines(&open.db).map_err(|error| Failure::of_index(&error))?;
     Ok(Answer::json(baselines.to_json()).with(open))
 }
@@ -116,10 +122,10 @@ struct Drop {
     name: String,
 }
 
-pub(super) fn drop(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn drop(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Drop { name } = read(args)?;
     let config = &call.config;
-    let open = server.index.open_any(config, "drop_baseline", call)?;
+    let open = checkout.index.open_any(config, "drop_baseline", call)?;
     let db = to_write(config)?;
     if drop_baseline(&db, &name).map_err(|error| Failure::of_index(&error))? {
         return Ok(Answer::json(js::stringify(&DroppedBaseline { dropped: &name })).with(open));
@@ -139,7 +145,7 @@ struct Surface {
 }
 
 pub(super) fn decision_surface(
-    server: &'static Server,
+    checkout: &Checkout,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
@@ -152,16 +158,22 @@ pub(super) fn decision_surface(
             "decision_surface: `params` applies only with `recipe`; ad-hoc `sql` has no declared params.",
         ));
     }
-    let unknown = |id: &str| server.catalog().unknown(id, "codemap");
-    let Source { sql, recipe, values } =
-        Source::read(server, &call.config.root, sql, recipe.as_deref(), params.as_ref(), unknown)?;
+    let unknown = |id: &str| checkout.catalog().unknown(id, "codemap");
+    let Source { sql, recipe, values } = Source::read(
+        checkout,
+        &call.config.root,
+        sql,
+        recipe.as_deref(),
+        params.as_ref(),
+        unknown,
+    )?;
     let recipe = recipe.as_ref();
     let config = &call.config;
     let changed_files = changed_since
         .map(|since| files_changed_since(&since, config))
         .transpose()
         .map_err(refuse)?;
-    let open = open(server, sql::reads_churn(&sql), call)?;
+    let open = open(checkout, sql::reads_churn(&sql), call)?;
     let bounds = call.stop.bounds(MOST_HITS);
     let question = Question {
         sql: &sql,
@@ -180,7 +192,7 @@ pub(super) fn decision_surface(
     let commit = git::head(&config.root);
     let document = surface(&open.db, &asked, recipe, &rows, &commit).map_err(refuse)?;
     if let Some(recipe) = recipe {
-        Server::remember_run(&call.config, &recipe.id);
+        Checkout::remember_run(&call.config, &recipe.id);
     }
     let answer = Answer::json(js::stringify(&document)).with(open);
     let notes = Notes { warning: joined(&messages), left_out, ..Notes::default() };

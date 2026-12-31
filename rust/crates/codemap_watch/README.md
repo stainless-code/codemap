@@ -22,6 +22,8 @@ It never says which files have changed, and nobody trusts it when it is silent. 
 
 The system says when it lost something, and then the bell rings too.
 
+Whoever drops the `Watcher` gives everything back to the system, and `bell.close()` sends home whoever waits. A server does that with a worktree that nobody asks about any more.
+
 ## What rings
 
 - **Files and folders of the project,** except in folders whose name excludes even what Git tracks, such as `node_modules`, and what codemap writes itself.
