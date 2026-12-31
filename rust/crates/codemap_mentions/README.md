@@ -17,6 +17,7 @@ at the same time on as many cores as there are.
 | `patterns` | `import.meta.glob`, `require.context`, a path with a variable, `node scripts/*.js`           |
 | `names`    | which file a name means: from the folder of the text, the project, or the build of a package |
 | `comments` | whether a place is a comment, which loads nothing                                            |
+| `strings`  | whether code only has the path in a string, or loads it                                      |
 | `commands` | whether a command only looks at the file, as `eslint src/a.ts` does                          |
 
 What stands in a pattern is read by `load_patterns` of `codemap_js`, and which
@@ -25,6 +26,13 @@ files fit is decided by `load_patterns` of `codemap_modules`. `affected` and
 
 ## Different from TypeScript
 
+- A path in a string of code, as in `edit("src/a.ts")`, is no load, because nobody
+  knows what the code does with it: `is_string` is 1, and `unreached-files` calls
+  the file `possibly` used. `new Worker("./a.ts")`, `fork("./a.ts")` and a config
+  such as `vite.config.ts` do load. TypeScript counts every string as a load.
+- `import List from "./List"` in a page in Markdown loads the file, as Docusaurus
+  and VitePress do. In an example between ` ``` ` it doesn't. TypeScript takes
+  both for a note.
 - `base` of `import.meta.glob` counts. TypeScript leaves it out.
 - `folders["pages"]` in a pattern leads to the field `pages`, and
   `folders[pages]` to none, because nobody knows the value. TypeScript has it the

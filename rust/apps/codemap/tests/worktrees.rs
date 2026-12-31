@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -74,6 +75,20 @@ impl Repository {
         let name = path.rsplit('/').next().unwrap();
         git(&self.at("main"), &["worktree", "add", "-q", "-b", name, place.to_str().unwrap()]);
         write(&place, "src/own.ts", &format!("export function in_{name}() {{ return 2; }}\n"));
+    }
+
+    /// Gives whether Git could do it. If a run is just writing there, Git leaves the
+    /// rest, and a person has to delete that. Then the run has to end at once.
+    fn remove(&self, path: &str) -> bool {
+        let place = self.at(path);
+        let args = ["worktree", "remove", "--force", place.to_str().unwrap()];
+        let done = command("git", &self.at("main")).args(args).output().unwrap();
+        if !done.status.success() {
+            thread::sleep(Duration::from_millis(500));
+            assert!(!place.join(".codemap/index.lock").exists(), "the run goes on: {done:?}");
+            drop(fs::remove_dir_all(&place));
+        }
+        done.status.success()
     }
 
     fn text(&self, path: &str) -> String {
@@ -259,6 +274,39 @@ fn apply_writes_only_where_somebody_says_so() {
 }
 
 #[test]
+fn move_writes_only_where_somebody_says_so() {
+    let repository = Repository::new();
+    let other = repository.text("other");
+    let mut server = Server::start(&repository.at("main"));
+    let is_there = |path: &str| repository.at(path).exists();
+    let full = format!("{other}/src/a.ts");
+    let new = format!("{other}/src/b.ts");
+    let arguments = json!({ "from": full, "to": new, "yes": true });
+    let said = server.ask("move", &arguments).unwrap_err();
+    assert!(said.contains("`move` writes only there if you name it"), "{said}");
+    for (from, to, root) in [
+        ("src/a.ts", "../other/src/b.ts", None),
+        ("src/a.ts", &*format!("{other}/src/b.ts"), None),
+        (&*full, "src/b.ts", None),
+        (&*repository.text("main/src/a.ts"), "src/b.ts", Some(&*other)),
+    ] {
+        let mut arguments = json!({ "from": from, "to": to, "yes": true });
+        if let Some(root) = root {
+            arguments["root"] = root.into();
+        }
+        let said = server.ask("move", &arguments).unwrap_err();
+        assert!(said.contains("are in two worktrees"), "{from} {to}: {said}");
+    }
+    assert!(is_there("other/src/a.ts") && is_there("main/src/a.ts"));
+
+    let arguments = json!({ "from": "src/a.ts", "to": "src/b.ts", "yes": true, "root": other });
+    let said = server.ask("move", &arguments).unwrap();
+    assert_eq!(worktree(&said), Some(other));
+    assert!(is_there("other/src/b.ts") && !is_there("other/src/a.ts"), "{said:?}");
+    assert!(is_there("main/src/a.ts") && !is_there("main/src/b.ts"), "{said:?}");
+}
+
+#[test]
 fn settings_are_those_of_the_worktree_and_run_only_if_it_is_named() {
     let repository = Repository::new();
     let other = repository.at("other");
@@ -295,7 +343,7 @@ fn a_worktree_that_is_deleted_is_let_go() {
         }
         let root = json!({ "root": repository.text("other") });
         assert!(server.finds("in_other", &root).0, "{round}");
-        git(&main, &["worktree", "remove", "--force", repository.at("other").to_str().unwrap()]);
+        repository.remove("other");
         git(&main, &["branch", "-qD", "other"]);
         thread::sleep(Duration::from_millis(2500));
         assert!(!repository.at("other").exists(), "{round}: somebody made it again");
@@ -553,9 +601,58 @@ fn a_worktree_that_is_made_anew_has_its_own_settings() {
     let mut server = Server::start(&main);
     let named = json!({ "root": other });
     assert!(!server.finds("both", &named).0);
-    git(&main, &["worktree", "remove", "--force", other.to_str().unwrap()]);
+    repository.remove("other");
     git(&main, &["worktree", "add", "-q", "-b", "again", other.to_str().unwrap()]);
     configure("a.b"); // As long as the other one.
     fs::rename(other.join("src/a.ts"), other.join("src/a.b.ts")).unwrap();
     assert!(server.finds("both", &named).0);
+}
+
+/// A run that has begun before must not make the folder again. Then Git couldn't make
+/// another worktree there.
+#[test]
+fn a_deleted_worktree_never_comes_back() {
+    let rounds = std::env::var("ROUNDS").map_or(6, |rounds| rounds.parse().unwrap());
+    let refused = AtomicUsize::new(0);
+    let go = |seed: usize, starts_there: bool| {
+        let repository = Repository::new();
+        let (main, other) = (repository.at("main"), repository.at("other"));
+        for index in 0..200 {
+            write(&main, &format!("src/many/{index}.ts"), "export const a = 1;\n");
+        }
+        git(&main, &["add", "-A"]);
+        git(&main, &["commit", "-qm", "many"]);
+        let mut server = Server::start(&main);
+        for round in 0..rounds {
+            let mut inside = starts_there.then(|| Server::start(&other));
+            let root = json!({ "root": other });
+            match &mut inside {
+                Some(inside) => assert!(inside.finds("both", &json!({})).0),
+                None => assert!(server.finds("both", &root).0),
+            }
+            write(&other, "src/later.ts", "export function later() {}\n");
+            let pause = (seed * 131 + round * 97) % 450;
+            thread::sleep(Duration::from_millis(u64::try_from(pause).unwrap()));
+            if !repository.remove("other") {
+                refused.fetch_add(1, Ordering::Relaxed);
+            }
+            if round % 2 == 0 {
+                thread::sleep(Duration::from_millis(700));
+                // Windows keeps the folder in which a program was started, but empty.
+                let is_kept = cfg!(windows) && starts_there;
+                let gone = if is_kept { other.join(".codemap") } else { other.clone() };
+                assert!(!gone.exists(), "{round}, after {pause} ms: it came back");
+            }
+            drop(inside);
+            git(&main, &["worktree", "prune"]);
+            git(&main, &["worktree", "add", "-q", "--detach", other.to_str().unwrap()]);
+        }
+    };
+    thread::scope(|scope| {
+        for seed in 0..4 {
+            let go = &go;
+            scope.spawn(move || go(seed, seed % 2 == 1));
+        }
+    });
+    println!("Git was in the way of a run {refused:?} times in {} rounds", rounds * 4);
 }

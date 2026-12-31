@@ -445,7 +445,13 @@ it(
       expect(await affected("packages/lib/src/alone.ts")).toEqual([]);
       await full();
     }
-    const unused = await json("query", "--recipe", "unimported-exports");
+    const unused = await json(
+      "query",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "include_uncertain=1",
+    );
     expect(unused.map((row: { name: string }) => row.name)).toEqual([
       "alone",
       "other",

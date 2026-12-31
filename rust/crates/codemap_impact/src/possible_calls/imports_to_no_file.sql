@@ -12,15 +12,15 @@ offered(step, name, file_path) AS MATERIALIZED (
 found(name, file_path, line_start, source) AS (
   SELECT p.imported_name, p.file_path, p.line, i.source
   FROM (SELECT DISTINCT name FROM offered) o
-  CROSS JOIN import_specifiers p ON p.imported_name = o.name AND +p.is_type_only = 0
+  CROSS JOIN import_specifiers p ON p.imported_name = o.name AND +p.is_type_only <= ?2
   CROSS JOIN imports i ON i.id = p.import_id AND i.resolved_path IS NULL
-    AND i.is_type_only = 0
+    AND i.is_type_only <= ?2
   WHERE p.file_path NOT IN (SELECT path FROM other_language_files)
   UNION
   SELECT e.re_export_imported_name, e.file_path, e.line_start, e.re_export_source
   FROM exports e
   WHERE e.is_re_export = 1 AND e.re_export_resolved_path IS NULL
-    AND e.is_type_only = 0
+    AND e.is_type_only <= ?2
     AND e.file_path NOT IN (SELECT path FROM other_language_files)
     AND e.re_export_imported_name IN (SELECT name FROM offered)
 )

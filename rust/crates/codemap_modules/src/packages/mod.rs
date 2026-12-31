@@ -1,4 +1,4 @@
-//! What each `package.json` offers and asks for, and where the packages it asks
+//! What each `package.json` and `deno.json` offers and asks for, and where the packages it asks
 //! for are named: in scripts, in configs, in stylesheets.
 
 mod commands;
@@ -10,9 +10,11 @@ mod mentions;
 
 use std::path::Path;
 
+use codemap_text::DENO_CONFIGS;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 
+use crate::deno;
 use crate::json::{self, Object};
 use crate::manifest::DEPENDENCY_FIELDS;
 use crate::paths::name_of;
@@ -22,7 +24,7 @@ use facts::PackageFacts;
 pub use mentions::imported_name;
 use mentions::{Mention, SoughtNames};
 
-/// A `package.json` that is an object. Any other says nothing.
+/// A `package.json` or a `deno.json` that is an object. Any other says nothing.
 pub(crate) struct ManifestFile {
     pub(crate) path: String,
     pub(crate) text: String,
@@ -34,7 +36,12 @@ type Manifests = IndexMap<String, ManifestFile>;
 impl ManifestFile {
     fn read(root: &Path, path: &str) -> Option<Self> {
         let text = read_text(&root.join(path))?;
-        Some(Self { path: path.to_owned(), fields: json::parse_object(&text)?, text })
+        let fields = if name_of(path) == "package.json" {
+            json::parse_object(&text)?
+        } else {
+            deno::fields_of(root, path)?
+        };
+        Some(Self { path: path.to_owned(), fields, text })
     }
 
     fn name(&self) -> Option<&str> {
@@ -51,7 +58,7 @@ fn read_text(path: &Path) -> Option<String> {
 }
 
 /// Fills `package_mentions` for files whose rows are new. None of them is a
-/// `package.json`.
+/// manifest.
 pub(crate) fn write_mentions_of(
     db: &Connection,
     root: &Path,
@@ -103,7 +110,7 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
     let files = indexed_files(db)?;
     let manifests: Manifests = files
         .iter()
-        .filter(|path| name_of(path) == "package.json")
+        .filter(|path| is_manifest(path) && !is_beside_another_config(path, &files))
         .filter_map(|path| Some((path.clone(), ManifestFile::read(root, path)?)))
         .collect();
     for manifest in manifests.values() {
@@ -166,7 +173,7 @@ fn write_mentions<'a>(
          VALUES (?, ?, ?, ?, ?)",
     )?;
     for path in configs {
-        let names = if name_of(path) == "package.json" {
+        let names = if is_manifest(path) {
             manifests.get(path).map(|manifest| mentions::names_in_manifest(manifest, sought))
         } else {
             read_text(&root.join(path)).map(|text| mentions::names_in_file(path, &text, sought))
@@ -181,6 +188,18 @@ fn write_mentions<'a>(
         }
     }
     Ok(())
+}
+
+/// Deno reads no `deno.jsonc` beside a `deno.json`.
+fn is_beside_another_config(path: &str, files: &IndexSet<String>) -> bool {
+    path.strip_suffix("deno.jsonc")
+        .is_some_and(|folder| files.contains(&format!("{folder}deno.json")))
+}
+
+/// Whether the file says what a package offers and asks for.
+pub fn is_manifest(path: &str) -> bool {
+    let name = name_of(path);
+    name == "package.json" || DENO_CONFIGS.contains(&name)
 }
 
 fn json_list(texts: &[String]) -> String {

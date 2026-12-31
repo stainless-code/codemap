@@ -27,7 +27,7 @@ fn uses_of_name(languages: Languages) -> String {
         include_str!("uses_of_name.sql"),
         is_of_replaceable_member = IS_OF_REPLACEABLE_MEMBER,
         limit = MAX_COUNTED + 1,
-        in_same_language = languages.condition("r.file_path"),
+        in_same_language = languages.condition("f.path"),
     )
 }
 

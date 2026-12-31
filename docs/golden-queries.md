@@ -68,7 +68,7 @@ Scenarios live in **`fixtures/golden/scenarios.json`** (Tier A) or optional **`s
 
 ### Evidence columns (high-judgment recipes)
 
-Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (TEXT, JSON array) columns on each row — factual detection path for agents, not engine verdicts (Moat A — not pass/fail verdicts). Bounded subqueries cap evidence at three hops; list caps append `{"truncated":true}`. `unimported-exports` reasons: `no_direct_import`, `reexport_chain_possible`, `unresolved_import_blind_spot`. Goldens assert these columns when the recipe ships evidence (`rule-violations`, `unimported-exports`).
+Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (TEXT, JSON array) columns on each row — factual detection path for agents, not engine verdicts (Moat A — not pass/fail verdicts). Bounded subqueries cap evidence at three hops; list caps append `{"truncated":true}`. The lists of unused code have `used`, `why` and `seen_at` instead. Goldens assert these columns when the recipe ships evidence (`rule-violations`, `unimported-exports`).
 
 `unimported-exports` also has one golden for each reason to keep a listed export: `unimported-exports-public-api`, `unimported-exports-stories`, `unimported-exports-export-star-as` (only the module whose `export * as` nobody imports is listed) and `unimported-exports-only-tests` (`count_test_imports=false`). Their code is `fixtures/minimal/packages/kit`.
 
@@ -78,7 +78,7 @@ Some bundled recipes add optional **`reason`** (TEXT) and **`evidence_json`** (T
 
 ### Coverage columns (`exported-functions-without-callers`)
 
-`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`is_entry_file`** for files that something loads without an import. Rows order by coverage evidence: measured 0, then null, then entry files. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the view `framework_entry_files`; `src/application/entry-files.test.ts` tests them and the setting `entryFiles`.
+`exported-functions-without-callers` rows carry **`coverage_pct`** — the measured value, or null when no coverage was measured for the function — and **`used`**, **`why`** and **`seen_at`**, which say how sure the row is. Rows order by coverage evidence: measured 0, then null. Goldens: `exported-functions-without-callers` (post-ingest mix) and `exported-functions-without-callers-no-ingest` (`preSetup: clear-coverage`, `everyRowFieldEquals` on `coverage_pct: null`). The entry-file rules stand in the view `framework_entry_files`; `src/application/entry-files.test.ts` tests them and the setting `entryFiles`.
 
 ### Notices
 

@@ -60,7 +60,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fc%20d.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Fc%20d.ts\\\".",
+                "after": "codemap file: `src/c d.ts` isn't in the index. The nearest folder is `src/`."
+              }
+            ]
           },
           {
             "args": ["file", "../top.ts"],
@@ -68,7 +74,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/..%2Ftop.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/..%2Ftop.ts\\\".",
+                "after": "codemap file: `../top.ts` isn't in the index."
+              }
+            ]
           },
           {
             "args": ["file", "src"],
@@ -76,7 +88,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src\\\".",
+                "after": "codemap file: `src` is a folder. Name one file, such as `src/a b/é.ts`."
+              }
+            ]
           },
           {
             "args": ["file"],

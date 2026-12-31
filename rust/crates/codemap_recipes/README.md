@@ -10,6 +10,6 @@ let rows = Question { sql: &recipe.sql, recipe: Some(&recipe), values: &values.0
 let actions = recipe.actions_for(&given);
 ```
 
-- **`templates/recipes` is compiled in** by `build.rs`. A new recipe is two files there, and no line here.
+- **`templates/recipes` is compiled in** by `build.rs`. A new recipe is two files there, and no line here. `recipes/` in this crate has those that the TypeScript version can't run: `remove-export-keyword`. They go to the others with the switch.
 - **A recipe of the project** in `.codemap/recipes` takes the place of one of codemap with the same id, also if it can't be used. `notes` says which can't.
 - **Paths in parameters** count from the project. `read_typed` reads those that a person typed, which count from the current folder.

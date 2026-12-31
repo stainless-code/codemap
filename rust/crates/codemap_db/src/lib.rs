@@ -27,8 +27,11 @@ use rusqlite::{
 };
 pub use store::FileStore;
 
-/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files.
+/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files,
+/// only `views.sql`.
 const TABLES: &str = include_str!("schema/tables.sql");
+/// Tables that this version stores in another way than `src/db.ts`.
+const VIEWS: &str = include_str!("schema/views.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
 /// Tables that exist for one query only, and only if it reads them.
@@ -37,6 +40,16 @@ pub const FILE_MENTIONS: &str = include_str!("schema/query/file_mentions.sql");
 pub const UNCERTAIN_USES: &str = include_str!("schema/query/uncertain_uses.sql");
 pub const MODULE_OBJECT_USES: &str = include_str!("schema/query/module_object_uses.sql");
 pub const SCHEMA_VERSION: &str = include_str!("schema/version.txt");
+
+/// Each `package.json`, `deno.json` and `deno.jsonc` that nobody could read. Deno
+/// takes no `.jsonc` beside a `.json`.
+pub const UNREAD_MANIFESTS: &str = "
+    SELECT path FROM files f
+    WHERE ('/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+        OR '/' || path GLOB '*/deno.jsonc' AND NOT EXISTS (
+          SELECT 1 FROM files beside WHERE beside.path = substr(f.path, 1, length(f.path) - 1)))
+      AND path NOT IN (SELECT declared_in FROM package_entries)
+    ORDER BY path";
 
 const SETTINGS: &str = "
     PRAGMA foreign_keys = ON;
@@ -62,6 +75,27 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
+/// Runs `change` where nothing may be written, also for tables that only this
+/// connection sees.
+pub fn while_writable<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    change: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    db.pragma_update(None, "query_only", false)?;
+    let changed = change();
+    db.pragma_update(None, "query_only", before)?;
+    changed
+}
+
+/// Whether this connection has one of the tables that exist for a query only.
+pub fn has_query_table(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let found = db
+        .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
+}
+
 const UNFINISHED: &str = ".codemap-new";
 
 /// How long to wait for another program that writes.
@@ -75,8 +109,18 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Creates a file that is missing. One that isn't an index stays as it is: even
 /// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default())
+}
+
+/// For an index that is there. If somebody has deleted it meanwhile, maybe with its
+/// whole project, no empty one takes its place.
+pub fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)
+}
+
+fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     own::refuse_foreign(path)?;
-    let db = Connection::open(path)?;
+    let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     db.execute_batch(SETTINGS)?;
@@ -175,9 +219,20 @@ pub fn words_of(error: &rusqlite::Error) -> String {
     }
 }
 
+/// The table with the rows of a view that shows the paths of files instead of
+/// their numbers, or the table itself.
+pub fn rows_of(table: &str) -> &str {
+    match table {
+        "calls" => "call_rows",
+        "references" => "reference_rows",
+        _ => table,
+    }
+}
+
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
     own::mark(db)?;
-    db.execute_batch(TABLES)
+    db.execute_batch(TABLES)?;
+    db.execute_batch(VIEWS)
 }
 
 /// After all rows of the files: sorting once is faster than keeping them up to date.

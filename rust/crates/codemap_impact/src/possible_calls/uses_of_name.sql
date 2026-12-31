@@ -1,7 +1,8 @@
 SELECT wanted.key AS name, (
   SELECT json_group_array(json_array(call_id, file_path, line_start)) FROM (
-    SELECT c.id AS call_id, r.file_path, r.line_start FROM "references" r
-    LEFT JOIN calls c ON c.file_path = r.file_path
+    SELECT c.id AS call_id, f.path AS file_path, r.line_start FROM reference_rows r
+    CROSS JOIN file_numbers f ON f.id = r.file
+    LEFT JOIN call_rows c ON c.file = r.file
       AND c.line_start = r.line_start AND c.column_start = r.column_start
     WHERE r.name = wanted.key AND r.kind = 'member' AND r.is_write = 0
       {in_same_language}

@@ -3,12 +3,14 @@
 mod barrels;
 mod coverage;
 mod cycles;
+mod deno;
 mod dependents;
 mod disk_spelling;
 mod disk_state;
 mod door;
 mod export_graph;
 mod fingerprint;
+mod framework_names;
 mod gone;
 mod import_folders;
 mod imports;
@@ -20,6 +22,7 @@ mod loading_links;
 mod manifest;
 mod memo;
 mod moved;
+mod naming;
 mod own_package;
 mod own_packages;
 mod own_source;
@@ -32,6 +35,7 @@ mod resolver;
 mod specifier;
 mod suffixes;
 mod tsconfig;
+mod unused_imports;
 mod update;
 mod version_range;
 mod workspaces;
@@ -40,10 +44,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use codemap_db::set_meta;
+pub use codemap_disk::Planned;
 use codemap_text::js;
 use rusqlite::Connection;
 
 pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, most_frequent};
+pub use deno::compared_fields;
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
@@ -54,8 +60,9 @@ pub use inputs::{
 };
 pub use loading_links::Brought;
 pub use moved::Moved;
+pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
-pub use packages::imported_name;
+pub use packages::{imported_name, is_manifest};
 pub use python::{PackageOfModule, PythonModules, Target};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
@@ -70,6 +77,7 @@ pub struct Modules {
     root: PathBuf,
     resolver: resolver::Resolver,
     libraries: libraries::Libraries,
+    planned: Option<Arc<Planned>>,
 }
 
 impl Modules {
@@ -83,7 +91,22 @@ impl Modules {
         Self {
             resolver: resolver::Resolver::new(&root, tsconfig, moved),
             libraries: libraries::Libraries::new(&root),
+            planned: None,
             root,
+        }
+    }
+
+    /// As if a move had been made already. Only [`Self::resolve`],
+    /// [`Self::name_like`] and [`Self::package_folder`] know about it.
+    pub fn after_move(root: &Path, tsconfig: Tsconfig, planned: Planned) -> Self {
+        let planned = Arc::new(planned);
+        Self { planned: Some(Arc::clone(&planned)), ..planned.look(|| Self::new(root, tsconfig)) }
+    }
+
+    fn look<T>(&self, look: impl FnOnce() -> T) -> T {
+        match &self.planned {
+            Some(planned) => planned.look(look),
+            None => look(),
         }
     }
 
@@ -94,9 +117,31 @@ impl Modules {
         self
     }
 
+    /// The real path of the project.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The file that an import in `file` leads to. Both are relative to the project.
     pub fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
-        self.resolver.resolve(file, specifier, kind)
+        self.look(|| self.resolver.resolve(file, specifier, kind))
+    }
+
+    /// The folder of the nearest `package.json` above a file.
+    pub fn package_folder(&self, file: &str) -> Option<String> {
+        self.look(|| {
+            let package = self.resolver.packages().nearest_manifest(paths::folder_of(file))?;
+            Some(package.folder.clone())
+        })
+    }
+
+    /// The package that an import names, if a `package.json` around the file has it
+    /// as a dependency.
+    pub fn declared_package<'a>(&self, file: &str, specifier: &'a str) -> Option<&'a str> {
+        let name = package_name(specifier);
+        let is_known = specifier::is_package(specifier)
+            && self.look(|| self.resolver.packages().knows(paths::folder_of(file), name));
+        is_known.then_some(name)
     }
 
     /// Whether `module`, as a file in Python names it, would have been in the file
@@ -133,6 +178,11 @@ impl Modules {
     /// How JSX in a file is compiled.
     pub fn jsx_for(&self, file: &str) -> Jsx {
         self.resolver.tsconfigs().jsx_for(&self.root.join(file))
+    }
+
+    /// `noUnusedLocals` of a tsconfig: a name that nothing uses is an error.
+    pub fn refuses_unused_locals(&self, file: &str) -> bool {
+        self.resolver.tsconfigs().refuses_unused_locals(&self.root.join(file))
     }
 
     /// Fills `resolved_path` of `imports`, `exports` and `dynamic_imports`, and

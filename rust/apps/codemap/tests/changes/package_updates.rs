@@ -228,3 +228,43 @@ fn who_needs_a_package_is_open_without_a_lock_file_to_read() {
     ends(&project, &["--package", "money"], "unresolved");
     ends(&project, &["--package", "something"], "unresolved");
 }
+
+fn project_of_deno() -> Project {
+    Project::new(&[
+        ("deno.json", r#"{ "imports": { "money": "npm:money@1", "@/": "./src/" }, "fmt": {} }"#),
+        (
+            "src/money_test.ts",
+            "import { euro } from \"money\";\nDeno.test(\"counts\", () => euro);\n",
+        ),
+        ("src/other_test.ts", "Deno.test(\"is alone\", () => {});\n"),
+    ])
+}
+
+#[test]
+fn an_import_of_deno_json_is_a_package() {
+    let project = project_of_deno();
+    let new =
+        r#"{ "imports": { "money": "npm:money@2", "@/": "./src/" }, "fmt": { "lineWidth": 1 } }"#;
+    project.write(&[("deno.json", new)]);
+    let answer = project.codemap(&["affected", "deno.json"]);
+    assert_eq!(answer.out, "src/money_test.ts\t(depth 1)\n");
+    has(&answer, &["`money` npm:money@1 → npm:money@2"]);
+    ends(&project, &["deno.json"], "exhausted");
+    project.write(&[("deno.json", r#"{ "imports": { "money": "npm:money@1", "@/": "./lib/" } }"#)]);
+    has(&project.codemap(&["affected", "deno.json"]), &["`deno.json` has another `imports` too"]);
+}
+
+#[test]
+fn changes_lists_the_packages_of_deno_json() {
+    let project = project_of_deno();
+    project.write(&[(
+        "deno.json",
+        r#"{ "imports": { "silver": "jsr:@own/silver@1", "@/": "./src/" } }"#,
+    )]);
+    let json: Value = serde_json::from_str(&project.codemap(&["changes", "--json"]).out).unwrap();
+    let packages = json["declared_packages"].as_array().unwrap();
+    let names: Vec<_> = packages.iter().map(|package| &package["name"]).collect();
+    assert_eq!(names, ["money", "silver"]);
+    assert_eq!(packages[0]["undeclared_in"], json!(["src/money_test.ts"]));
+    assert_eq!(packages[1]["package_files"][0]["file_path"], "deno.json");
+}

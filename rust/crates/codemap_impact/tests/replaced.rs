@@ -19,6 +19,7 @@ fn callers_of_run(files: &[(&str, &str)]) -> Impact {
         fs::write(root.join(name), code).unwrap();
     }
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     let index = open_current(&config, &need, &mut |_| ()).unwrap();

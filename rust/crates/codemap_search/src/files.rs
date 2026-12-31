@@ -127,6 +127,7 @@ pub fn read(root: &Path, path: &str, most: u64, bytes: &mut Vec<u8>) -> Result<(
     if bytes[..bytes.len().min(HEAD)].contains(&0) {
         return Err(Problem::Binary);
     }
+    codemap_text::to_utf8(bytes);
     if found.len() > most { Err(Problem::TooBig) } else { Ok(()) }
 }
 

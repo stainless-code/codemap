@@ -1,5 +1,5 @@
-// Unresolved path alias — resolver leaves `imports.resolved_path IS NULL`.
-// Exercises `unimported-exports` `reason=unresolved_import_blind_spot` on `orphanHelper`.
+// A package that isn't installed — `imports.resolved_path` is null.
+// Its path fits no file here, so it's no use of `orphanHelper` in `src/orphan.ts`.
 import { orphanHelper } from "@codemap-fixture/unresolved-orphan";
 
 void orphanHelper;

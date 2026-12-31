@@ -62,12 +62,22 @@ WHERE from_path LIKE 'src/ui/%' AND to_path LIKE 'src/server/%'
 
 `codemap schema` prints the `CREATE` statements of your version.
 
+`calls` and `"references"` are views. Their rows are in `call_rows` and `reference_rows`, which name the file by a number, and `file_numbers` has its path. That halves the index of a large project. You can query both like tables. Only a `LEFT JOIN` that finds their rows by the path alone is slow, because SQLite then reads all of them first. Ask with `NOT EXISTS` instead. Which files call nothing?
+
+```sql
+SELECT path
+FROM files
+WHERE NOT EXISTS (SELECT 1 FROM calls WHERE calls.file_path = files.path)
+```
+
+In programs other than Codemap, such as `sqlite3`, every `LEFT JOIN` on these two views is that slow.
+
 Three tables are filled for each query that reads them, and never stored:
 
 | Table | Holds |
 | --- | --- |
 | [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text` |
-| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, and `is_note`, which is 1 for a comment or a document |
+| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, `is_note`, which is 1 for a comment or a document, and `is_string`, which is 1 where code only has the path in a string |
 | `module_object_uses` | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start` |
 
 Which files get into these tables is in [Languages and limits](/start/languages-and-limits).
@@ -351,13 +361,13 @@ Columns: `file_path`, `line_number`, `package`, `is_type_only`, `is_resolved`
 
 ### declared_packages
 
-What each `package.json` declares.
+What each `package.json` declares, and which packages the `imports` of a `deno.json` or `deno.jsonc` name.
 
 Columns: `declared_in`, `package`, `kind`, `version`, `imported_as`, `short_name`, `commands`, `required_peers`
 
 | Column | Meaning |
 | --- | --- |
-| `declared_in` | The `package.json` |
+| `declared_in` | The `package.json`, `deno.json` or `deno.jsonc` |
 | `commands` | Commands of the installed package, as JSON |
 
 ### package_mentions
@@ -372,7 +382,7 @@ Columns: `file_path`, `package`, `line_number`, `word`, `is_possible`
 
 ### package_entries
 
-The files that a `package.json` offers to others.
+The files that a `package.json`, `deno.json` or `deno.jsonc` offers to others.
 
 Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_path`
 
@@ -380,7 +390,7 @@ Columns: `declared_in`, `package_name`, `is_private`, `kind`, `subpath`, `file_p
 
 ### test_suites
 
-Each `describe`, `it` and `test`.
+Each `describe`, `it`, `test` and `Deno.test`.
 
 Columns: `id`, `file_path`, `name`, `kind`, `line_start`, `line_end`, `parent_suite_id`, `is_skipped`, `is_only`, `is_todo`, `is_conditional`, `framework`
 

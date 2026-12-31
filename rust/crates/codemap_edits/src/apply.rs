@@ -14,7 +14,8 @@ use crate::Problem;
 use crate::answer::{Answer, ChangedFile, Conflict, Mode, Reason};
 use crate::evidence;
 use crate::line_edits::{Claim, Refused, claim};
-use crate::replace::{Late, NewText, replace_all};
+use crate::moving::MovedFile;
+use crate::replace::{Changes, Late, NewPlace, NewText, make_all};
 use crate::rows::{Edit, Row, is_hash, text, whole_number};
 use crate::target::Root;
 
@@ -29,7 +30,33 @@ pub fn apply_rows(
     rows: &[Row],
     mode: Mode,
 ) -> Result<Answer, Problem> {
-    apply(db, root, rows, mode, &|_| Ok(()))
+    apply(db, root, rows, NewPlaces::default(), mode, &|_| Ok(()))
+}
+
+/// Files that get a new place in the same run. The rows name their old one.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NewPlaces<'a> {
+    pub(crate) files: &'a [MovedFile],
+    /// Folders that go with their last file, the deepest one first.
+    pub(crate) emptied: &'a [String],
+    /// A folder that gets a new name as a whole, instead of its files.
+    pub(crate) folder: Option<(&'a str, &'a str)>,
+}
+
+impl<'a> NewPlaces<'a> {
+    fn on_disk(self, root: &Path, index: &Index) -> rusqlite::Result<Vec<NewPlace<'a>>> {
+        let place = |from: &'a str, to: &str, hash| NewPlace {
+            name: from,
+            from: root.join(from),
+            to: root.join(to),
+            hash,
+        };
+        if let Some((from, to)) = self.folder {
+            return Ok(vec![place(from, to, None)]);
+        }
+        let files = self.files.iter();
+        files.map(|file| Ok(place(&file.from, &file.to, index.hash_of(&file.from)?))).collect()
+    }
 }
 
 struct SourceFile {
@@ -65,6 +92,7 @@ pub(crate) fn apply(
     db: Option<&Connection>,
     root: &Path,
     rows: &[Row],
+    places: NewPlaces,
     mode: Mode,
     before_write: BeforeWrite,
 ) -> Result<Answer, Problem> {
@@ -82,7 +110,7 @@ pub(crate) fn apply(
     for (index, row) in rows.iter().enumerate() {
         checked.extend(checker.check(index, row)?);
     }
-    let Checker { files, named_files, rows, mut conflicts, .. } = checker;
+    let Checker { index, files, named_files, rows, mut conflicts, .. } = checker;
     let (edits, refused) = claim_places(&checked, &files);
     conflicts.extend(refused);
     conflicts.sort_by_key(|(index, _)| *index);
@@ -95,7 +123,8 @@ pub(crate) fn apply(
         return Ok(answer);
     }
     let paths: Vec<&str> = edits.iter().map(|file| file.path).collect();
-    before_write(&paths)?;
+    let moved = places.files.iter().map(|file| file.from.as_str());
+    before_write(&paths.iter().copied().chain(moved).collect::<Vec<_>>())?;
     if mode == Mode::DryRun {
         answer.files = paths.into_iter().map(|path| changed(path, 0)).collect();
         return Ok(answer);
@@ -108,13 +137,18 @@ pub(crate) fn apply(
             NewText { name: file.path, path: real.join(file.path), before, after }
         })
         .collect();
-    let late = replace_all(&texts)?;
+    let changes = Changes {
+        places: places.on_disk(&real, &index)?,
+        emptied: places.emptied.iter().map(|folder| real.join(folder)).collect(),
+        texts,
+    };
+    let late = make_all(&changes)?;
     if !late.is_empty() {
         answer.refuse(late.iter().flat_map(|late| late_conflicts(late, &checked)).collect());
         return Ok(answer);
     }
     answer.files = edits.iter().map(|file| changed(file.path, file.claims.len())).collect();
-    answer.applied = !answer.files.is_empty();
+    answer.applied = !(answer.files.is_empty() && places.files.is_empty());
     answer.summary.files_modified = answer.files.len();
     answer.summary.rows_applied = checked.len();
     Ok(answer)
@@ -128,11 +162,23 @@ fn late_conflicts(late: &Late, checked: &[Checked]) -> Vec<Conflict> {
     let text = late.text.as_deref().unwrap_or_default();
     let lines = lines_of(text);
     let rows = checked.iter().filter(|row| row.path == late.name);
-    rows.map(|row| {
-        let line = line_at(&lines, row.edit.line).map_or("", |line| &text[line]);
-        row.conflict(late.reason, line)
-    })
-    .collect()
+    let mut conflicts: Vec<_> = rows
+        .map(|row| {
+            let line = line_at(&lines, row.edit.line).map_or("", |line| &text[line]);
+            row.conflict(late.reason, line)
+        })
+        .collect();
+    if conflicts.is_empty() {
+        conflicts.push(Conflict {
+            file_path: late.name.to_owned(),
+            line_start: 1,
+            before_pattern: String::new(),
+            actual_at_line: String::new(),
+            reason: late.reason,
+            signal_id: None,
+        });
+    }
+    conflicts
 }
 
 struct Index<'a>(Option<&'a Connection>);

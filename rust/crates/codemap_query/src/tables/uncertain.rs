@@ -1,34 +1,69 @@
-//! `uncertain_uses`: things in Python that no code uses, but that a decorator, a
-//! framework, a test tool or a text may use.
+//! `uncertain_uses`: things that no code uses, but that something else may use. In
+//! Python a decorator, a framework, a test tool or a text, in TypeScript and
+//! JavaScript an import that leads nowhere.
 
-use codemap_db::UNCERTAIN_USES;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_mentions::{Problem, find_name_mentions};
+use codemap_db::{UNCERTAIN_USES, has_query_table};
+use codemap_impact::{AskedFor, lost_imports};
+use codemap_mentions::{Problem, find_name_mentions, find_word_mentions};
 use codemap_modules::PythonModules;
 use codemap_project::Config;
-
-use super::{computed, is_there};
+use codemap_text::PLAIN_DECORATORS;
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
+/// Files that something may load, whatever they are called in: one row for each.
+const FILES: &str = "
+    DROP TABLE IF EXISTS temp.uncertain_files;
+    CREATE TEMP TABLE uncertain_files (path PRIMARY KEY, used, why, seen_at)";
 const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
     DROP TABLE IF EXISTS temp.computed_names;
-    CREATE TEMP TABLE computed_names (pattern, file_path, line_start)";
+    CREATE TEMP TABLE computed_names (pattern, file_path, line_start);
+    DROP TABLE IF EXISTS temp.plain_decorators;
+    CREATE TEMP TABLE plain_decorators (name);
+    DROP TABLE IF EXISTS temp.word_mentions;
+    CREATE TEMP TABLE word_mentions (path, name, named_in, line_start, is_member)";
 
 pub(super) fn fill(
     db: &Connection,
     config: &Config,
     files: Option<&[String]>,
 ) -> Result<(), Problem> {
+    db.execute_batch(UNCERTAIN_USES)?;
+    db.execute_batch(FILES)?;
+    db.execute_batch(include_str!("loaded_files.sql"))?;
+    db.execute_batch(include_str!("uncertain_files.sql"))?;
+    add_lost_imports(db, config)?;
+    if !config.python {
+        return Ok(());
+    }
     db.execute_batch(MODULES)?;
     if let Some(modules) = codemap_index::python_modules(config) {
         add_name_mentions(db, config, &modules, files)?;
         add_modules(db, &modules)?;
+        let mut insert = db.prepare("INSERT INTO temp.word_mentions VALUES (?, ?, ?, ?, ?)")?;
+        for mention in find_word_mentions(db, config)? {
+            let place = (mention.named_in, mention.line);
+            insert.execute((mention.path, mention.name, place.0, place.1, mention.is_member))?;
+        }
     }
-    db.execute_batch(UNCERTAIN_USES)?;
+    let mut insert = db.prepare("INSERT INTO temp.plain_decorators VALUES (?)")?;
+    for name in PLAIN_DECORATORS {
+        insert.execute([name])?;
+    }
     db.execute_batch(include_str!("uncertain.sql"))?;
+    Ok(())
+}
+
+fn add_lost_imports(db: &Connection, config: &Config) -> rusqlite::Result<()> {
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
+    )?;
+    for AskedFor { path, name, seen_at } in lost_imports(db, &codemap_index::modules(config))? {
+        insert.execute((path, name, seen_at))?;
+    }
     Ok(())
 }
 
@@ -39,7 +74,7 @@ pub(super) fn add_name_mentions(
     modules: &PythonModules,
     files: Option<&[String]>,
 ) -> Result<(), Problem> {
-    if is_there(db, "name_mentions")? {
+    if has_query_table(db, "name_mentions")? {
         return Ok(());
     }
     let mentions = find_name_mentions(db, config, modules, files)?;
@@ -75,7 +110,7 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
         let (file, expression, line): (String, String, u32) =
             (row.get(0)?, row.get(1)?, row.get(2)?);
         // Without a pattern, it can load any module.
-        insert.execute((computed::pattern(&expression, &file), file, line))?;
+        insert.execute((codemap_text::load_pattern_of(&expression, &file), file, line))?;
     }
     Ok(())
 }

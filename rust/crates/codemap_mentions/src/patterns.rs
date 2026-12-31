@@ -25,7 +25,7 @@ pub(crate) fn has_commands(path: &str) -> bool {
         let stem = name.strip_suffix(".yml").or_else(|| name.strip_suffix(".yaml"));
         stem.is_some_and(|stem| !stem.ends_with("lock"))
     };
-    matches!(name, "package.json" | "project.json" | "deno.json" | "justfile")
+    matches!(name, "package.json" | "project.json" | "deno.json" | "deno.jsonc" | "justfile")
         || ["Dockerfile", "Makefile", "Procfile"].iter().any(|start| name.starts_with(start))
         || [".sh", ".toml"].iter().any(|end| name.ends_with(end))
         || is_yaml()
@@ -52,14 +52,14 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
             let is_watched = commands::is_watched(&command[2], option);
             option = part;
             if let Some(word) = WORD.captures(part).filter(|_| !is_watched) {
-                places.push(Place { at, paths: names.files_run_by(&word[1], named_in) });
+                places.push(Place::new(at, names.files_run_by(&word[1], named_in)));
             }
         }
     }
     for handler in HANDLER.captures_iter(text) {
         let at = handler.get(0).expect("the whole match").start();
         let paths = names.files_named(&format!("./{}", &handler[1]), named_in);
-        places.push(Place { at, paths });
+        places.push(Place::new(at, paths));
     }
     places
 }
@@ -81,7 +81,7 @@ pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         for call in &calls.calls {
             for fitting in uses_of(&calls, call, &home) {
                 let paths = names.files_fitting(&fitting);
-                places.push(Place { at: call.at as usize, paths });
+                places.push(Place::new(call.at as usize, paths));
             }
         }
         places

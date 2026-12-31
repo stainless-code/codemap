@@ -69,8 +69,8 @@ impl Drop for Server {
     }
 }
 
-const FOLDERS: [&str; 7] =
-    ["src", "src/deep/er", "packages/one/src", "packages/two", "generated", "new", "dist"];
+const FOLDERS: [&str; 8] =
+    ["src", "src/deep/er", "packages/one/src", "packages/two", "generated", "new", "dist", "later"];
 const NAMES: [&str; 6] = ["a", "b", "c", "index", "util", "types"];
 
 impl World {
@@ -449,6 +449,9 @@ impl World {
                     ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
                     ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
                 ][usize::try_from(dice.roll(7)).unwrap()];
+                if text.contains("later") {
+                    drop(fs::remove_dir_all(self.at("app/later")));
+                }
                 self.write(place, text);
                 format!("{place}: {text}")
             }

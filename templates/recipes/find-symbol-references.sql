@@ -21,7 +21,14 @@ uses(
     c.file_path, c.line_start, c.column_start, c.column_end, 'member', 0,
     c.callee_resolution_kind,
     COALESCE(
-      r.scope_local_id,
+      (
+        SELECT r.scope_local_id
+        FROM "references" r
+        WHERE r.file_path = c.file_path
+          AND r.line_start = c.line_start
+          AND r.column_start = c.column_start
+          AND r.kind = 'member'
+      ),
       (
         SELECT own.local_id
         FROM symbols caller
@@ -35,11 +42,6 @@ uses(
   FROM params p
   CROSS JOIN symbols s ON s.name = p.name AND s.file_path = p.file_path
   CROSS JOIN calls c ON c.callee_symbol_id = s.id
-  LEFT JOIN "references" r
-    ON r.file_path = c.file_path
-   AND r.line_start = c.line_start
-   AND r.column_start = c.column_start
-   AND r.kind = 'member'
   WHERE c.is_method_call = 1
 )
 SELECT

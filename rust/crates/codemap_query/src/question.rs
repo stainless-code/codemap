@@ -1,10 +1,11 @@
+use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use std::fmt;
 
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
-use codemap_edits::{FILLED_RECIPES, For, fill_rows};
+use codemap_edits::{For, fill_rows, is_filled};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
 use codemap_search::text::{Bounds, Request};
@@ -12,6 +13,7 @@ use codemap_text::js;
 use rustc_hash::FxHashSet;
 
 use crate::changed::touches;
+use crate::notices::uncertain;
 use crate::tables;
 
 /// SQL that a person or an agent wrote, or a recipe.
@@ -56,6 +58,9 @@ pub struct Prepared<'a> {
     pub(crate) db: &'a Connection,
     pub(crate) config: &'a Config,
     pub(crate) gaps: Vec<String>,
+    /// For a list of unused things: the rows with everything that is uncertain,
+    /// and without a limit.
+    pub(crate) judged: OnceCell<Option<Rows>>,
 }
 
 impl<'a> Question<'a> {
@@ -63,7 +68,7 @@ impl<'a> Question<'a> {
     /// project that `config` describes.
     pub fn prepare(self, db: &'a Connection, config: &'a Config) -> Result<Prepared<'a>, String> {
         let gaps = tables::add_all(&self, db, config)?;
-        Ok(Prepared { question: self, db, config, gaps })
+        Ok(Prepared { question: self, db, config, gaps, judged: OnceCell::new() })
     }
 
     /// Whether it reads files that the index doesn't have. At an old commit,
@@ -119,14 +124,17 @@ impl<'a> Prepared<'a> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
         let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
-        let mut rows = Rows::read_at_most(db, sql, values, question.most_megabytes)
-            .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?;
+        let mut rows = match self.judged()? {
+            Some(judged) => uncertain::certain_rows(question, judged),
+            None => tables::views::read(db, sql, values, question.most_megabytes)
+                .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?,
+        };
         if let Some(files) = question.changed_files {
             let is_touched = touches(&rows.columns, files);
             rows.rows.retain(|row| is_touched(row));
         }
         let id = question.bundled_id();
-        if !FILLED_RECIPES.contains(&id) {
+        if !is_filled(id, question.values) {
             return Ok(Found::Rows(rows));
         }
         let rows = rows.to_objects();
@@ -139,9 +147,20 @@ impl<'a> Prepared<'a> {
             }
             None => For::Reading,
         };
-        fill_rows(db, config, id, rows, reader)
+        fill_rows(db, config, id, question.values, rows, reader)
             .map(Found::Edits)
             .map_err(|problem| self.explain(problem))
+    }
+
+    /// One read gives the rows, how many the limit cuts, and what is left out.
+    pub(crate) fn judged(&self) -> Result<Option<&Rows>, String> {
+        if let Some(known) = self.judged.get() {
+            return Ok(known.as_ref());
+        }
+        let judged = uncertain::judged_rows(&self.question, self.db).map_err(|error| {
+            errors::explain(&error, self.db, self.question.sql, self.question.recipe.is_none())
+        })?;
+        Ok(self.judged.get_or_init(|| judged).as_ref())
     }
 
     pub(crate) fn explain(&self, problem: codemap_edits::Problem) -> String {

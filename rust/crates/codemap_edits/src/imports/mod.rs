@@ -10,6 +10,8 @@ use codemap_text::hash;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+pub(crate) use sources::escape;
+
 use crate::Problem;
 use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
@@ -17,8 +19,8 @@ use crate::target::Root;
 use sources::ImportSources;
 use unused::UnusedImports;
 
-/// The recipes whose rows are completed with what stands in the files.
-pub const RECIPES: [&str; 2] = ["unused-imports", "migrate-import-source"];
+/// Import statements to be changed.
+pub(crate) const RECIPES: [&str; 2] = ["unused-imports", "migrate-import-source"];
 
 /// Can't be in any file, so `apply` refuses the row.
 const IN_NO_FILE: &str = "\0codemap-stale-row";
@@ -42,7 +44,7 @@ pub(crate) struct Fill<'a> {
     pub(crate) reader: For,
 }
 
-impl Fill<'_> {
+impl<'a> Fill<'a> {
     /// Fills `before_pattern` and `after_pattern`. A statement over several
     /// lines gives a row for each line that changes.
     pub(crate) fn rows(&self, recipe: &str, rows: Vec<Row>) -> Result<Vec<Row>, Problem> {
@@ -86,7 +88,7 @@ impl Fill<'_> {
         Ok(filled)
     }
 
-    fn open(&self, recipe: &str, path: &str) -> File {
+    fn open(&self, recipe: &str, path: &str) -> File<'a> {
         let hashes = self.ask.texts("SELECT content_hash FROM files WHERE path = ?", [path]);
         let Some(indexed) = hashes.first() else { return File::Unknown };
         let found = self.root.find(path).ok();
@@ -104,21 +106,21 @@ impl Fill<'_> {
         if recipe == RECIPES[0] {
             let has_jsx = self.ask.has("SELECT 1 FROM jsx_elements WHERE file_path = ?", [path]);
             let jsx = || (self.modules)().jsx_for(path);
-            File::Unused(UnusedImports::of(path, text, has_jsx.then_some(&jsx)))
+            File::Unused(UnusedImports::of(path, text, self.modules, has_jsx.then_some(&jsx)))
         } else {
             File::Sources(ImportSources::of(path, &text))
         }
     }
 }
 
-enum File {
+enum File<'a> {
     /// The index doesn't have it.
     Unknown,
     /// With its text now, if it is still there.
     Changed(Option<String>),
     /// Codemap only reads files of this language.
     NotEdited,
-    Unused(UnusedImports),
+    Unused(UnusedImports<'a>),
     Sources(ImportSources),
 }
 

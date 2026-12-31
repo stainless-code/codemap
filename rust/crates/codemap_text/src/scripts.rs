@@ -13,6 +13,17 @@ pub fn is_python_manifest(path: &str) -> bool {
     path.rsplit('/').next().is_some_and(|name| PYTHON_MANIFESTS.contains(&name))
 }
 
+/// Deno reads the first one that is there.
+pub const DENO_CONFIGS: [&str; 2] = ["deno.json", "deno.jsonc"];
+
+/// Whether a file says where imports lead in a project of Deno. An
+/// `import_map.json` can have any name, and this is the usual one.
+pub fn is_deno_config(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| DENO_CONFIGS.contains(&name) || name == "import_map.json")
+}
+
 /// Whether the first line of a file starts it with Python: `#!/usr/bin/env
 /// python3`, `#!/usr/bin/python -u`.
 pub fn runs_python(first_line: &str) -> bool {
