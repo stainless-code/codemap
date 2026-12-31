@@ -45,6 +45,14 @@ fn write(folder: &Path, path: &str, text: &str) {
     fs::write(folder.join(path), text).unwrap();
 }
 
+/// Asks again for some seconds, as a person would.
+fn soon(mut is_so: impl FnMut() -> bool) -> bool {
+    (0..100).any(|_| {
+        thread::sleep(Duration::from_millis(50));
+        is_so()
+    })
+}
+
 /// A repository in `main`, with a worktree in `other` that has a function of its own.
 struct Repository {
     folder: TempDir,
@@ -85,12 +93,15 @@ impl Repository {
         let done = command("git", &self.at("main")).args(args).output().unwrap();
         if !done.status.success() {
             let lock = place.join(".codemap/index.lock");
-            let mut looks = (0..100).map(|_| {
-                thread::sleep(Duration::from_millis(50));
-                lock.exists()
+            assert!(soon(|| !lock.exists()), "the run goes on: {done:?}");
+            // Windows keeps the folder in which a program was started, but empty.
+            let is_empty =
+                || fs::read_dir(&place).map_or(true, |mut inside| inside.next().is_none());
+            let is_free = soon(|| {
+                drop(fs::remove_dir_all(&place));
+                is_empty()
             });
-            assert!(looks.any(|is_there| !is_there), "the run goes on: {done:?}");
-            drop(fs::remove_dir_all(&place));
+            assert!(is_free, "something keeps a file there: {done:?}");
         }
         done.status.success()
     }
