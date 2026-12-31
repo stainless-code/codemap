@@ -271,3 +271,37 @@ fn impact_names_unread_imports_of_a_constant_a_type_and_an_enum() {
     let alone = codemap(&root, &["impact", "alone"]).out;
     assert!(!alone.contains("missing"), "{alone}");
 }
+
+/// Nothing reads `deno.json` yet, so an import of an own package leads nowhere.
+#[test]
+fn imports_of_own_packages_of_deno_are_named() {
+    let (_folder, root) = project();
+    for (path, code) in [
+        ("deno.json", "{ \"workspace\": [\"./assert\", \"./text\"] }"),
+        (
+            "assert/deno.jsonc",
+            "{\n  // The package\n  \"name\": \"@own/assert\",\n  \"exports\": \"./mod.ts\",\n}",
+        ),
+        ("assert/mod.ts", "export function equals() {}\n"),
+        ("text/deno.json", "{ \"name\": \"@own/text\", \"exports\": \"./mod.ts\" }"),
+        ("text/mod.ts", "export function trim() {}\n"),
+        (
+            "text/mod_test.ts",
+            "import { equals } from \"@own/assert\";\nimport { z } from \"zod\";\nequals();\nz;\n",
+        ),
+    ] {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), code).unwrap();
+    }
+    let ask = |args: &[&str]| {
+        let answer = codemap(&root, args);
+        format!("{}{}", answer.out, answer.err)
+    };
+    let missing = ask(&["affected", "assert/mod.ts"]);
+    assert!(missing.contains("`@own/assert` in text/mod_test.ts leads to no file"), "{missing}");
+    let other = ask(&["affected", "text/mod.ts"]);
+    assert!(!other.contains("leads to no file"), "{other}");
+    let unused = ask(&["query", "--recipe", "unimported-exports"]);
+    assert!(unused.contains("This list is unsafe: 1 import"), "{unused}");
+    assert!(unused.contains("Codemap doesn't read `deno.json` yet."), "{unused}");
+}
