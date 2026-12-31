@@ -218,7 +218,7 @@ pub fn what_counts(_: &str, text: &str) -> String {
     }
     let package = content.get("package");
     let of_package = ["name", "build", "workspace"].iter().map(|key| package?.get(key));
-    let targets = ["lib"].iter().chain(&TARGETS).map(|key| content.get(*key));
+    let targets = std::iter::once(&"lib").chain(&TARGETS).map(|key| content.get(*key));
     lines.extend(of_package.chain(targets).map(|value| format!("{value:?}")));
     lines.push(content.contains_key("workspace").to_string());
     lines.join("\n")

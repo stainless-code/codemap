@@ -8,7 +8,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{
     ExportGraph, GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules,
 };
-use codemap_names::link_rust;
+use codemap_names::{RustBefore, link_rust};
 use codemap_project::Config;
 
 use crate::changes::Changes;
@@ -77,6 +77,23 @@ impl Projects {
             modules = modules.with_language(Arc::clone(rust) as _);
         }
         modules
+    }
+
+    /// The same for what an edit concerns, or for all without a `before`. `relinked` have
+    /// imports that lead elsewhere now.
+    pub(crate) fn link_rust_again(
+        &self,
+        db: &Connection,
+        modules: &Modules,
+        before: Option<RustBefore>,
+        relinked: &[String],
+    ) -> rusqlite::Result<()> {
+        let is_idle = before.as_ref().is_some_and(RustBefore::is_empty) && relinked.is_empty();
+        if self.rust.is_none() || is_idle {
+            return Ok(());
+        }
+        let files = before.map(|before| before.reached(db, relinked)).transpose()?.flatten();
+        self.link_rust(db, modules, files.as_deref())
     }
 
     /// Files with the same text as before whose rows are other ones now.

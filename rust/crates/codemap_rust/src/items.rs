@@ -221,8 +221,11 @@ impl<'a> Walk<'a> {
         let lines = self.lines_of(function.syntax());
         self.test(name, &attributes, lines);
         self.block(|walk| {
-            // What a function around it has is none of its business.
+            // What a function around it has is none of its business, but a method has the
+            // `T` of `impl<T>`.
             let outer = std::mem::take(&mut walk.locals);
+            let of_type = outer.iter().filter(|one| is_method && one.1 == Local::TypeParameter);
+            walk.locals.extend(of_type);
             let own = params.as_ref().and_then(|list| list.self_param()?.ty());
             let is_pinned = own.is_some_and(|own| walk.text_of(&own).contains("Pin<"));
             let is_pinned = std::mem::replace(&mut walk.is_pinned, is_pinned);

@@ -70,8 +70,8 @@ pub(super) fn write_of_blocks(db: &Connection, crates: &Crates) -> rusqlite::Res
         db.prepare_cached(DROP)?.execute(edge)?;
     }
     let mut add = db.prepare(ADD_WITHOUT_IMPORT)?;
-    for (from, to) in wanted {
-        add.execute([from, to])?;
+    for edge in wanted {
+        add.execute(edge)?;
     }
     Ok(())
 }

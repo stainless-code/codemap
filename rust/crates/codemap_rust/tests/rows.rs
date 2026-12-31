@@ -293,8 +293,8 @@ fn a_path_names_a_module_too() {
 #[test]
 fn names_of_the_module_are_noted_and_variables_are_not() {
     let source = r"
-impl Store {
-    fn put<T: Clone>(&mut self, given: crate::Item<T>, at: u8) -> Vec<Self> {
+impl<K> Store<K> {
+    fn put<T: Clone>(&mut self, given: crate::Item<T>, at: K) -> Vec<Self> {
         let local = given;
         self.last = local.get(KEY);
         other.first = helper(at);

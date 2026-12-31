@@ -132,7 +132,7 @@ fn a_name_can_come_through_others() {
         ("src/a.rs", "crate::c::Little", "src/c.rs#Kind+"),
         ("src/a.rs", "crate::c::stars::Small", "src/c.rs#Kind+"),
         ("src/a.rs", "crate::c::stars::Gone", "? src/c.rs"),
-        ("src/c.rs", "ring", "-"),
+        ("src/c.rs", "ring", "? src/c.rs"),
     ] {
         assert_eq!(found.find(file, path), expected, "{path} in {file}");
     }
@@ -161,7 +161,10 @@ fn packages_of_the_project_have_names() {
             "a/Cargo.toml",
             "[package]\nname = \"a\"\n[dependencies]\nb-c.workspace = true\nold.workspace = true\nserde.workspace = true\npatched = \"1\"\n[target.'cfg(unix)'.dev-dependencies]\nnew-name = { path = \"../libs/b\", package = \"b-c\" }\n[[bin]]\nname = \"tool\"\npath = \"tool/run.rs\"\n",
         ),
-        ("a/tool/run.rs", "mod beside;\nfn main() {}\n"),
+        (
+            "a/tool/run.rs",
+            "mod beside;\nuse std::{fmt, io as files};\nuse serde::de;\nfn main() {}\n",
+        ),
         ("a/tool/beside.rs", "pub fn near() {}\n"),
         ("a/tests/it.rs", "mod common;\n"),
         ("a/tests/common/mod.rs", "pub fn help() {}\n"),
@@ -183,6 +186,9 @@ fn packages_of_the_project_have_names() {
         ("serde::Serialize", "package"),
         ("beside::near", "a/tool/beside.rs#near"),
         ("nobody::x", "-"),
+        ("files::Result", "std"),
+        ("fmt::Debug::fmt", "std"),
+        ("de::Error", "package"),
     ] {
         assert_eq!(found.find("a/tool/run.rs", path), expected, "{path}");
     }
@@ -241,8 +247,13 @@ fn one_name_can_mean_several_things() {
 fn variants_can_come_into_a_function() {
     let found = project(&[(
         "src/lib.rs",
-        "enum Kind { Small }\nfn f() {\n    use Kind::*;\n    Small;\n    gone();\n}\n",
+        "enum Kind { Small }\nfn f() {\n    use Kind::*;\n    use inner::*;\n    Small;\n    gone();\n}\nstruct Store;\nmod inner {\n    pub struct Store;\n}\n",
     )]);
+    // The function comes before the module around it.
+    assert_eq!(found.find_in("src/lib.rs", 2, "Store::new"), "src/lib.rs#Store+");
+    let of_module = found.crates.find("src/lib.rs", 0, "Store").unwrap();
+    assert_ne!(found.crates.find("src/lib.rs", 2, "Store").unwrap(), of_module);
+    assert_ne!(found.crates.find("src/lib.rs", 2, "Store::new").unwrap().items, of_module.items);
     assert_eq!(found.find_in("src/lib.rs", 2, "Small"), "src/lib.rs#Kind+");
     assert_eq!(found.find_in("src/lib.rs", 2, "gone"), "-");
 }
@@ -274,12 +285,14 @@ fn a_macro_counts_where_the_compiler_sees_it() {
         ("src/all.rs", "macro_rules! warn { () => {} }\n"),
         ("src/own.rs", "macro_rules! writeln { () => {} }\nmod below;\n"),
         ("src/own/below.rs", ""),
-        ("src/b.rs", ""),
+        ("src/b.rs", "fn f() {\n    macro_rules! inner { () => {} }\n}\n"),
     ]);
+    assert_eq!(found.find_in("src/b.rs", 1, "inner"), "src/b.rs#inner");
+    assert_eq!(found.find("src/lib.rs", "crate::inner"), "? src/lib.rs");
     let is_seen = |file, name| found.crates.macro_named(file, name).is_some();
     assert!(is_seen("src/b.rs", "warn") && is_seen("src/own/below.rs", "warn"));
     assert!(is_seen("src/own.rs", "writeln") && is_seen("src/own/below.rs", "writeln"));
-    assert!(!is_seen("src/b.rs", "writeln"));
+    assert!(!is_seen("src/b.rs", "writeln") && !is_seen("src/b.rs", "inner"));
 }
 
 #[test]
@@ -365,7 +378,7 @@ fn an_import_leads_to_the_file_that_declares_the_name() {
             "src/lib.rs",
             "mod a;\npub mod schema;\npub use a::Store;\nmod tests { use super::*; use helper::x; mod helper { pub fn x() {} } }\n",
         ),
-        ("src/a.rs", "pub struct Store;\n"),
+        ("src/a.rs", "use crate::schema::users;\npub struct Store;\n"),
         ("src/schema.rs", "table! { users { id } }\n"),
         ("src/main.rs", "use x_y::Store;\n"),
     ]);
@@ -376,6 +389,7 @@ fn an_import_leads_to_the_file_that_declares_the_name() {
         ("src/lib.rs", "self::*", Ok("src/lib.rs")),
         ("src/lib.rs", "helper::x", Ok("src/lib.rs")),
         ("src/main.rs", "x_y::schema::users::id", Ok("src/schema.rs")),
+        ("src/a.rs", "users::id", Ok("src/schema.rs")),
         ("src/main.rs", "std::fs", Err(Outside::StandardLibrary)),
     ] {
         assert_eq!(found.crates.file_of(file, path), expected, "{path} in {file}");

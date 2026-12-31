@@ -285,11 +285,13 @@ impl Sources {
             self.bodies.insert(id, (file, body));
             self.type_of_body.insert((file, body), item);
         }
-        if kind == Kind::Macro {
-            self.macros.entry(name).or_default().push((file, item));
-        }
         match self.scopes[file].get(scope as usize).and_then(|scope| scope.space) {
-            Some(space) => self.spaces[space].items.entry(name).or_default().push(item),
+            Some(space) => {
+                self.spaces[space].items.entry(name).or_default().push(item);
+                if kind == Kind::Macro {
+                    self.macros.entry(name).or_default().push((file, item));
+                }
+            }
             None => self.items_in.entry((file, scope)).or_default().push((name, item)),
         }
         Ok(())
@@ -369,14 +371,17 @@ impl Sources {
         for space in &self.spaces {
             add(space.file, &space.within, "module");
             let mut names: Vec<(&str, String)> = Vec::new();
-            for (name, items) in &space.items {
+            names.extend(space.items.iter().map(|(name, items)| {
                 let kinds: Vec<Kind> = items.iter().map(|item| item.kind).collect();
-                names.push((self.names.text(*name), format!("{kinds:?}")));
-            }
+                (self.names.text(*name), format!("{kinds:?}"))
+            }));
             let path = |one: &Use| self.written(&one.path);
-            for (name, uses) in &space.uses {
-                names.push((self.names.text(*name), uses.iter().map(path).collect()));
-            }
+            names.extend(
+                space
+                    .uses
+                    .iter()
+                    .map(|(name, uses)| (self.names.text(*name), uses.iter().map(path).collect())),
+            );
             names.extend(space.stars.iter().map(|one| ("*", path(one))));
             names.sort_unstable();
             for (name, more) in names {
@@ -412,6 +417,6 @@ fn path_of_alias(signature: &str) -> Option<&str> {
     (!path.is_empty() && path.bytes().all(is_path)).then_some(path)
 }
 
-fn count(number: usize) -> u32 {
+pub(crate) fn count(number: usize) -> u32 {
     u32::try_from(number).expect("no file has so many scopes")
 }

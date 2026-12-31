@@ -161,11 +161,8 @@ fn write(
     };
     if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
-        let is_concerned = is_moved || !rust.is_empty() || !relinked.changed.is_empty();
-        if is_concerned && projects.rust.is_some() {
-            let files = if is_moved { None } else { rust.reached(db, &relinked.changed)? };
-            projects.link_rust(db, &modules, files.as_deref())?;
-        }
+        let rust = (!is_moved).then_some(rust);
+        projects.link_rust_again(db, &modules, rust, &relinked.changed)?;
     }
     if !read.is_empty() || !deleted.is_empty() {
         copies::read_shared(db, config, &projects, &texts)?;

@@ -17,7 +17,7 @@ use members::Members;
 use packages::Packages;
 pub use packages::what_counts;
 pub use rows::Kind;
-use rows::{Item, Name, Sources};
+use rows::{Item, Name, Sources, count};
 use tree::Tree;
 
 /// The crates of a project, as its manifests and its index say. No Cargo is asked.
@@ -103,13 +103,16 @@ struct Step {
     modules: Vec<usize>,
     /// Names behind the items: `Small` for `use Kind::Small`.
     rest: Vec<Name>,
-    /// It leads to a package from elsewhere.
-    is_outside: bool,
+    /// The first name of a way that leads to a package from elsewhere: `std` for `io`
+    /// after `use std::io`.
+    outside: Option<Name>,
+    /// The module that should have the name, and hasn't. A macro may write it there.
+    missing_in: Option<usize>,
 }
 
 impl Step {
     fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.modules.is_empty() && !self.is_outside
+        self.items.is_empty() && self.modules.is_empty() && self.outside.is_none()
     }
 
     /// What stands first has the name. `use thiserror::Error` beside `enum Error` is a
@@ -121,7 +124,8 @@ impl Step {
             self.items.extend(other.items);
         }
         self.modules.extend(other.modules);
-        self.is_outside |= other.is_outside;
+        self.outside = self.outside.or(other.outside);
+        self.missing_in = self.missing_in.or(other.missing_in);
     }
 }
 
@@ -131,7 +135,7 @@ type Open = FxHashSet<(usize, Name)>;
 const STANDARD: [&str; 5] = ["std", "core", "alloc", "proc_macro", "test"];
 
 pub fn is_rust(path: &str) -> bool {
-    path.ends_with(".rs")
+    path.rsplit_once('.').is_some_and(|(_, ending)| ending == "rs")
 }
 
 pub fn is_manifest(path: &str) -> bool {
@@ -149,9 +153,9 @@ impl Crates {
         let packages = Packages::read(root, manifests);
         for package in &packages.0 {
             sources.names.add(&package.library);
-            for name in package.names.keys() {
+            package.names.keys().for_each(|name| {
                 sources.names.add(name);
-            }
+            });
         }
         let tree = Tree::build(&sources, &packages);
         let said = sources.as_text();
@@ -210,7 +214,9 @@ impl Crates {
             }
             let stars = all.filter(|(local, _)| self.sources.names.text(*local) == "*");
             let found = stars.map(|(_, one)| self.in_space(file, &[&one.path, path].concat()));
-            if let Some(found) = found.filter_map(Result::ok).find(|found| self.is_there(found)) {
+            if let Some(found) =
+                found.filter_map(Result::ok).find(|found| self.is_there(found, path))
+            {
                 return Ok(found);
             }
             next = here.parent;
@@ -249,7 +255,7 @@ impl Crates {
             let inner = inner.filter(|(_, scope)| scope.space.is_some());
             let names: Vec<Name> =
                 path.split("::").map(|name| self.sources.names.find(name)).collect();
-            let mut inner = inner.map(|(at, _)| self.find_names(own, at as u32, &names));
+            let mut inner = inner.map(|(at, _)| self.find_names(own, count(at), &names));
             inner.find_map(Result::ok).ok_or(other)
         })
     }
@@ -283,8 +289,10 @@ impl Crates {
     }
 
     /// Whether a type has what the path asks for: `use Kind::*` brings only its variants.
-    fn is_there(&self, found: &Found) -> bool {
-        let Some(first) = found.rest.first() else { return true };
+    fn is_there(&self, found: &Found, path: &[Name]) -> bool {
+        let Some(first) = found.rest.first().filter(|_| found.rest.len() == path.len()) else {
+            return true;
+        };
         let name = self.sources.names.find(first);
         found.owner().is_some_and(|owner| self.has_own_member(owner.id, name))
     }
@@ -308,12 +316,13 @@ impl Crates {
         path: &[Name],
         open: &mut Open,
     ) -> Result<Found<'a>, Outside<'a>> {
-        let (step, last) = self.steps(module, path, open);
+        let step = self.steps(module, path, open);
         if step.items.is_empty() && step.modules.is_empty() {
-            return Err(if step.is_outside {
-                self.package(Some(module), self.sources.names.text(path[0]))
+            return Err(if let Some(name) = step.outside {
+                self.package(Some(module), self.sources.names.text(name))
             } else {
-                last.map_or(Outside::Unknown, |module| Outside::MissingIn(self.path_of(module)))
+                let module = step.missing_in;
+                module.map_or(Outside::Unknown, |module| Outside::MissingIn(self.path_of(module)))
             });
         }
         let mut items: Vec<Declared> = Vec::new();
@@ -326,9 +335,8 @@ impl Crates {
         Ok(Found { items, module, rest: self.texts(&step.rest) })
     }
 
-    /// Goes along a path as far as modules go. If nothing is there, it also gives the
-    /// module that should have it.
-    fn steps(&self, module: usize, path: &[Name], open: &mut Open) -> (Step, Option<usize>) {
+    /// Goes along a path as far as modules go.
+    fn steps(&self, module: usize, path: &[Name], open: &mut Open) -> Step {
         let of_module = |module| Step { modules: vec![module], ..Step::default() };
         let mut here = of_module(module);
         let mut at = 0;
@@ -338,7 +346,7 @@ impl Crates {
                 "self" => {}
                 "super" => {
                     let up = here.modules.first().and_then(|&at| self.tree.modules[at].parent);
-                    let Some(up) = up else { return (Step::default(), None) };
+                    let Some(up) = up else { return Step::default() };
                     here = of_module(up);
                 }
                 _ => break,
@@ -355,25 +363,25 @@ impl Crates {
                     next.items.extend(self.macros_at_top(module, name));
                 }
             }
-            if is_plain && nth == 0 && next.is_empty() {
+            if is_plain && nth == 0 && next.is_empty() && next.missing_in.is_none() {
                 next = self.beside(module, name);
             }
             if next.is_empty() {
                 // `Store::new`: only linking knows what a type has.
                 if !here.items.is_empty() {
                     let rest = path[nth..].to_vec();
-                    return (Step { modules: Vec::new(), rest, ..here }, None);
+                    return Step { modules: Vec::new(), rest, ..here };
                 }
-                let last = here.modules.first().copied();
-                return (Step { is_outside: here.is_outside, ..Step::default() }, last);
+                let missing_in = next.missing_in.or_else(|| here.modules.first().copied());
+                return Step { outside: here.outside, missing_in, ..Step::default() };
             }
             if next.modules.is_empty() {
                 next.rest.extend(&path[nth + 1..]);
-                return (next, None);
+                return next;
             }
             here = next;
         }
-        (here, None)
+        here
     }
 
     /// What a module has under a name, or takes from others.
@@ -423,7 +431,7 @@ impl Crates {
         let first = self.sources.names.text(path[0]);
         let from_file = matches!(first, "self" | "super");
         let start = if from_file { self.file_module(module) } else { module };
-        self.steps(start, path, open).0
+        self.steps(start, path, open)
     }
 
     fn texts(&self, names: &[Name]) -> Vec<&str> {
@@ -455,7 +463,7 @@ impl Crates {
     /// Another crate: a dependency, or the library beside a program and a test.
     fn beside(&self, module: usize, name: Name) -> Step {
         let text = self.sources.names.text(name);
-        let none = Step { is_outside: true, ..Step::default() };
+        let none = Step { outside: Some(name), ..Step::default() };
         let Some(package) = self.package_of(module) else { return none };
         let own = &self.packages.0[package];
         let target = match own.names.get(text) {

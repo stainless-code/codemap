@@ -210,7 +210,9 @@ impl File<'_> {
                 self.need(file);
                 return Meaning::of("imported");
             }
-            Err(Outside::Unknown) if !path.contains("::") && PRELUDE.contains(&path) => {
+            Err(Outside::Unknown)
+                if PRELUDE.contains(&path) || place == Place::Macro && MACROS.contains(&path) =>
+            {
                 return Meaning { is_external: true, ..Meaning::of("global") };
             }
             Err(Outside::Unknown) => return Meaning::of("unresolved"),
@@ -288,7 +290,7 @@ impl File<'_> {
         }
         Ok(match self.crates.find(self.path, scope, callee) {
             Ok(found) => self.called_in(&found),
-            Err(other) => self.called_outside(other, callee),
+            Err(other) => called_outside(other, callee),
         })
     }
 
@@ -308,21 +310,21 @@ impl File<'_> {
         let own = own.or_else(|| self.crates.macro_named(self.path, last));
         match (own, found) {
             (Some(own), _) => self.declared(own),
-            (None, Err(other)) => self.called_outside(other, name),
+            (None, Err(other)) => called_outside(other, name),
             (None, Ok(_)) => Meaning::default(),
         }
     }
+}
 
-    fn called_outside(&self, other: Outside, callee: &str) -> Meaning {
-        match other {
-            Outside::StandardLibrary | Outside::Package => Meaning::of("library"),
-            Outside::Unknown => {
-                let first = callee.split("::").next().unwrap_or(callee);
-                let is_known = PRELUDE.contains(&first) || MACROS.contains(&callee);
-                Meaning::of(if is_known { "library" } else { "unresolved" })
-            }
-            Outside::MissingIn(_) => Meaning::of("unresolved"),
+fn called_outside(other: Outside, callee: &str) -> Meaning {
+    match other {
+        Outside::StandardLibrary | Outside::Package => Meaning::of("library"),
+        Outside::Unknown => {
+            let first = callee.split("::").next().unwrap_or(callee);
+            let is_known = PRELUDE.contains(&first) || MACROS.contains(&callee);
+            Meaning::of(if is_known { "library" } else { "unresolved" })
         }
+        Outside::MissingIn(_) => Meaning::of("unresolved"),
     }
 }
 
