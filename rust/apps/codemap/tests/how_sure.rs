@@ -359,3 +359,30 @@ fn what_may_be_a_script_or_is_broken_is_not_certain() {
         assert_eq!(list(&root, recipe, "", &WORDS), certain, "{recipe}");
     }
 }
+
+/// Node runs no TypeScript below `node_modules`.
+#[test]
+fn a_package_that_nobody_can_install_offers_nothing_to_others() {
+    let user = "import { test } from \"vitest\";\nimport { used } from \"@app/icons\";\ntest(\"a\", () => { used(); });\n";
+    let unused = |package: &str, root: &str| {
+        let (_folder, root) = project(&json!({
+            "package.json": root,
+            "icons/package.json": package,
+            "icons/src/index.ts": "export function used() {}\nexport function idle() {}\n",
+            "app.test.ts": user,
+        }));
+        list(&root, "unimported-exports", "", &["name"])
+    };
+    let workspace = r#"{"private":true,"workspaces":["icons"]}"#;
+    let source = r#"{"name":"@app/icons","version":"0.0.1","exports":"./src/index.ts"}"#;
+    assert_eq!(unused(source, workspace), ["idle"]);
+    for for_others in [
+        r#"{"name":"@app/icons","exports":"./src/index.ts","files":["src"]}"#,
+        r#"{"name":"@app/icons","exports":"./src/index.ts","publishConfig":{"exports":"./dist/index.js"}}"#,
+        r#"{"name":"@app/icons","exports":"./dist/index.js"}"#,
+        r#"{"name":"@app/icons","exports":{"types":"./src/index.ts","default":"./dist/index.js"}}"#,
+    ] {
+        assert_eq!(unused(for_others, workspace), [""; 0], "{for_others}");
+    }
+    assert_eq!(unused(source, "{}"), [""; 0]);
+}

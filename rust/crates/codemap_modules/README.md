@@ -83,6 +83,7 @@ Seven hashes with `:` between them. The next run compares them with its own.
 Better than the TypeScript version. None of the six projects has it, so a comparison reports it. In the cases, `tests/better` holds what is better, `UPDATE_BETTER=1 cargo test -p codemap_modules --test cases` writes it.
 
 - **A `package.json` may begin with a byte order mark.** There, the one of the project loses its workspaces and its name, and that of an installed package its commands: `import "@w/core"` leads nowhere.
+- **A package of a private workspace that nobody can install counts as private,** also without `"private": true`: its entries are TypeScript sources, which Node doesn't run below `node_modules`, and it has neither `files` nor `publishConfig` nor `bin`. There, all it exports counts as offered to others.
 - **A list in brackets in `pnpm-workspace.yaml` is read,** as in `packages: ["packages/*"]`, also over many lines. There, the packages of the project aren't found.
 - **A workflow may have Windows line ends.** There, no line with `run:` in it is read as a command, so each package in it is only a possible mention.
 - **Every script has its line,** also beside one with a number as its name. There, `{ "dev": "vite", "1": "tsx" }` gives `vite` no line: JavaScript lists `"1"` first, and the search in the text only goes forward.
