@@ -252,7 +252,7 @@ export function classifyIntent(intent: string): {
         "exported-functions-without-callers",
         "unimported-exports",
       ],
-      hint: "exported-functions-without-callers: coverage_pct 0 means the measured tests never ran the function, null that it was not measured (load with ingest-coverage). unimported-exports: `reason` and `evidence_json` say what was looked at.",
+      hint: "exported-functions-without-callers: coverage_pct 0 means the measured tests never ran the function, null that it was not measured (load with ingest-coverage). Both list what nothing uses. `include_uncertain=1` adds what something may use, with `why` and `seen_at`.",
     };
   }
   if (/test|coverage|spec|mock/.test(t)) {

@@ -9,7 +9,7 @@ links(from_path, to_path) AS MATERIALIZED (
   SELECT d.from_path, d.to_path
   FROM unlinked u CROSS JOIN dependencies d ON d.to_path = u.path
   UNION
-  SELECT named_in, path FROM file_mentions WHERE is_note = 0
+  SELECT named_in, path FROM file_mentions WHERE is_note = 0 AND is_string = 0
 ),
 reached(path) AS (
   SELECT to_path FROM links WHERE from_path NOT IN (SELECT path FROM unlinked)
@@ -23,6 +23,12 @@ doubtful(path, used, why, seen_at) AS (
   SELECT c.file_path, c.used, c.why, c.seen_at
   FROM uncertain_uses c
   WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
+  UNION
+  -- Code that is in use has its path in a string.
+  SELECT m.path, 'possibly', 'named_in_text', m.named_in || ':' || m.line_start
+  FROM file_mentions m
+  WHERE m.is_string = 1 AND m.is_note = 0
+    AND (m.named_in NOT IN (SELECT path FROM unlinked) OR m.named_in IN (SELECT path FROM reached))
   UNION
   SELECT l.to_path, d.used, d.why, d.seen_at FROM doubtful d CROSS JOIN links l ON l.from_path = d.path
   UNION
@@ -66,5 +72,5 @@ LEFT JOIN doubts d ON d.path = f.path AND d.position = 1
 WHERE f.path NOT IN (SELECT path FROM reached)
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
   AND (p.include_uncertain = 1 OR d.path IS NULL)
-ORDER BY named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
+ORDER BY d.path IS NOT NULL, named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path
 LIMIT (SELECT row_limit FROM params)

@@ -33,6 +33,7 @@ mod resolver;
 mod specifier;
 mod suffixes;
 mod tsconfig;
+mod unused_imports;
 mod update;
 mod version_range;
 mod workspaces;

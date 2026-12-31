@@ -14,7 +14,7 @@ let tests = affected(&db, &project, &AffectedQuestion { changed: &changed, ..Def
 
 One function for each question. It takes the open index and gives data for `serde`. As JSON, the data is what `--json` and the servers give today; `Impact` also has a `Display`, the text of the command. `Problem::Refused` is a question that can't be answered as it is asked.
 
-Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
+Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `lost_imports` (which export an import means whose file isn't there), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
 
 ## How it works
 
@@ -24,6 +24,8 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 4. **`answer`** puts it together, sorts the near rows first and says in words how many, how sure and where.
 
 **`affected`** follows the imports from the changed files up to the tests. Two ways don't go through the index: a deleted file, whose importers are found by where their imports could have led (`GonePaths` in `codemap_modules`), and a package of the project that is only imported as a whole, because the import ends at its build (`PackageDependents`, also there).
+
+A changed lock file or `package.json` stands for the packages that differ (`updates.rs`): whoever imports one of them comes first on the way to the tests. `codemap_lockfiles` compares, the tables `package_imports` and `declared_packages` say who imports. What nobody can know, such as what a plugin of a config reaches, is a warning, and the answer stays open (`"unresolved"`).
 
 The longer queries are `.sql` files beside the code that asks them, with shared conditions in `{braces}`. Rows without an `ORDER BY` come in the order of the joins, which `CROSS JOIN` fixes.
 
@@ -69,6 +71,8 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 - **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
+
+- **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
 
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:
 

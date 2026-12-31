@@ -67,7 +67,7 @@ Three tables are filled for each query that reads them, and never stored:
 | Table | Holds |
 | --- | --- |
 | [`hits`](/reference/cli#the-table-hits) | Every line that has a text, with `--text` |
-| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, and `is_note`, which is 1 for a comment or a document |
+| `file_mentions` | Each place that names a file of `unlinked_files`: `path`, `named_in`, `line_start`, `is_note`, which is 1 for a comment or a document, and `is_string`, which is 1 where code only has the path in a string |
 | `module_object_uses` | What code takes from a whole module, as after `import * as x`: `module`, `name` (`*` for the whole object), `file_path`, `line_start` |
 
 Which files get into these tables is in [Languages and limits](/start/languages-and-limits).

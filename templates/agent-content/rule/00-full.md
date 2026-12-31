@@ -20,13 +20,13 @@ codemap recipes --json               # canonical list of every bundled + project
 
 **Row count:** no cap; add `LIMIT` and `ORDER BY` when you need bounded output. On failure, stdout is `{"error": "..."}` and the process exits 1.
 
-**Evidence columns:** Some recipe rows (e.g. `rule-violations`, `unimported-exports`) add **`reason`** and **`evidence_json`** — factual detection path for agents, not pass/fail verdicts (`unimported-exports` includes `unresolved_import_blind_spot` when unresolved imports name the export).
+**Evidence columns:** `rule-violations` adds **`reason`** and **`evidence_json`**, the rule that matched. The lists of unused code (`unimported-exports`, `exported-functions-without-callers`, `unreached-files`) add **`used`**, **`why`** and **`seen_at`** (`file:line`). They only have rows with `used` = `no`; `include_uncertain=1` adds `possibly` and `unknown`.
 
 **Coverage columns:** `coverage_pct` is measured coverage from `ingest-coverage`; `null` means not measured, never 0%. `symbols-by-crap-score` rows add **`crap_score`** and leave out functions without measured coverage.
 
 **Churn columns:** `churn-complexity` rows add **`churn_complexity_score`** (`weighted_commits × complexity`), **`churn_complexity_score_normalized`**, **`churn_trend`** — distinct from outcome alias **`most-imported`** → `fan-in`. Without Git: `churn.file` in the config.
 
-**Dead-code evidence:** `exported-functions-without-callers` rows carry **`coverage_pct`** (0 = the measured tests never ran it, null = not measured) and **`is_entry_file`** (something loads the file without an import: a framework, or what `entryFiles` in the config names). `unreached-files` lists whole files that nothing leads to; a script started by hand is listed too, so ask before deleting. These two recipes and `unimported-exports` add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
+**Dead-code evidence:** `unimported-exports`, `exported-functions-without-callers` and `unreached-files` list only what nothing uses (`used` = `no`). What something may use is left out, and the answer says how many and why (`@codemap/left-out`); `include_uncertain=1` lists it with **`why`** and **`seen_at`**. **`coverage_pct`** 0 = the measured tests never ran the function, null = not measured. `unreached-files` lists a script started by hand too, so ask before deleting. These recipes add a message when the list is cut, or unsafe because it can name code that is in use (stderr, MCP `@codemap/warning`, HTTP `X-Codemap-Warning`).
 
 **Limits for a pull request:** `codemap gate --base <ref> --json` lists the rows of a gate with `"scope": "introduced"` that weren't there at the merge base.
 

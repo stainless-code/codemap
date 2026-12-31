@@ -86,6 +86,7 @@ grouped AS (
     MAX(source) AS source,
     COUNT(*) AS sib_count,
     SUM(is_unused) AS unused_count,
+    MAX(is_unused = 0) AS is_still_loaded,
     json_group_array(
       json_object(
         'name', local_name,
@@ -97,6 +98,28 @@ grouped AS (
     ) AS edit_payload
   FROM ordered
   GROUP BY import_id
+),
+-- Without the last import of a module, its own code doesn't run any more.
+-- `edit_loads` is what the statement still has to load: a file, or '' where only
+-- the package can tell. TypeScript itself may drop such an import, so the program
+-- that writes the edit has the last word.
+judged AS (
+  SELECT g.*, (
+    SELECT iif(l.path IS NULL OR l.has_side_effects = 1 OR l.language = 'css', ifnull(i.resolved_path, ''), NULL)
+    FROM imports i
+    LEFT JOIN files l ON l.path = i.resolved_path
+    WHERE i.id = g.import_id AND i.is_type_only = 0 AND g.is_still_loaded = 0
+      AND i.source NOT GLOB '*.json'
+      AND i.file_path NOT GLOB '*.py*'
+      AND NOT EXISTS (
+        SELECT 1 FROM imports other
+        LEFT JOIN grouped o ON o.import_id = other.id
+        WHERE other.file_path = i.file_path AND other.id != i.id AND other.is_type_only = 0
+          AND (other.source = i.source OR other.resolved_path = i.resolved_path)
+          AND ifnull(o.is_still_loaded, 1) = 1
+      )
+  ) AS edit_loads
+  FROM grouped g
 )
 SELECT
   g.file_path,
@@ -112,8 +135,12 @@ SELECT
   END AS edit_kind,
   g.edit_payload,
   CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
-  0 AS chain_depth
-FROM grouped g
+  0 AS chain_depth,
+  'no' AS used,
+  'no_use_found' AS why,
+  NULL AS seen_at,
+  g.edit_loads
+FROM judged g
 JOIN unused u ON u.import_id = g.import_id
 WHERE g.unused_count > 0
 ORDER BY g.file_path, g.statement_line;

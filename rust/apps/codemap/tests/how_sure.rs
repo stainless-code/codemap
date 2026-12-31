@@ -1,0 +1,236 @@
+//! What the lists of unused TypeScript say about each thing: that nothing uses
+//! it, or why something may.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+mod project;
+
+use std::path::{Path, PathBuf};
+
+use project::codemap;
+use serde_json::{Map, Value, json};
+use tempfile::TempDir;
+
+fn project(files: &Value) -> (TempDir, PathBuf) {
+    let (folder, top) = project::make(true);
+    let step: project::Step = serde_json::from_value(json!({ "write": files })).unwrap();
+    step.apply(&top);
+    assert_eq!(codemap(&top, &["--full"]).code, Some(0));
+    (folder, top)
+}
+
+/// `columns` of each row in one text, sorted.
+fn list(root: &Path, recipe: &str, params: &str, columns: &[&str]) -> Vec<String> {
+    let mut args = vec!["query", "--json", "--recipe", recipe];
+    if !params.is_empty() {
+        args.extend(["--params", params]);
+    }
+    let answer = codemap(root, &args);
+    let rows: Vec<Map<String, Value>> = serde_json::from_str(&answer.out).unwrap();
+    let text = |value: &Value| value.as_str().map_or_else(|| "-".to_owned(), str::to_owned);
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|row| columns.iter().map(|column| text(&row[*column])).collect::<Vec<_>>().join(" "))
+        .collect();
+    lines.sort_unstable();
+    lines
+}
+
+const WORDS: [&str; 5] = ["file_path", "name", "used", "why", "seen_at"];
+
+fn exports_and_functions() -> Value {
+    json!({
+        "package.json": r#"{"name":"shop","private":true,"workspaces":["lib","own"]}"#,
+        "lib/package.json": r#"{"name":"@shop/lib","version":"1.0.0","exports":"./index.ts"}"#,
+        "lib/index.ts": "export { offered } from \"./offered\";\n",
+        "lib/offered.ts": "export function offered() {}\nexport function kept() {}\n",
+        "own/package.json": r#"{"name":"@shop/own","private":true,"exports":"./index.ts"}"#,
+        "own/index.ts": "export function mine() {}\nexport function taken() {}\n",
+        "src/main.test.ts": "import { test } from \"vitest\";\nimport \"./app\";\ntest(\"a\", () => {});\n",
+        "src/app.ts": "\
+import { used, type Used } from \"./parts\";
+import * as whole from \"./whole\";
+import \"./old\";
+import { lost } from \"~/gone/moved\";
+import App from \"./App.vue\";
+import { taken } from \"@shop/own\";
+used(taken, whole, lost, App) as Used;
+export const page = (name: string) => import(`./pages/${name}.ts`);
+page(\"a\");
+",
+        "src/parts.ts": "\
+export type Used = 1;
+export function used(...all: unknown[]) { own(); return all; }
+export function own() {}
+export function never() {}
+export default function parts() {}
+",
+        "src/whole.ts": "export function handed() {}\nexport type Shape = 1;\n",
+        "src/old.ts": "export function save() {}\n",
+        "src/other.ts": "export function save() {}\nsave();\n",
+        "src/pages/a.ts": "export function start() {}\n",
+        "src/App.vue": "<script setup>\nimport * as helpers from \"./helpers\";\n</script>\n<template>{{ helpers.show() }}</template>\n",
+        "src/helpers.ts": "export function show() {}\n",
+        "src/packages/gone/moved.ts": "export function lost() {}\n",
+        "migrations/one.ts": "export { down } from \"./steps\";\nexport function up() {}\n",
+        "migrations/steps.ts": "export function down() {}\n",
+    })
+}
+
+#[test]
+fn every_export_has_a_word_for_how_sure_it_is() {
+    let (_folder, root) = project(&exports_and_functions());
+    let certain = [
+        "lib/offered.ts kept no no_use_found -",
+        "own/index.ts mine no no_use_found -",
+        "src/app.ts page no only_in_own_file src/app.ts:9",
+        "src/old.ts save no no_use_found -",
+        "src/parts.ts default no no_use_found -",
+        "src/parts.ts never no no_use_found -",
+        "src/parts.ts own no only_in_own_file src/parts.ts:2",
+        "src/whole.ts Shape no no_use_found -",
+    ];
+    assert_eq!(list(&root, "unimported-exports", "", &WORDS), certain);
+
+    let mut all: Vec<String> = certain.map(str::to_owned).to_vec();
+    all.extend(
+        [
+            "lib/index.ts offered unknown called_from_outside -",
+            "lib/offered.ts offered unknown called_from_outside -",
+            "migrations/one.ts down possibly file_not_imported -",
+            "migrations/one.ts up possibly file_not_imported -",
+            "migrations/steps.ts down possibly passed_on migrations/one.ts:1",
+            "src/helpers.ts show unknown not_followed src/App.vue:2",
+            "src/other.ts save possibly file_not_imported -",
+            "src/packages/gone/moved.ts lost possibly import_leads_nowhere src/app.ts:4",
+            "src/pages/a.ts start unknown loaded_by_computed_name src/app.ts:8",
+            "src/whole.ts handed unknown handed_on src/app.ts:7",
+        ]
+        .map(str::to_owned),
+    );
+    all.sort_unstable();
+    assert_eq!(list(&root, "unimported-exports", "include_uncertain=1", &WORDS), all);
+}
+
+#[test]
+fn a_function_is_not_used_because_another_one_has_its_name() {
+    let (_folder, root) = project(&exports_and_functions());
+    let functions = |params| list(&root, "exported-functions-without-callers", params, &WORDS);
+    let certain = [
+        "lib/offered.ts kept no no_use_found -",
+        "own/index.ts mine no no_use_found -",
+        "src/old.ts save no no_use_found -",
+        "src/parts.ts never no no_use_found -",
+        "src/parts.ts parts no no_use_found -",
+    ];
+    assert_eq!(functions(""), certain);
+    let exports = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let of_functions = functions("include_uncertain=1");
+    // Both lists say the same about the same thing.
+    for line in of_functions.iter().filter(|line| !line.starts_with("src/parts.ts parts")) {
+        assert!(exports.contains(line), "{line}\n{exports:#?}");
+    }
+    assert_eq!(of_functions.len(), 12, "{of_functions:#?}");
+}
+
+#[test]
+fn a_file_with_its_path_in_a_string_may_be_loaded() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"scripts":{"build":"node scripts/build.ts"}}"#,
+        "src/main.test.ts": "\
+import { test } from \"vitest\";
+test(\"a\", () => {
+  new Worker(new URL(\"./worker.ts\", import.meta.url));
+  editFile(\"src/edited.ts\");
+});
+",
+        "scripts/build.ts": "",
+        "src/worker.ts": "",
+        "src/edited.ts": "import \"./behind\";\n",
+        "src/behind.ts": "",
+        "src/dead.ts": "",
+    }));
+    let columns = ["file_path", "used", "why", "seen_at"];
+    assert_eq!(list(&root, "unreached-files", "", &columns), ["src/dead.ts no no_use_found -"]);
+    assert_eq!(
+        list(&root, "unreached-files", "include_uncertain=1", &columns),
+        [
+            "src/behind.ts possibly named_in_text src/main.test.ts:4",
+            "src/dead.ts no no_use_found -",
+            "src/edited.ts possibly named_in_text src/main.test.ts:4",
+        ]
+    );
+}
+
+#[test]
+fn the_answer_says_what_it_left_out() {
+    let (_folder, root) = project(&exports_and_functions());
+    let ask = |args: &[&str]| {
+        codemap(&root, &[&["query", "--recipe", "unimported-exports"], args].concat())
+    };
+    let answer = ask(&["--summary", "--json"]);
+    let found: Value = serde_json::from_str(&answer.out).unwrap();
+    assert_eq!(found["count"], 8);
+    assert_eq!(found["left_out"]["count"], 10);
+    assert_eq!(found["left_out"]["why"]["file_not_imported"], 3);
+    assert!(ask(&[]).err.contains("`include_uncertain=1` lists them."), "{}", ask(&[]).err);
+
+    let cut = ask(&["--params", "row_limit=2", "--json"]);
+    assert_eq!(serde_json::from_str::<Vec<Value>>(&cut.out).unwrap().len(), 2);
+    assert!(cut.err.contains("unimported-exports shows 2 of 8 rows."), "{}", cut.err);
+}
+
+/// `serve` in each `serve.ts` is there for something that knows the names.
+#[test]
+fn a_name_in_many_files_belongs_to_a_load_that_nobody_can_follow() {
+    let mut files = json!({
+        "setup.test.ts": "\
+import { test } from \"vitest\";
+import { port as a } from \"./a/serve\";
+import { port as b } from \"./b/serve\";
+import { port as c } from \"./c/serve\";
+test(\"a\", async () => { (await import(process.argv[2])).serve(a, b, c); });
+",
+    });
+    for folder in ["a", "b", "c"] {
+        files[format!("{folder}/serve.ts")] =
+            "export const port = 1;\nexport function serve() {}\n".into();
+    }
+    let (_folder, root) = project(&files);
+    let place = "possibly loaded_by_computed_name setup.test.ts:5";
+    let expected = ["a", "b", "c"].map(|folder| format!("{folder}/serve.ts serve {place}"));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        assert_eq!(list(&root, recipe, "include_uncertain=1", &WORDS), expected);
+        let answer = codemap(&root, &["query", "--recipe", recipe]);
+        let load = "One place loads a file by a path that only the running program knows, the first one is setup.test.ts:5.";
+        assert!(answer.err.contains(load), "{}", answer.err);
+    }
+}
+
+#[test]
+fn what_may_be_a_script_or_is_broken_is_not_certain() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"dependencies":{"react-native":"1.0.0"}}"#,
+        "src/main.test.ts": "import { test } from \"vitest\";\nimport \"./app\";\ntest(\"a\", () => {});\n",
+        "src/app.ts": "import { Menu } from \"./Menu\";\nMenu();\n",
+        "src/Menu.ts": "export function Menu() {}\n",
+        "src/Menu.web.ts": "export function Menu() {}\nexport function idle() {}\n",
+        "src/seed.ts": "import { run } from \"./run\";\nrun();\n",
+        "src/run.ts": "export function run() {}\n",
+        "src/broken.ts": "export function half() {}\nexport const = ;\n",
+    }));
+    let columns = ["file_path", "used", "why", "seen_at"];
+    assert_eq!(
+        list(&root, "unreached-files", "include_uncertain=1", &columns),
+        [
+            "src/broken.ts unknown syntax_error src/broken.ts:2",
+            "src/run.ts possibly does_something_itself -",
+            "src/seed.ts possibly does_something_itself -",
+        ]
+    );
+    // `./Menu` also means `Menu.web.ts`.
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let certain = ["src/Menu.web.ts idle no no_use_found -"];
+        assert_eq!(list(&root, recipe, "", &WORDS), certain, "{recipe}");
+    }
+}

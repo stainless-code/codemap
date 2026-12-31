@@ -52,14 +52,14 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
             let is_watched = commands::is_watched(&command[2], option);
             option = part;
             if let Some(word) = WORD.captures(part).filter(|_| !is_watched) {
-                places.push(Place { at, paths: names.files_run_by(&word[1], named_in) });
+                places.push(Place::new(at, names.files_run_by(&word[1], named_in)));
             }
         }
     }
     for handler in HANDLER.captures_iter(text) {
         let at = handler.get(0).expect("the whole match").start();
         let paths = names.files_named(&format!("./{}", &handler[1]), named_in);
-        places.push(Place { at, paths });
+        places.push(Place::new(at, paths));
     }
     places
 }
@@ -81,7 +81,7 @@ pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         for call in &calls.calls {
             for fitting in uses_of(&calls, call, &home) {
                 let paths = names.files_fitting(&fitting);
-                places.push(Place { at: call.at as usize, paths });
+                places.push(Place::new(call.at as usize, paths));
             }
         }
         places

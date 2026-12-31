@@ -2,7 +2,6 @@
 //! a submodule in its lists, but nothing in it.
 
 use std::path::Path;
-use std::thread;
 
 use codemap_text::js;
 use rustc_hash::FxHashSet;
@@ -40,15 +39,14 @@ fn find(config: &Config, listed: Option<&Files>) -> Vec<String> {
     let clones = |files: &FxHashSet<String>| -> Vec<String> {
         files.iter().filter_map(|path| path.strip_suffix('/')).map(ToOwned::to_owned).collect()
     };
-    let mut folders = thread::scope(|scope| {
-        let submodules = scope.spawn(|| git::list_submodules(root));
-        let mut found = listed.map(|files| &files.known_to_git).map_or_else(
+    let find_clones = || {
+        listed.map(|files| &files.known_to_git).map_or_else(
             || git::list_new_files(root).ok().flatten().as_ref().map_or_default(clones),
             clones,
-        );
-        found.extend(submodules.join().expect("asking Git doesn't panic"));
-        found
-    });
+        )
+    };
+    let (submodules, mut folders) = codemap_disk::both(|| git::list_submodules(root), find_clones);
+    folders.extend(submodules);
     folders.sort_unstable_by(|a, b| js::compare(a, b));
     let included = Included::new(config);
     folders.retain(|folder| {

@@ -12,6 +12,7 @@ mod glob;
 mod languages;
 mod left_out;
 mod line_code;
+mod lost_imports;
 mod member_name;
 mod module_objects;
 mod object_functions;
@@ -35,9 +36,9 @@ use rusqlite::Connection;
 
 pub use affected::{
     Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedProject, AffectedQuestion,
-    AffectedSummary, AffectedTest, GoneFiles, GoneImporters, MoreImporters, ReachedFile,
-    TestFilter, affected, changed_paths, find_gone_files, has_test_name, importers_of,
-    nothing_affected, walk_with_packages, wrong_test_reads,
+    AffectedSummary, AffectedTest, GoneFiles, GoneImporters, MoreImporters, PackageUpdate,
+    ReachedFile, TestFilter, affected, changed_paths, concerns_packages, find_gone_files,
+    has_test_name, importers_of, nothing_affected, walk_with_packages, wrong_test_reads,
 };
 pub use aliases::{aliases_without_a_file, unfollowed_aliases};
 pub use answer::{
@@ -46,6 +47,7 @@ pub use answer::{
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
 pub use left_out::left_out_note;
+pub use lost_imports::{AskedFor, lost_imports};
 pub use module_objects::{
     ModuleObjectUse, ModuleObjectUses, NamedUse, Use, all_module_object_uses,
     find_module_object_uses,

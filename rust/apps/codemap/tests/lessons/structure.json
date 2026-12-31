@@ -36,11 +36,8 @@
     "asks": [
       {
         "recipe": "unimported-exports",
-        "columns": ["file_path", "name", "used_in_file"],
-        "is": [
-          "packages/a/src/make.ts Failure 1",
-          "packages/b/src/index.ts made 0"
-        ]
+        "columns": ["file_path", "name", "why"],
+        "is": ["packages/a/src/make.ts Failure only_in_own_file"]
       }
     ]
   },
@@ -78,8 +75,8 @@
     "asks": [
       {
         "recipe": "unimported-exports",
-        "columns": ["file_path", "name", "used_in_file"],
-        "is": ["src/utils.ts nowhere 0"]
+        "columns": ["file_path", "name", "why"],
+        "is": ["src/utils.ts nowhere no_use_found"]
       }
     ]
   },
@@ -96,7 +93,7 @@
     "asks": [
       {
         "recipe": "unimported-exports",
-        "columns": ["file_path", "name", "used_in_file"],
+        "columns": ["file_path", "name", "why"],
         "is": []
       }
     ]
@@ -113,8 +110,11 @@
     "asks": [
       {
         "recipe": "unimported-exports",
-        "columns": ["file_path", "name", "used_in_file"],
-        "is": ["src/storage.ts others 0", "src/storage.ts third 0"]
+        "columns": ["file_path", "name", "why"],
+        "is": [
+          "src/storage.ts others no_use_found",
+          "src/storage.ts third no_use_found"
+        ]
       }
     ]
   },
@@ -283,7 +283,7 @@
       {
         "recipe": "unimported-exports",
         "params": "include_known_uses=false",
-        "columns": ["file_path", "name", "used_in_file"],
+        "columns": ["file_path", "name", "why"],
         "is": []
       }
     ]
@@ -300,8 +300,8 @@
     "asks": [
       {
         "recipe": "unimported-exports",
-        "columns": ["file_path", "name", "used_in_file"],
-        "is": ["src/leaf.ts y 0", "src/m.ts y 0"]
+        "columns": ["file_path", "name", "why"],
+        "is": ["src/leaf.ts y no_use_found", "src/m.ts y no_use_found"]
       }
     ]
   },
@@ -316,8 +316,9 @@
     "asks": [
       {
         "recipe": "unreached-files",
-        "columns": ["file_path"],
-        "is": ["src/pg-face/src/table.js"],
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "why", "seen_at"],
+        "is": ["src/pg-face/src/table.js import_leads_nowhere src/index.js:1"],
         "says": "pg-face/table (1)"
       }
     ]
@@ -395,7 +396,7 @@
       {
         "recipe": "unreached-files",
         "columns": ["file_path"],
-        "is": ["src/calls.ts", "src/exports.ts", "src/value.ts"]
+        "is": ["src/exports.ts", "src/value.ts"]
       }
     ]
   },

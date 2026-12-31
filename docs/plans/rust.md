@@ -240,6 +240,8 @@ Codemap isn't version 1 yet, so nothing is built to let old and new work side by
 - **`in_file` and `--in-file` mean one file or one folder.** Before, they were the start of a path: `src` also changed `src2`, `_` matched any character, and `src/multi` found `src/multi.ts`. Write the whole file name now.
 - **`path_prefix` in `churn-complexity` and `duplicates` is taken letter by letter.** `_` and `%` no longer stand for anything else.
 - **`sarif`, `annotations` and `codeclimate` name files from the top of the repository.** Before, a project in `packages/a` got `src/x.ts`, which GitHub and GitLab don't find. Whoever added the folder in a script takes that out. The JSON and the table still count from the project.
+- **Lists of unused code only have what nothing uses.** `unimported-exports`, `exported-functions-without-callers` and `unreached-files` say so in `used`, `why` and `seen_at`, and count what they left out. `include_uncertain=1` lists that too: exports of a package without `"private": true`, of entry files, of files that nobody imports, and of modules that the code hands on whole. The columns `used_in_file`, `is_entry_file`, `entry_rule`, `reason` and `evidence_json` are gone, and `file_mentions` has a new one, `is_string`.
+- **`exported-functions-without-callers` lists more:** a call of another function with the same name no longer hides one.
 - **A gate fails when what it looks at isn't there:** a path in its `params` that leads nowhere, or `rule-violations` when the pattern of every rule matches no file. Before, it passed without a word. The message names the folder that was probably meant.
 - **Node isn't needed any more,** except to install with npm and for a `config.ts` with code in it.
 
@@ -259,6 +261,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **A variable may be called `promise`:** `(await promise).open()` leads to the method.
 - **A default class without a name has members,** and calls in it have a caller.
 - **`as const` is no longer a use of a name `const`.**
+- **`unused-imports` leaves `import "./init"` where the module does something when it's loaded.** Before, `apply` took the whole statement away, and the program with it.
 - **Types in JSDoc of JavaScript are uses:** `@type {import("./types").Doc}` and `@import { Doc } from "./types"`. Such a type was listed as unused.
 - **`declare module "x"` says what a module has.** An import from `"x"` leads to the declaration in it, if a package around the file has one, the nearest first. In `declare module "./events"`, a type of that module needs no import, so it's no longer listed as unused. Behind `export = name`, the members of the namespace `name` are found too, and `rename` refuses such a name if another file imports it: it used to change only the declaration.
 
@@ -281,6 +284,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`unread-enum-members` and `files-by-untested-churn` are new:** enum members that nothing reads, and files that change often with few of their lines run by tests.
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
+
+**Updates of packages**
+
+- **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
 
 **Projects and files**
 

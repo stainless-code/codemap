@@ -1,109 +1,10 @@
 //! What went wrong in other tools that choose tests or judge a change, asked of
 //! this one. `rust/tasks/lessons.md` has the reports.
 
-#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
-
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 
-use tempfile::TempDir;
-
-struct Project {
-    folder: TempDir,
-    root: PathBuf,
-}
-
-struct Answer {
-    is_success: bool,
-    out: String,
-    notes: String,
-}
-
-fn run(program: &str, root: &Path, args: &[&str], input: &str) -> Answer {
-    let mut command = Command::new(program);
-    for (name, _) in std::env::vars_os() {
-        let name = name.to_string_lossy().into_owned();
-        if name.starts_with("GIT_") || name.starts_with("CODEMAP_") {
-            command.env_remove(name);
-        }
-    }
-    command.current_dir(root).args(args).stdin(Stdio::piped());
-    let mut started = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    // Not everybody reads it.
-    drop(started.stdin.take().unwrap().write_all(input.as_bytes()));
-    let output = started.wait_with_output().unwrap();
-    Answer {
-        is_success: output.status.success(),
-        out: String::from_utf8(output.stdout).unwrap(),
-        notes: String::from_utf8(output.stderr).unwrap(),
-    }
-}
-
-impl Project {
-    fn new(files: &[(&str, &str)]) -> Self {
-        let folder = tempfile::tempdir().unwrap();
-        let root = dunce::canonicalize(folder.path()).unwrap().join("project");
-        fs::create_dir(&root).unwrap();
-        let project = Self { folder, root };
-        project.git(&["init", "-q", "-b", "main"]);
-        project.write(&[(".gitignore", ".codemap/index*\n.codemap/audit-cache\n")]);
-        project.write(files);
-        project.commit();
-        project
-    }
-
-    fn at(&self, root: PathBuf) -> Self {
-        Self { folder: tempfile::tempdir_in(self.folder.path()).unwrap(), root }
-    }
-
-    fn write(&self, files: &[(&str, &str)]) {
-        for (path, text) in files {
-            let path = self.root.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
-        }
-    }
-
-    fn git(&self, args: &[&str]) -> String {
-        let settings = [
-            "user.name=t",
-            "user.email=t@example.com",
-            "commit.gpgsign=false",
-            "protocol.file.allow=always",
-        ];
-        let settings = settings.iter().flat_map(|setting| ["-c", setting]);
-        let args: Vec<&str> = settings.chain(args.iter().copied()).collect();
-        let answer = run("git", &self.root, &args, "");
-        assert!(answer.is_success, "{args:?}: {}", answer.notes);
-        answer.out
-    }
-
-    fn commit(&self) {
-        self.git(&["add", "-A"]);
-        self.git(&["commit", "-q", "-m", "change"]);
-    }
-
-    fn codemap(&self, args: &[&str]) -> Answer {
-        run(env!("CARGO_BIN_EXE_codemap"), &self.root, args, "")
-    }
-
-    /// The tests that `affected` names, for these arguments.
-    fn affected(&self, args: &[&str]) -> Vec<String> {
-        let answer = self.codemap(&[&["affected"], args].concat());
-        assert!(answer.is_success, "{}", answer.notes);
-        tests_in(&answer)
-    }
-}
-
-fn tests_in(answer: &Answer) -> Vec<String> {
-    answer
-        .out
-        .split_terminator('\n')
-        .map(|line| line.split('\t').next().unwrap().to_owned())
-        .collect()
-}
+use crate::repository::Project;
 
 const TEST: &str = "import { x } from \"./x\";\nit(\"x\", () => x);\n";
 const NOTHING: [&str; 0] = [];
@@ -182,7 +83,7 @@ fn names_that_git_puts_in_quotes_are_read() {
     write("export const x = 2;\n");
     let diff = project.git(&["diff", "--name-only"]);
     assert!(diff.contains("\\303"), "Git quotes: {diff}");
-    let answer = run(env!("CARGO_BIN_EXE_codemap"), &project.root, &["affected", "--stdin"], &diff);
+    let answer = project.codemap_with(&["affected", "--stdin"], &diff);
     let mut expected: Vec<_> = paths.iter().map(|[_, test]| test.clone()).collect();
     expected.sort_unstable();
     let mut found: Vec<_> = answer
@@ -207,7 +108,7 @@ fn a_shallow_clone_says_what_helps() {
     project.git(&["checkout", "-q", "-b", "feature"]);
     project.write(&[("y.ts", "")]);
     project.commit();
-    let shallow = project.folder.path().join("shallow");
+    let shallow = project.around().join("shallow");
     let source = format!("file://{}", project.root.display());
     let to = shallow.to_str().unwrap();
     project.git(&[
@@ -234,7 +135,7 @@ fn a_shallow_clone_says_what_helps() {
 fn a_clone_without_the_branch_names_the_one_of_origin() {
     let project = Project::new(&[("x.ts", "")]);
     project.git(&["checkout", "-q", "-b", "feature"]);
-    let to = project.folder.path().join("clone");
+    let to = project.around().join("clone");
     project.git(&[
         "clone",
         "-q",

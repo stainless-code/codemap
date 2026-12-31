@@ -1,0 +1,24 @@
+[
+  {
+    "name": "ignoredExport",
+    "kind": "value",
+    "file_path": "src/orphan.ts",
+    "used": "possibly",
+    "why": "file_not_imported",
+    "seen_at": null,
+    "exported_by": null,
+    "is_default": 0,
+    "re_export_source": null
+  },
+  {
+    "name": "orphanHelper",
+    "kind": "value",
+    "file_path": "src/orphan.ts",
+    "used": "possibly",
+    "why": "file_not_imported",
+    "seen_at": null,
+    "exported_by": null,
+    "is_default": 0,
+    "re_export_source": null
+  }
+]

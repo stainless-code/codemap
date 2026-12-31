@@ -34,7 +34,7 @@ pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<An
     let mut limits = match &base {
         None => Limits::of_project(config),
         Some(name) => {
-            let location = checkout.settings.place.location();
+            let location = checkout.settings.place.location(call.trusts_base);
             let limits = Limits::of_base(location, name, &mut |line| log(line))?;
             limits.check_loaded(config, name)?;
             limits

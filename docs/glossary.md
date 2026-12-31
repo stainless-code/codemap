@@ -188,7 +188,7 @@ Statement coverage ingested from Istanbul JSON, LCOV, or V8 runtime (`NODE_V8_CO
 
 Format auto-detected from extension (`.json` → istanbul, `.info` → lcov, directory → probe both, error if ambiguous); `--runtime` opts into V8 directory mode. Each statement counts for the innermost **function or method** that contains its first line; a statement outside every function counts for the file's `<module>` row (`line_start` 0), so a file's rows add up to the report's totals. The statement that creates a function (`const f = () => {}`) counts for the code around it: Istanbul gives its columns, and for LCOV, which has lines only, a function that `FNDA` reports as never called gets no covered lines. Three bundled recipes consume the table at first-class agent surface (no agent ever has to hand-compose the JOIN):
 
-- `exported-functions-without-callers` — exported functions with no found callers and no measured coverage above zero; **`coverage_pct`** is the measured value or null, **`is_entry_file`** marks files that something loads without an import.
+- `exported-functions-without-callers` — exported functions with no found callers and no measured coverage above zero; **`coverage_pct`** is the measured value or null, **`used`**, **`why`** and **`seen_at`** say how sure the row is.
 - `files-by-coverage` — files ranked ascending by statement coverage (replaces a deferred `file_coverage` rollup table; aggregates the symbol-level table via index-bounded `GROUP BY`).
 - `exports-by-coverage` — exported functions ordered by measured coverage, lowest first (`coverage_pct` null when the report has no row for the function).
 

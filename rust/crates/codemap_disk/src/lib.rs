@@ -2,6 +2,7 @@
 //! to date. See `README.md`.
 
 mod state;
+mod threads;
 mod unwritten;
 
 use std::cell::RefCell;
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub use state::{Clock, Remembered};
+pub use threads::{both, map};
 pub use unwritten::{Unwritten, beside, unwritten_here, unwritten_path};
 
 thread_local! {

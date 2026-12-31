@@ -18,7 +18,7 @@ use crate::life;
 use crate::resources;
 use crate::server::{Project, Server};
 use crate::stop::Stop;
-use crate::tools::{self, Tool, check};
+use crate::tools::{self, Tool};
 use crate::turns::Turns;
 
 /// The newest first. A client with another one gets the newest.
@@ -32,12 +32,17 @@ const LONGEST_MESSAGE: u64 = 17 * 1024 * 1024;
 /// waits for the index counts too, so it isn't about the processors.
 const MOST_AT_ONCE: usize = 8;
 
+/// So many more may wait. A client that sends calls without end would fill the
+/// memory.
+const MOST_WAITING: usize = 200;
+
 const RECIPE: &str = "codemap://recipes/";
 const FILE: &str = "codemap://files/";
 
 const INVALID_PARAMS: i64 = -32602;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INTERNAL_ERROR: i64 = -32603;
+const BUSY: i64 = -32000;
 
 /// Answers until the client leaves.
 pub fn run(project: Project) -> Result<(), Refusal> {
@@ -143,6 +148,12 @@ impl Session {
         id: Value,
         work: impl FnOnce(Stop) -> Result<Value, Refused> + Send + 'static,
     ) {
+        if self.turns.waiting() >= MOST_WAITING {
+            let message = format!(
+                "codemap mcp: {MOST_WAITING} calls wait already. Send this one again when some have their answer."
+            );
+            return self.reply(&id, Err(Refused { code: BUSY, message }));
+        }
         let stop = Stop::default();
         self.running().push((id.clone(), stop.clone()));
         let running = self.server.life.begin(&stop);
@@ -234,16 +245,15 @@ impl Session {
             // https://github.com/google-gemini/gemini-cli/issues/27403
             args.shift_remove("wait_for_previous");
         }
-        let args =
-            match check(name, tool.schema(), args, &|recipe| self.server.own.params_of(recipe)) {
-                Ok(args) => args,
-                Err(issues) => {
-                    return Ok(refused(&format!(
-                        "Input validation error: Invalid arguments for tool {name}: {}",
-                        issues.for_mcp()
-                    )));
-                }
-            };
+        let args = match self.server.check(tool, args) {
+            Ok(args) => args,
+            Err(issues) => {
+                return Ok(refused(&format!(
+                    "Input validation error: Invalid arguments for tool {name}: {}",
+                    issues.for_mcp()
+                )));
+            }
+        };
         Ok(match self.server.answer(tool, args, stop) {
             Ok(answer) => {
                 let blocks: Vec<Value> =
