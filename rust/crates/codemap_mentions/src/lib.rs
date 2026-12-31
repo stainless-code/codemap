@@ -129,7 +129,7 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if is_config(named_in) {
-        places.extend(folders::uses_in_config(text, named_in, names));
+        places.extend(folders::uses_in_config(text, named_in, names, has_commands));
         places.extend(may_be::indexes(text, named_in, names));
         if has_commands {
             places.extend(patterns::uses_in_config(text, named_in, names));
@@ -235,6 +235,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
             "CREATE TABLE files (path);
+             CREATE TABLE test_files (path);
              CREATE TABLE imports (file_path, source, resolved_path);
              CREATE TABLE exports (file_path, re_export_source, re_export_resolved_path);
              INSERT INTO files VALUES ('src/pages/a.ts'), ('src/pages/b.ts');",
