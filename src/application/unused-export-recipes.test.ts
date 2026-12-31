@@ -93,7 +93,6 @@ import("./lazy-barrel").then(use);`,
       "other.ts Other",
       "outer.ts passed",
       "passed.ts kept",
-      "passed.ts passed",
     ]);
     expect(
       project.query(

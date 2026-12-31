@@ -32,3 +32,10 @@ UNION
 SELECT f.path, s.name, f.used, f.why, f.seen_at
 FROM temp.uncertain_files f CROSS JOIN symbols s ON s.file_path = f.path
 WHERE s.is_default_export = 1 AND f.why <> 'package_without_start';
+
+-- Vitest, Jest and Playwright look for them in the files that a config names.
+INSERT OR IGNORE INTO temp.uncertain_uses
+SELECT e.file_path, e.name, 'possibly', 'called_by_test_tool', NULL
+FROM exports e CROSS JOIN files f ON f.path = e.file_path
+WHERE e.name IN ('setup', 'teardown', 'globalSetup', 'globalTeardown')
+  AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');

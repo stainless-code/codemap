@@ -154,17 +154,19 @@ fn meant_by<'a>(
         let path = imported_path(path.trim_start_matches(['.', '/']));
         return (!path.is_empty()).then_some(Meant::End(path));
     }
+    let path = path_behind_alias(source);
     if PACKAGE_NAME.is_match(source) {
         let package = package_name(source);
         if let Some(folder) = own.get(package) {
             let end = imported_path(source[package.len()..].trim_start_matches('/'));
             return (folder != ".").then_some(Meant::Package(folder, end));
         }
-        if !names_a_folder() && !modules.has_alias_into_project(file, source) {
+        // No `package.json` has such a package: `@site/src/components/Card`.
+        let is_long = path.contains('/');
+        if !is_long && !names_a_folder() && !modules.has_alias_into_project(file, source) {
             return None;
         }
     }
-    let path = path_behind_alias(source);
     (!path.is_empty()).then_some(Meant::End(path))
 }
 

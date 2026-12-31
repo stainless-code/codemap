@@ -34,7 +34,7 @@ fn is_loaded(text: &str, at: usize) -> bool {
               | addPlugin | loadChildren | register )\b
             [^;]* $
             | \b(?: from | import | src\s*= )\s* ["'`\\] [^"'`;]* $
-            | \b\w* (?: [iI]mport | [lL]oad | [rR]equire ) \w* \s* \( [^;]* $"#,
+            | \b\w* (?: import | Import | load | Load | require | Require ) \w* \s* \( [^;]* $"#,
         )
         .expect("a valid pattern")
     });

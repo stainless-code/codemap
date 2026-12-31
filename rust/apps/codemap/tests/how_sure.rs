@@ -187,6 +187,47 @@ fn the_answer_says_what_it_left_out() {
     assert!(cut.err.contains("unimported-exports shows 2 of 8 rows."), "{}", cut.err);
 }
 
+/// Without its `export`, the file that passes it on breaks. That file comes first.
+#[test]
+fn an_export_that_another_file_names_is_never_certainly_unused() {
+    let user = "import { test } from \"vitest\";\nimport \"./outer\";\nimport \"./inner\";\nimport \"./code\";\ntest(\"a\", () => {});\n";
+    let forms = [
+        ("export { x } from \"./inner\";\n", "x", "x"),
+        ("import { x } from \"./inner\";\nexport { x };\n", "x", "x"),
+        ("export { x as y } from \"./inner\";\n", "y", "x"),
+        ("import { x as z } from \"./inner\";\nexport { z as y };\n", "y", "x"),
+        ("export { x as default } from \"./inner\";\n", "default", "x"),
+    ];
+    let inner = [
+        "export { x } from \"./code\";\n",
+        "import { x } from \"./code\";\nexport { x };\n",
+        "export * from \"./code\";\n",
+    ];
+    for (outer, outer_name, name) in forms {
+        for inner in inner {
+            let (_folder, root) = project(&json!({
+                "a.test.ts": user, "outer.ts": outer, "inner.ts": inner,
+                "code.ts": "export const x = 1;\n",
+            }));
+            let certain = [format!("outer.ts {outer_name} no no_use_found -")];
+            let case = format!("{outer}{inner}");
+            assert_eq!(list(&root, "unimported-exports", "", &WORDS), certain, "{case}");
+            let all = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+            let passed = format!("code.ts {name} possibly passed_on ");
+            assert!(all.iter().any(|row| row.starts_with(&passed)), "{case}{all:#?}");
+        }
+    }
+    // Here it is read, so the import counts as any other.
+    let (_folder, root) = project(&json!({
+        "a.test.ts": user,
+        "outer.ts": "import x from \"./code\";\nexport default x;\n",
+        "inner.ts": "",
+        "code.ts": "const x = 1;\nexport default x;\n",
+    }));
+    let all = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    assert_eq!(all, ["outer.ts default no no_use_found -"]);
+}
+
 /// `prepare` is only in one file, but the code asks for it by name.
 #[test]
 fn a_name_that_the_code_takes_from_an_open_load_is_possibly_used() {
@@ -210,6 +251,42 @@ test(\"a\", async () => {
             ]
         );
     }
+}
+
+#[test]
+fn a_test_tool_an_alias_and_a_namespace_leave_a_doubt() {
+    let (_folder, root) = project(&json!({
+        "pages/app.test.ts": "\
+import { test } from \"vitest\";
+import { Card } from \"@site/src/parts/Card\";
+import { Shapes } from \"../shapes\";
+import \"../tools/pack\";
+import \"../src/parts/Card\";
+test(\"a\", () => { use(Card, Shapes); });
+import(\"../barrel\").then((all) => all.Shapes.draw());
+",
+        "src/parts/Card.ts": "export function Card() {}\nexport function idle() {}\n",
+        "barrel.ts": "export * from \"./shapes\";\n",
+        "shapes.ts": "export namespace Shapes { export function draw() {} }\n",
+        "tools/pack.ts": "export function setup() {}\n",
+    }));
+    assert_eq!(
+        list(&root, "exported-functions-without-callers", "include_uncertain=1", &WORDS),
+        [
+            "shapes.ts draw possibly called_on_unknown_object pages/app.test.ts:7",
+            "src/parts/Card.ts Card possibly import_leads_nowhere pages/app.test.ts:2",
+            "src/parts/Card.ts idle no no_use_found -",
+            "tools/pack.ts setup possibly called_by_test_tool -",
+        ]
+    );
+    assert_eq!(
+        list(&root, "unimported-exports", "include_uncertain=1", &WORDS),
+        [
+            "src/parts/Card.ts Card possibly import_leads_nowhere pages/app.test.ts:2",
+            "src/parts/Card.ts idle no no_use_found -",
+            "tools/pack.ts setup possibly called_by_test_tool -",
+        ]
+    );
 }
 
 #[test]
