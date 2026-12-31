@@ -122,6 +122,7 @@ impl<'a> Walk<'a> {
         let class_scope = of_type.map(|_| scope);
         let symbol = self.facts.symbols.len();
         self.facts.symbols.push(Symbol {
+            value_type: None,
             name: named.name,
             kind: named.kind,
             line_start: lines.0,

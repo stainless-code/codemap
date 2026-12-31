@@ -30,6 +30,19 @@ struct Answer {
     receiver: Option<i64>,
 }
 
+/// `["store",".repo"]` for the call of `store.repo.get`.
+fn way_of_names(callee: &str) -> Option<String> {
+    let (object, _) = callee.rsplit_once('.').filter(|_| !callee.contains(['(', '*', '[']))?;
+    let mut names = object.split('.');
+    let first = std::iter::once(names.next()?.to_owned());
+    Some(
+        first
+            .chain(names.map(|name| format!(".{name}")))
+            .collect::<serde_json::Value>()
+            .to_string(),
+    )
+}
+
 const UNKNOWN: Answer = Answer { symbol: None, kind: None, receiver: None };
 const UNRESOLVED: Answer = Answer { symbol: None, kind: Some("unresolved"), receiver: None };
 
@@ -206,19 +219,26 @@ impl<'a> Resolver<'a> {
                 let name = texts.name(callee);
                 return Ok(self.fixture(file, name, own_class, row.get(13)?));
             }
+            let (id, columns) = (row.get(0)?, row.get(3)?);
+            let typed = |way| MemberCall {
+                id,
+                file,
+                scope,
+                callee,
+                columns,
+                this_class: None,
+                this_is_static: false,
+                receiver_type: Some(way),
+            };
             if let Some(way) = row.optional_text(8)? {
-                return self.typed_method(&MemberCall {
-                    id: row.get(0)?,
-                    file,
-                    scope,
-                    callee,
-                    columns: row.get(3)?,
-                    this_class: None,
-                    this_is_static: false,
-                    receiver_type: Some(way),
-                });
+                return self.typed_method(&typed(way));
             }
-            return self.python(&PythonCall { file, scope, callee, own_class });
+            let answer = self.python(&PythonCall { file, scope, callee, own_class })?;
+            // `store.save()` for a variable `store = Store()` of a module
+            return match way_of_names(callee).filter(|_| scope.is_some() && answer == UNKNOWN) {
+                Some(way) => self.typed_method(&typed(&way)),
+                None => Ok(answer),
+            };
         }
         let is_method_call: bool = row.get(4)?;
         if !is_method_call {

@@ -1,5 +1,6 @@
 //! Reads Python files: what they declare, call and import. See `README.md`.
 
+mod assigned;
 mod bound;
 mod calls;
 mod complexity;
