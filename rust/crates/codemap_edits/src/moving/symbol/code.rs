@@ -23,6 +23,8 @@ pub(super) struct Use<'a> {
     pub(super) statement: usize,
     /// Only the compiler looks at it.
     pub(super) is_type: bool,
+    /// The type of a value.
+    pub(super) is_typeof: bool,
     pub(super) is_write: bool,
     /// Not only when somebody calls a function.
     pub(super) is_while_loading: bool,
@@ -312,6 +314,13 @@ fn first_decorator(class: &Class) -> Option<u32> {
     class.decorators.first().map(|decorator| decorator.span.start)
 }
 
+/// `typeof a` and `typeof a.b`
+fn is_typeof(nodes: &AstNodes, name: NodeId) -> bool {
+    let mut around =
+        nodes.ancestor_kinds(name).skip_while(|it| matches!(it, AstKind::TSQualifiedName(_)));
+    matches!(around.next(), Some(AstKind::TSTypeQuery(_)))
+}
+
 /// The type of a parameter or a field in a class with decorators. With
 /// `emitDecoratorMetadata`, the program has it as a value, and frameworks read it.
 fn is_metadata(nodes: &AstNodes, id: NodeId) -> bool {
@@ -388,6 +397,7 @@ fn uses_in<'a>(semantic: &Semantic<'a>, statements: &[Span]) -> Vec<Use<'a>> {
             span: name.span,
             statement,
             is_type: !is_export && !flags.is_value() && !is_metadata,
+            is_typeof: is_typeof(nodes, node.id()),
             is_write: flags.is_write(),
             is_while_loading: is_metadata || !waits_for_a_call(nodes, node.id(), name.span),
             is_export,

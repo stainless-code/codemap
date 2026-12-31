@@ -82,10 +82,10 @@ pub(super) fn stay<'a>(
         let at = add_statements(code, &open, &style.statements(&left), style, &mut edits);
         changes.extend(added.into_iter().map(|text| (at, String::new(), text)));
     }
-    for &symbol in &arriving.to_export {
-        add_keyword(code, symbol, &mut edits);
-        let name = code.name(symbol).to_owned();
-        let start = code.statements[code.statements_of(symbol)[0]];
+    for (symbol, places) in &arriving.to_export {
+        add_keyword(code, places, &mut edits);
+        let name = code.name(*symbol).to_owned();
+        let start = code.statements[places[0]];
         changes.push((range(start).start, name.clone(), format!("export {name}")));
     }
     Ok((Changed { path: plan.from.clone(), before: text, edits, changes }, doubt))

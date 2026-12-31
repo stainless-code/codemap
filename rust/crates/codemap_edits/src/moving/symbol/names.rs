@@ -125,7 +125,8 @@ impl Names<'_> {
             (start, is_near, takes_aliases),
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );
-        all.retain(|(_, _, led)| is_code(led));
+        // `./a.js?worker` says how to load that one file.
+        all.retain(|(_, name, led)| is_code(led) && !name.contains('?'));
         all
     }
 

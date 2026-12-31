@@ -341,6 +341,26 @@ fn what_others_add_to_a_type_goes_with_it() {
 }
 
 #[test]
+fn a_type_can_be_exported_and_its_value_not() {
+    let files = [(
+        "src/a.ts",
+        "const { Kind } = { Kind: { A: 1 } };\nexport type Kind = 1;\nexport const one = () => Kind.A;\nexport const two = (it: Kind) => it;\nexport const three = (it: typeof Kind) => it.A;\nexport const four = () => Kind.A;\n",
+    )];
+    let opened = |name: &str| {
+        let done = moved(&files, &format!("src/a.ts#{name}"), "src/new.ts");
+        done.read("src/a.ts").starts_with("export const { Kind }")
+    };
+    assert_eq!(["one", "two", "three"].map(opened), [true, false, true]);
+
+    let files = [(
+        "src/a.ts",
+        "type Kind = 1;\nexport const Kind = { A: 1 };\nexport const one = (it: Kind) => it;\n",
+    )];
+    let done = moved(&files, "src/a.ts#Kind", "src/new.ts");
+    assert_eq!(done.read("src/new.ts"), "export type Kind = 1;\nexport const Kind = { A: 1 };\n");
+}
+
+#[test]
 fn react_without_an_import_is_the_same_one() {
     let react = "declare namespace React { type Node = string; const version: string; }\nexport = React;\nexport as namespace React;\n";
     let files = [
@@ -380,6 +400,16 @@ fn a_new_import_looks_like_those_around() {
     assert_eq!(done.read("src/line.ts"), "export const b = 2; // both\n");
     let done = done.check_symbol(&["src/line.ts#b", "src/one.ts"]).project;
     assert_eq!(done.read("src/one.ts"), "export const a = 1;\n\nexport const b = 2; // both\n");
+    // How a build loads one file says nothing about the next one.
+    let worker = [
+        (
+            "a.js",
+            "import Worker from './w.js?worker';\n\nexport const one = 1;\nexport const two = () => [one, Worker];\n",
+        ),
+        ("w.js", "export default 1;\n"),
+    ];
+    let new = Project::new(&worker).check_symbol(&["a.js#one", "b.js"]).project;
+    assert!(new.read("a.js").contains("import { one } from './b.js';"), "{}", new.read("a.js"));
     let done = done.check_symbol(&["src/tail.ts#old", "src/bare.ts"]).project;
     assert_eq!(done.read("src/bare.ts"), "export const bare = 0\r\n\r\nexport const old = 1;\r\n");
 }

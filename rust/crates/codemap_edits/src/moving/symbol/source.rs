@@ -144,9 +144,28 @@ impl<'c, 's, 'a> Leaving<'c, 's, 'a> {
     }
 
     pub(super) fn has_keyword(&self, symbol: SymbolId) -> bool {
-        let is_export =
-            |at: &usize| matches!(self.code.program().body[*at], Statement::ExportDeclaration(_));
-        self.code.statements_of(symbol).iter().any(is_export)
+        self.code.statements_of(symbol).iter().any(|at| self.is_export(*at))
+    }
+
+    fn is_export(&self, statement: usize) -> bool {
+        matches!(self.code.program().body[statement], Statement::ExportDeclaration(_))
+    }
+
+    /// The declarations of a symbol that need the word `export` for these uses. A
+    /// type can have it while the value of the same name has none.
+    pub(super) fn to_export(&self, symbol: SymbolId, uses: &[&Use]) -> Vec<usize> {
+        let mut all = self.code.statements_of(symbol);
+        if self.has_keyword(symbol) {
+            let is_needed = |at: usize| {
+                let is_type = matches!(
+                    self.code.program().body[at],
+                    Statement::TSTypeAliasDeclaration(_) | Statement::TSInterfaceDeclaration(_)
+                );
+                uses.iter().any(|it| (it.is_type && !it.is_typeof) == is_type)
+            };
+            all.retain(|at| !self.is_export(*at) && is_needed(*at));
+        }
+        all
     }
 
     /// `export default a`, also with the declaration.

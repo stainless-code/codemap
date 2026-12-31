@@ -39,7 +39,7 @@ pub(super) struct Arriving {
     /// `export { a as b }`
     aliases: Vec<Wanted>,
     /// What stays in the old file, is needed at the new place, and isn't exported yet.
-    pub(super) to_export: Vec<SymbolId>,
+    pub(super) to_export: Vec<(SymbolId, Vec<usize>)>,
     pub(super) doubts: Vec<LeftAlone>,
 }
 
@@ -162,12 +162,17 @@ impl Arriving {
             let own = code.name(symbol).to_owned();
             let exported = leaving.exported_as(symbol);
             let same = exported.iter().find(|taken| **taken == Taken::Name(own.clone()));
-            let taken = same.or_else(|| exported.first()).cloned().unwrap_or_else(|| {
-                self.to_export.push(symbol);
-                Taken::Name(own.clone())
-            });
-            let mut uses = leaving.uses().filter(|it| it.symbol == Some(symbol));
-            let is_type = code.is_only_a_type(symbol) || !in_jsx(&own) && uses.all(|it| it.is_type);
+            let uses: Vec<&Use> = leaving.uses().filter(|it| it.symbol == Some(symbol)).collect();
+            if exported.is_empty() || leaving.has_keyword(symbol) {
+                let places = leaving.to_export(symbol, &uses);
+                if !places.is_empty() {
+                    self.to_export.push((symbol, places));
+                }
+            }
+            let taken = same.or_else(|| exported.first()).cloned();
+            let taken = taken.unwrap_or_else(|| Taken::Name(own.clone()));
+            let is_type =
+                code.is_only_a_type(symbol) || !in_jsx(&own) && uses.iter().all(|it| it.is_type);
             if !is_type && leaving.hides_value(symbol) {
                 return refuse(format!(
                     "{} exports {own} only as a type, and the moved code needs its value.",
@@ -263,9 +268,9 @@ impl Arriving {
                 }
             }
             let has_own_name = exported.contains(&Taken::Name(own.to_owned()));
-            let is_used = leaving.uses_left(symbol).next().is_some();
-            if !leaving.has_keyword(symbol) && (has_own_name || is_used || !has_a_reader) {
-                add_keyword(code, symbol, &mut self.inner);
+            let uses: Vec<&Use> = leaving.uses_left(symbol).collect();
+            if has_own_name || !uses.is_empty() || !has_a_reader {
+                add_keyword(code, &leaving.to_export(symbol, &uses), &mut self.inner);
             }
         }
     }
@@ -677,10 +682,10 @@ pub(super) fn name_between(
     }
 }
 
-/// `export ` in front of every declaration of a symbol.
-pub(super) fn add_keyword(code: &Code, symbol: SymbolId, edits: &mut Edits) {
-    for at in code.statements_of(symbol) {
-        edits.insert(keyword_place(code, code.statements[at]), "export ");
+/// `export ` in front of these declarations.
+pub(super) fn add_keyword(code: &Code, statements: &[usize], edits: &mut Edits) {
+    for at in statements {
+        edits.insert(keyword_place(code, code.statements[*at]), "export ");
     }
 }
 
