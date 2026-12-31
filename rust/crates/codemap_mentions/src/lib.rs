@@ -81,21 +81,25 @@ pub fn find_mentions(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let mut mentions = read_texts(config, given, |text, path| mentions_in(text, path, &names))?;
+    let mut mentions =
+        read_texts(config, given, |_| true, |text, path| mentions_in(text, path, &names))?;
     mentions.extend(names.imports_of_folders(db)?);
     Ok(mentions)
 }
 
-/// What `find` finds in the text of each file, in the order of the files.
+/// What `find` finds in the text of each file that `is_read`, in the order of the files.
 fn read_texts<T: Send>(
     config: &Config,
     given: Option<&[String]>,
+    is_read: impl Fn(&str) -> bool + Sync,
     find: impl Fn(&str, &str) -> Vec<T> + Sync,
 ) -> Result<Vec<T>, Refusal> {
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
     let found: Vec<Vec<T>> = text_files(config, given)?
         .par_iter()
-        .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
+        .filter(|path| {
+            is_read(path) && !is_record_of_a_tool(path) && !path.starts_with(&own_folder)
+        })
         .map_init(Vec::new, |bytes, path| {
             files::read(&config.root, path, BIGGEST, bytes).ok()?;
             Some(find(&String::from_utf8_lossy(bytes), path))
