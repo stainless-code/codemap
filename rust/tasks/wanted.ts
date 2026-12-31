@@ -595,6 +595,10 @@ export const WANTED: readonly Wanted[] = [
     columns: { "css_variables.value": wasPutTogether },
   },
   {
+    name: "A CSS property without `--` is no variable",
+    gone: { css_variables: ({ name }) => !String(name).startsWith("--") },
+  },
+  {
     name: "A name of the module comes before one for everybody",
     columns: {
       "bindings.resolved_symbol_id": leavesGlobal,

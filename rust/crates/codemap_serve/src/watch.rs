@@ -2,13 +2,14 @@
 //! finds nothing to do. A question still looks at the files itself: a system
 //! can report a change late, or not at all.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_index::{AutoIndexed, Freshness};
-use codemap_project::{Refusal, git};
+use codemap_project::Refusal;
+use codemap_project::git::{self, Identity};
 use codemap_watch::{Bell, End, Pace, Watcher};
 
 use crate::index::Index;
@@ -23,6 +24,8 @@ const LONGEST_REST: Duration = Duration::from_secs(5);
 /// After a look that failed. It doubles each time, for what stays broken.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_mins(5);
+/// The watcher can notice that somebody deletes a folder before it is gone.
+const TIME_TO_DELETE: Duration = Duration::from_secs(1);
 
 /// How somebody follows the files.
 #[derive(Clone, Debug)]
@@ -34,7 +37,7 @@ pub(crate) struct Follow {
     /// Only failures are in the log.
     pub(crate) is_silent: bool,
     /// Once this isn't there any more, it ends and says nothing.
-    pub(crate) ends_without: Option<PathBuf>,
+    pub(crate) ends_without: Option<Identity>,
 }
 
 /// What the watcher of a working tree does right now.
@@ -74,8 +77,10 @@ impl Watch {
     /// Goes on until somebody ends it, or nobody can watch any more.
     pub(crate) fn follow(&self, index: &Index, settings: &Settings, follow: &Follow) {
         let Follow { quiet, label, is_silent, ends_without } = follow;
-        let is_over =
-            || self.bell.is_closed() || ends_without.as_ref().is_some_and(|place| !place.exists());
+        let is_over = || {
+            self.bell.is_closed()
+                || ends_without.as_ref().is_some_and(|checkout| !checkout.is_there())
+        };
         let say = |line: String| {
             if !*is_silent {
                 log(format!("{label}: {line}"));
@@ -155,6 +160,12 @@ impl Watch {
         });
         self.is_active.store(false, Ordering::Release);
         if let End::Failed(reason) = end {
+            if ends_without.is_some() {
+                thread::sleep(TIME_TO_DELETE);
+            }
+            if is_over() {
+                return;
+            }
             log(format!(
                 "{label}: the file watcher failed: {reason}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again."
             ));

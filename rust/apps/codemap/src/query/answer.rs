@@ -89,6 +89,7 @@ impl Answer<'_> {
                     root: &place.root,
                     state_dir: &place.state_dir,
                     config_file: place.config_file.as_deref(),
+                    may_run: true,
                 };
                 let warn = &mut |line: &str| note(line);
                 let prepare = |_: &codemap_commits::Base| prepare_state(config);
@@ -121,7 +122,7 @@ impl Answer<'_> {
             ..question
         }
         .prepare(&db, config)?;
-        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let Notices { messages, left_out, not_measured, .. } = question.notices()?;
         let is_measured = not_measured.is_none();
         let actions = recipe.map_or_default(|recipe| recipe.actions_for(&run.params));
         let answer = Answer { run, config, values: &values, actions, not_measured, left_out };

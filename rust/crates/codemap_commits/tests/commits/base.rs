@@ -324,6 +324,7 @@ fn files_are_as_they_were_committed() {
     let repository = Repository::new(&files);
     let commit = repository.git(&["rev-parse", "HEAD"]);
     repository.git(&["config", "filter.lfs.smudge", "echo downloaded"]);
+    repository.git(&["config", "filter.lfs.clean", "cat"]);
     repository.git(&["config", "filter.lfs.required", "true"]);
     repository.git(&["sparse-checkout", "set", "keep"]);
     assert!(!repository.top.join("drop/d.ts").exists());
@@ -532,7 +533,12 @@ mod links {
             ("120000", "conf/config.json", elsewhere.to_str().unwrap()),
         ]);
         let state_dir = repository.top.join(".codemap");
-        let location = Location { root: &repository.top, state_dir: &state_dir, config_file: None };
+        let location = Location {
+            root: &repository.top,
+            state_dir: &state_dir,
+            config_file: None,
+            may_run: true,
+        };
         let reason = OldSettings::read(location, &commit, &mut |_| {}).unwrap_err().to_string();
         assert!(reason.contains("conf/config.json is a link that leads out"), "{reason}");
     }

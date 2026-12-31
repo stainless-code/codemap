@@ -187,6 +187,16 @@ fn a_second_working_tree() {
 }
 
 #[test]
+fn whoever_deletes_the_index_does_not_end_it() {
+    let project = Project::watched("");
+    fs::remove_dir_all(project.path(".codemap")).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    project.settle();
+    project.write("src/lib/a.ts", "export const a = 2;\n");
+    project.rings("an edit");
+}
+
+#[test]
 fn learns_what_git_ignores() {
     let project = Project::new("");
     let watcher = project.watch();

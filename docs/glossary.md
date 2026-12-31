@@ -216,7 +216,7 @@ CSS class names from selectors (no leading `.`). `is_module = 1` for `.module.cs
 
 ### `css_variables` (table)
 
-CSS custom properties (`--token: value`). `scope` is `:root`, `@theme` (Tailwind v4), or the selector text. See `CssVariableRow`.
+CSS custom properties (`--token: value`). `scope` is `@theme` (Tailwind v4), or `:root` for every other place. See `CssVariableRow`.
 
 ---
 

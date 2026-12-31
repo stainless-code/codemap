@@ -12,7 +12,7 @@ use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use super::{Missing, first_files, has_rows, texts, unfollowed};
+use super::{Missing, first_files, has_rows, texts, unfollowed, wrong_paths};
 use crate::Question;
 
 const EXPORT_RECIPES: [&str; 5] = [
@@ -126,7 +126,7 @@ pub(super) fn find(
         outdated_coverage(db)?.into_iter().for_each(&mut remark);
     }
     if reads(&["framework_entry_files", "unlinked_files"]) {
-        unmatched_entry_files(db)?.into_iter().for_each(&mut remark);
+        wrong_paths::entry_files(db)?.into_iter().for_each(&mut remark);
     }
     if let Some(Manifests { readable: 1.., broken }) = &manifests
         && reads(&["declared_packages"])
@@ -219,21 +219,6 @@ fn not_installed(db: &Connection) -> rusqlite::Result<Vec<String>> {
         ));
     }
     Ok(messages)
-}
-
-fn unmatched_entry_files(db: &Connection) -> rusqlite::Result<Option<String>> {
-    let sql = "SELECT format('\"%s\"', glob) FROM entry_file_globs AS entry
-               WHERE NOT EXISTS (SELECT 1 FROM files WHERE path GLOB entry.glob) ORDER BY glob";
-    let globs = texts(db, sql)?;
-    let (patterns, matches, them) = match globs.len() {
-        0 => return Ok(None),
-        1 => ("pattern", "matches", "it"),
-        _ => ("patterns", "match", "them"),
-    };
-    Ok(Some(format!(
-        "The \"entryFiles\" {patterns} {} {matches} no indexed file. Fix or remove {them} in the Codemap config.",
-        globs.join(", ")
-    )))
 }
 
 /// `contents`, `no-lines`, `names` or `commits`: how much of the history is in

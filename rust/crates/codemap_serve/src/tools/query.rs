@@ -4,7 +4,7 @@ use std::path::Path;
 
 use codemap_answers::sql;
 use codemap_changes::base_values;
-use codemap_commits::{Base, Location};
+use codemap_commits::Base;
 use codemap_db::rusqlite::types::Value as Cell;
 use codemap_index::Need;
 use codemap_plan::Plan;
@@ -194,7 +194,7 @@ impl<'a> Statement<'a> {
             ..Question::default()
         }
         .prepare(&open.db, config)?;
-        let Notices { messages, left_out, not_measured } = question.notices()?;
+        let Notices { messages, left_out, not_measured, .. } = question.notices()?;
         let found = self.show(config, &question, not_measured.is_none(), left_out)?;
         Ok(Found { messages, ..found })
     }
@@ -368,12 +368,7 @@ fn read_base(
     measured: &Measured,
     base: &str,
 ) -> Result<String, Failure> {
-    let place = &checkout.settings.place;
-    let location = Location {
-        root: &place.root,
-        state_dir: &place.state_dir,
-        config_file: place.config_file.as_deref(),
-    };
+    let location = checkout.settings.place.location(call.trusts_base);
     let mut unprepared = None;
     let prepare = |base: &Base| {
         checkout.index.prepare_base(base, call).map_err(|failure| {

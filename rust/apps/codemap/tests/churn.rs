@@ -232,3 +232,57 @@ fn a_churn_file_that_cannot_be_used_has_a_reason() {
         assert!(notes.contains(reason) && !notes.contains("SECRET"), "{text}: {notes}");
     }
 }
+
+/// #623: which files change often and are badly tested?
+#[test]
+fn files_that_change_and_no_test_reaches_come_first() {
+    let mut project = Project::new("{}");
+    let code = |number: i32| {
+        let name = "export function f(a: number) {";
+        format!("{name}\n  if (a > {number}) return 1;\n  if (a < 0) return 2;\n  return 3;\n}}\n")
+    };
+    for number in 1..=4 {
+        project.day += 1;
+        for file in ["often.ts", "tested.ts", "unknown.ts", "often.test.ts"] {
+            project.write(file, &code(number));
+        }
+        if number == 1 {
+            project.write("once.ts", &code(number));
+            project.write("types.ts", "export type A = 1;\n");
+        }
+        project.git(&["add", "-A"]);
+        project.git(&["commit", "-qm", "change"]);
+    }
+    let codemap = env!("CARGO_BIN_EXE_codemap");
+    project.run(codemap, &["--full"]);
+    let ask = ["query", "--json", "--recipe", "files-by-untested-churn"];
+    let (rows, notes) = project.run(codemap, &ask);
+    assert_eq!(rows.trim_ascii(), "[]");
+    assert!(notes.contains("No coverage data is loaded") && !notes.contains("ranked"), "{notes}");
+
+    let record = |file: &str, hits: [u8; 3]| {
+        let lines: Vec<String> =
+            (2..).zip(hits).map(|(line, hit)| format!("DA:{line},{hit}\n")).collect();
+        format!("SF:{file}\n{}end_of_record\n", lines.concat())
+    };
+    let report = [
+        record("tested.ts", [1, 1, 1]),
+        record("once.ts", [0, 0, 0]),
+        record("often.ts", [1, 0, 0]),
+        record("often.test.ts", [0, 0, 0]),
+    ];
+    project.write("lcov.info", &report.concat());
+    project.run(codemap, &["ingest-coverage", "lcov.info"]);
+    let (rows, notes) = project.run(codemap, &ask);
+    let rows: Vec<Value> = serde_json::from_str(&rows).unwrap();
+    let seen: Vec<Value> = rows
+        .iter()
+        .map(|row| json!([row["file_path"], row["coverage_pct"], row["max_complexity"]]))
+        .collect();
+    let expected =
+        [json!(["often.ts", 33.33, 3]), json!(["once.ts", 0, 3]), json!(["tested.ts", 100, 3])];
+    assert_eq!(json!(seen).to_string().replace(".0,", ","), json!(expected).to_string());
+    assert_eq!(rows[2]["untested_churn_score"].as_f64(), Some(0.0));
+    let missing = "1 file is not in the loaded coverage, so it can't be ranked. That is not the same as 0 %. Most changes and branches first: unknown.ts.";
+    assert!(notes.contains(missing), "{notes}");
+}

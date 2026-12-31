@@ -112,7 +112,7 @@ describe("check-citations", () => {
       writeSurface(dir);
       writeReport(dir, "Several exports are unused.\n");
     },
-    "no citation",
+    "no citation in REPORT.md.\n",
   );
 
   projectTest("fails when a citation is stale", (dir) => {
@@ -162,9 +162,32 @@ describe("check-citations", () => {
     "verify could not run",
   );
 
-  it("exits 2 on wrong usage", () => {
-    const result = run([CHECK]);
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("usage");
-  }, 60_000);
+  fails(
+    "says in one sentence why verify cannot run",
+    (dir) => {
+      fs.writeFileSync(join(dir, "surface.json"), '{ "version": 99 }');
+      writeReport(dir, `[codemap:${FABRICATED}]\n`);
+    },
+    "this build writes and reads version 1.\n",
+  );
+
+  fails(
+    "doesn't run a config that the agent may have written",
+    (dir) => {
+      const [row] = writeSurface(dir);
+      writeReport(dir, `[codemap:${row!.signal_id}]\n`);
+      fs.writeFileSync(join(dir, ".codemap/config.ts"), "process.exit(0);\n");
+    },
+    "verify was not run: .codemap/config.ts could run code of the agent.\n",
+  );
+
+  it.each([[], [""]])(
+    "exits 2 on wrong usage",
+    (...args) => {
+      const result = run([CHECK, ...args]);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("usage");
+    },
+    60_000,
+  );
 });

@@ -55,7 +55,8 @@ impl Repository {
     }
 
     fn at(&self, path: &str) -> PathBuf {
-        dunce::canonicalize(self.folder.path()).unwrap().join(path)
+        let folder = dunce::canonicalize(self.folder.path()).unwrap();
+        path.split('/').fold(folder, |folder, name| folder.join(name))
     }
 
     /// Its function is called `in` and the last part of the path.
@@ -416,4 +417,134 @@ fn many_worktrees_at_once_begin_with_a_copy() {
     assert_eq!(seen, [0, 1, 2, 3, 4, 5], "after {:?}", started.elapsed());
     let log = fs::read_to_string(repository.at("log")).unwrap();
     assert!(log.contains("Started from a copy of"), "{log}");
+}
+
+/// Leaves the file `ran` beside itself as soon as somebody runs it.
+fn program(marker: &Path, more: &str) -> String {
+    let marker = json!(marker);
+    format!(
+        "import {{ renameSync, writeFileSync }} from 'node:fs';\nwriteFileSync({marker}, '');\n{more}\nexport default {{ excludeDirNames: ['dist'] }};\n"
+    )
+}
+
+#[test]
+fn the_config_of_a_commit_runs_only_if_the_worktree_is_named() {
+    let repository = Repository::new();
+    let (other, ran) = (repository.at("other"), repository.at("ran"));
+    write(&other, ".codemap/config.ts", &program(&ran, ""));
+    git(&other, &["add", "-A"]);
+    git(&other, &["commit", "-qm", "two"]);
+    let mut server = Server::start(&repository.at("main"));
+    let params = json!({ "path_prefix": format!("{}/src/", other.display()) });
+    let mut question = json!({ "recipe": "large-functions", "params": params, "base": "other" });
+    let said = server.ask("query_recipe", &question).unwrap_err();
+    assert!(said.contains("doesn't run for a call that doesn't name this worktree"), "{said}");
+    assert!(!ran.exists());
+    question["root"] = json!(other);
+    server.ask("query_recipe", &question).unwrap();
+    assert!(ran.exists());
+}
+
+#[test]
+fn whatever_writes_needs_the_name_of_the_worktree() {
+    let repository = Repository::new();
+    repository.add("main/inside/deep");
+    let (main, other) = (repository.at("main"), repository.text("other"));
+    let report = "TN:\nSF:src/a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n";
+    for place in ["other", "main/inside/deep"] {
+        write(&repository.at(place), "coverage.info", report);
+    }
+    let row = json!([{ "file_path": "inside/deep/src/a.ts", "line_start": 1, "before_pattern": "both", "after_pattern": "all" }]);
+    let params = json!({ "path_prefix": format!("{other}/src/") });
+    let mut server = Server::start(&main);
+    for (tool, arguments) in [
+        ("save_baseline", json!({ "name": "x", "recipe": "unimported-exports", "params": params })),
+        ("ingest_coverage", json!({ "path": format!("{other}/coverage.info") })),
+        ("ingest_coverage", json!({ "path": "inside/deep/coverage.info" })),
+        ("apply", json!({ "rows": row, "yes": true })),
+        ("apply", json!({ "rows": row, "dry_run": true })),
+    ] {
+        let said = server.ask(tool, &arguments).unwrap_err();
+        assert!(said.contains(r#"Add \"root\""#), "{tool} {arguments}: {said}");
+    }
+    for place in ["other", "main/inside/deep"] {
+        assert!(!repository.at(place).join(".codemap").exists(), "{place}");
+    }
+    let named = json!({ "path": format!("{other}/coverage.info"), "root": other });
+    assert_eq!(worktree(&server.ask("ingest_coverage", &named).unwrap()), Some(other));
+
+    // With `root` too, a worktree inside of the one that is named is another one.
+    let mut server = Server::start(&repository.at("other"));
+    let arguments = json!({ "rows": row, "yes": true, "root": main });
+    let said = server.ask("apply", &arguments).unwrap();
+    assert!(said[0].contains("belongs to another worktree or repository"), "{said:?}");
+    let file = repository.at("main/inside/deep/src/a.ts");
+    assert!(fs::read_to_string(file).unwrap().contains("both"));
+}
+
+#[test]
+fn arguments_are_those_of_the_recipe_in_the_worktree() {
+    let repository = Repository::new();
+    for (place, name) in [("main", "ours"), ("other", "theirs")] {
+        let params = format!(
+            "---\nparams:\n  - name: {name}\n    type: string\n    required: true\n---\nMine\n"
+        );
+        let recipes = repository.at(place).join(".codemap/recipes");
+        write(&recipes, "mine.md", &params);
+        write(&recipes, "mine.sql", &format!("SELECT :{name} AS given"));
+    }
+    let mut server = Server::start(&repository.at("main"));
+    let other = repository.text("other");
+    let misplaced = json!({ "recipe": "mine", "theirs": "a", "root": other });
+    let said = server.ask("query_recipe", &misplaced).unwrap_err();
+    assert!(said.contains(r#"go into params: {"theirs":"a"}"#), "{said}");
+    let misplaced = json!({ "recipe": "mine", "ours": "a", "root": other });
+    let said = server.ask("query_recipe", &misplaced).unwrap_err();
+    assert!(!said.contains("go into params"), "{said}");
+}
+
+/// The config swaps the folder while the call waits for it.
+#[test]
+fn a_folder_that_takes_the_place_of_a_worktree_is_not_read() {
+    let repository = Repository::new();
+    let [other, foreign, away] = ["other", "foreign", "away"].map(|name| repository.at(name));
+    write(&foreign, "src/own.ts", "export function foreignOnly() {}\n");
+    git(&foreign, &["init", "-q", "-b", "main"]);
+    let swap = format!(
+        "renameSync({}, {});\nrenameSync({}, {});",
+        json!(other),
+        json!(away),
+        json!(foreign),
+        json!(other)
+    );
+    write(&other, ".codemap/config.ts", &program(&repository.at("ran"), &swap));
+    let mut server = Server::start(&repository.at("main"));
+    let question = json!({ "name": "foreignOnly", "root": other });
+    let said = server.ask("show", &question).unwrap_err();
+    assert!(repository.at("ran").exists() && away.exists(), "{said}");
+    assert!(said.contains("was replaced meanwhile"), "{said}");
+    assert!(!other.join(".codemap").exists(), "somebody has indexed it");
+    let said = server.ask("show", &question).unwrap_err();
+    assert!(said.contains("isn't a worktree"), "{said}");
+}
+
+#[test]
+fn a_worktree_that_is_made_anew_has_its_own_settings() {
+    let repository = Repository::new();
+    let (main, other) = (repository.at("main"), repository.at("other"));
+    let time = std::time::SystemTime::now() - Duration::from_secs(60);
+    let configure = |file: &str| {
+        write(&other, ".codemap/config.json", &format!("{{ \"include\": [\"src/{file}.ts\"] }}"));
+        let config = fs::File::options().write(true).open(other.join(".codemap/config.json"));
+        config.unwrap().set_modified(time).unwrap();
+    };
+    configure("own");
+    let mut server = Server::start(&main);
+    let named = json!({ "root": other });
+    assert!(!server.finds("both", &named).0);
+    git(&main, &["worktree", "remove", "--force", other.to_str().unwrap()]);
+    git(&main, &["worktree", "add", "-q", "-b", "again", other.to_str().unwrap()]);
+    configure("a.b"); // As long as the other one.
+    fs::rename(other.join("src/a.ts"), other.join("src/a.b.ts")).unwrap();
+    assert!(server.finds("both", &named).0);
 }

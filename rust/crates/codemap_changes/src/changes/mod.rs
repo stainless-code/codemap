@@ -110,7 +110,7 @@ pub fn find_base(root: &Path, name: &str) -> Result<BaseCommit, Refusal> {
 /// index is as new as it can be.
 pub fn find_facts(
     question: Question,
-    open: impl FnMut() -> Result<Connection, Refusal>,
+    mut open: impl FnMut() -> Result<Connection, Refusal>,
     warn: &mut dyn FnMut(&str),
 ) -> Result<ChangeFacts, Problem> {
     let Question { config, base, settings, limit } = question;
@@ -119,18 +119,22 @@ pub fn find_facts(
         let place = Place { root: &config.root, state_dir: &config.state_dir };
         changed_to_working_tree(place, &base.commit)
     };
-    let ((now, old), changed) = if old.is_there() {
-        thread::scope(|scope| {
-            let changed = scope.spawn(list);
-            old.open_with(open).map(|opened| (opened, changed.join().expect("it doesn't panic")))
-        })?
-    } else {
-        // Files may change while a new base is made, so not at the same time.
-        (old.open_with(open)?, list())
-    };
+    // Files may change while a new base is made, so before all else.
+    let made = old.make(&mut open)?;
+    let ((now, old), changed) = thread::scope(|scope| {
+        let changed = scope.spawn(list);
+        let opened = match made {
+            Ok(()) => old.open_with(open)?,
+            Err(reason) => (open()?, Err(reason)),
+        };
+        Ok::<_, Refusal>((opened, changed.join().expect("it doesn't panic")))
+    })?;
     let old = old.map_err(|reason| Refusal(format!("codemap: {reason}")))?;
     if let Some(warning) = old.warning() {
         warn(&warning);
     }
-    describe_change(config, &now, &old, base, &changed?, settings, limit)
+    let changed = changed?;
+    let before = changed.files.iter().filter_map(|file| file.before.as_deref());
+    old.write_files(config, &base.commit, before)?;
+    describe_change(config, &now, &old, base, &changed, settings, limit)
 }

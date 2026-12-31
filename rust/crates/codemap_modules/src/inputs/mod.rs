@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use codemap_text::is_python_manifest;
 use indexmap::{IndexMap, IndexSet};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 
 use crate::disk_state::{hash, hash_of_file};
@@ -40,7 +40,7 @@ pub struct Project<'a> {
 
 /// Read them before the files. What changes while a run reads is then seen by
 /// the next one.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ResolverInputs {
     /// Of all manifests and tsconfigs. If it changes, the index has to be new.
     pub fingerprint: String,
@@ -51,6 +51,9 @@ pub struct ResolverInputs {
     pub tsconfig_files: Vec<String>,
     /// Manifests in a folder that is left out, where Git tracks a file.
     pub tracked_manifests: Vec<String>,
+    /// What `fingerprint` is made of: each with its path, or with a name for what
+    /// is no single file.
+    hashes: IndexMap<String, Option<String>>,
     /// `pyproject.toml` and the like, with the setting for Python.
     pub python_manifests: Vec<String>,
 }
@@ -144,9 +147,8 @@ impl ResolverInputs {
         }
 
         hashes.sort_by(|a, _, b, _| json::compare(a, b));
-        let hashes: Vec<_> = hashes.iter().collect();
         // `true` says that the folders could be listed.
-        let fingerprint = hash(&json!([hashes, true]).to_string());
+        let fingerprint = hash(&json!([hashes.iter().collect::<Vec<_>>(), true]).to_string());
         let is_tracked = |path: &&String| has_part(path, project.exclude_dir_names);
         let tracked_manifests = paths.iter().filter(is_tracked).cloned().collect();
         Self {
@@ -155,7 +157,26 @@ impl ResolverInputs {
             tsconfig_files,
             tracked_manifests,
             python_manifests,
+            hashes,
         }
+    }
+
+    /// Whether imports lead to the same places in two folders that hold the same
+    /// repository, as far as these files decide it. `top` is the top of the
+    /// repository in each. Nothing above it counts.
+    pub fn leads_like(&self, top: &Path, other: &Self, other_top: &Path) -> bool {
+        self.hashes_below(top) == other.hashes_below(other_top)
+    }
+
+    fn hashes_below(&self, top: &Path) -> FxHashMap<String, &Option<String>> {
+        let top = format!("{}/", with_slashes(top));
+        let below_top = |(path, hash): (&String, _)| {
+            if !Path::new(path).is_absolute() {
+                return Some((path.clone(), hash));
+            }
+            Some((format!("/{}", path.strip_prefix(&top)?), hash))
+        };
+        self.hashes.iter().filter_map(below_top).collect()
     }
 }
 
@@ -190,6 +211,11 @@ pub fn is_read_by_name(name: &str) -> bool {
         || is_python_manifest(name)
 }
 
+/// The versions of all packages, as an install found them.
+pub fn is_lockfile(path: &str) -> bool {
+    LOCKFILES.contains(&name_of(path))
+}
+
 fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut inputs = tsconfigs_behind(setting, nearest, &[]);
     inputs.retain(|path| !path.iter().any(|part| part == "node_modules"));
@@ -197,7 +223,11 @@ fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 fn key_of(root: &Path, path: &Path) -> String {
-    inside(root, path).unwrap_or_else(|| text(path).replace(std::path::MAIN_SEPARATOR, "/"))
+    inside(root, path).unwrap_or_else(|| with_slashes(path))
+}
+
+fn with_slashes(path: &Path) -> String {
+    text(path).replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 fn hash_of_all(texts: impl Iterator<Item = String>) -> String {

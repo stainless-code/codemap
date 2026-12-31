@@ -1,14 +1,16 @@
-//! Which files of a commit an index of it needs. The others are written empty,
-//! because an import of a picture has to lead to a file too.
+//! Which files of a commit an index of it needs on the disk. The others are
+//! written empty, because an import of a picture has to lead to a file too. An
+//! index that starts with the one of the project knows them without that.
 
 use std::path::{Path, PathBuf};
 
+use codemap_index::Start;
 use codemap_modules::{Moved, Tsconfig, is_read_by_name, tsconfigs_behind};
 use codemap_project::config::{self, UserConfig};
 use codemap_project::{Refusal, paths, pick_files};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::commit::{Commit, CommitFile, FileKind, Written, write_empty_files};
+use crate::commit::{Commit, CommitFile, FileKind, FolderMaker, Written, write_empty_files};
 use crate::links::{self, Link};
 
 pub(super) struct BaseFiles<'a> {
@@ -17,6 +19,8 @@ pub(super) struct BaseFiles<'a> {
     project: &'a str,
     folder: &'a Path,
     user: &'a UserConfig,
+    /// If it knows what differs, no other files are written.
+    start: Option<&'a Start>,
     by_path: FxHashMap<&'a str, &'a CommitFile>,
     /// Those with their contents.
     whole: Vec<&'a CommitFile>,
@@ -31,6 +35,7 @@ impl<'a> BaseFiles<'a> {
         project: &'a str,
         folder: &'a Path,
         user: &'a UserConfig,
+        start: Option<&'a Start>,
     ) -> Self {
         let by_path = commit.files.iter().map(|file| (&*file.path, file)).collect();
         Self {
@@ -38,6 +43,7 @@ impl<'a> BaseFiles<'a> {
             project,
             folder,
             user,
+            start: start.filter(|start| start.leaves_out_files()),
             by_path,
             whole: Vec::new(),
             forbidden: Vec::new(),
@@ -56,12 +62,20 @@ impl<'a> BaseFiles<'a> {
         };
         let mut whole: Vec<&CommitFile> = Vec::new();
         let mut empty = Vec::new();
-        for ((_, file), is_picked) in own.into_iter().zip(picked) {
-            if is_picked || file.kind != FileKind::File || is_read_by_name(name_of(&file.path)) {
+        for ((path, file), is_picked) in own.iter().copied().zip(picked) {
+            let is_read = is_picked && (all || self.start.is_none_or(|start| start.reads(path)));
+            let name = name_of(&file.path);
+            // What it says about its names counts, also if the project leaves it out.
+            let is_package =
+                self.start.is_none() && ["__init__.py", "__init__.pyi"].contains(&name);
+            if is_read || file.kind != FileKind::File || is_read_by_name(name) || is_package {
                 whole.push(file);
-            } else {
+            } else if self.start.is_none() {
                 empty.push(&*file.path);
             }
+        }
+        if self.start.is_some() {
+            self.make_included_folders(&own)?;
         }
         let is_own = |path: &str| paths::is_below(self.project, path);
         whole.extend(
@@ -77,6 +91,20 @@ impl<'a> BaseFiles<'a> {
         Ok(())
     }
 
+    /// What `include` means depends on whether it names a folder.
+    fn make_included_folders(&self, own: &[(&str, &CommitFile)]) -> Result<(), Refusal> {
+        let mut folders = FolderMaker::default();
+        for folder in self.user.included_paths() {
+            let folder = format!("{}/", folder.trim_end_matches('/'));
+            let Some((path, file)) = own.iter().find(|(path, _)| path.starts_with(&folder)) else {
+                continue;
+            };
+            let (folder, _) = file.path.split_at(file.path.len() - path.len() + folder.len());
+            folders.make_for(self.folder, folder).map_err(|error| Refusal(error.to_string()))?;
+        }
+        Ok(())
+    }
+
     /// Files with any name can be a tsconfig that another one extends, and what
     /// a link leads to. The links are made here.
     pub(super) fn write_named_by_others(&mut self, moved: &[Moved]) -> Result<(), Refusal> {
@@ -85,9 +113,11 @@ impl<'a> BaseFiles<'a> {
                 Refusal(format!("cannot make the links of the commit ({error})."))
             })?;
             let known: FxHashSet<&str> = self.whole.iter().map(|file| &*file.path).collect();
-            let named = self.tsconfigs(moved).into_iter().chain(self.link_targets());
+            let targets = self.link_targets();
+            let named = self.tsconfigs(moved).into_iter().chain(targets.iter().cloned());
+            let named = named.filter_map(|path| self.by_path.get(&*path).copied());
             let unread: FxHashMap<&str, &CommitFile> = named
-                .filter_map(|path| self.by_path.get(&*path).copied())
+                .chain(self.files_in(&targets))
                 .filter(|file| !known.contains(&*file.path))
                 .map(|file| (&*file.path, file))
                 .collect();
@@ -132,6 +162,19 @@ impl<'a> BaseFiles<'a> {
         };
         let inputs = tsconfigs_behind(&setting, nearest, moved);
         inputs.iter().filter_map(|path| paths::below(&root, path)).collect()
+    }
+
+    /// The disk follows a link only to what is on the disk.
+    fn files_in(&self, folders: &[String]) -> Vec<&'a CommitFile> {
+        if self.start.is_none() || folders.is_empty() {
+            return Vec::new();
+        }
+        let is_inside = |file: &&CommitFile| {
+            let path = &*file.path;
+            paths::is_below(self.project, path)
+                && folders.iter().any(|folder| paths::is_below(folder, path))
+        };
+        self.commit.files.iter().filter(is_inside).collect()
     }
 
     fn link_targets(&self) -> Vec<String> {

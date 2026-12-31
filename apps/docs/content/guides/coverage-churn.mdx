@@ -94,6 +94,14 @@ codemap query --recipe churn-complexity
 
 For each file, it multiplies the `complexity` of its most complex function with `weighted_commits`. That is the number of commits, but older ones count less: after 90 days half, after 180 a quarter. In excalidraw, `packages/excalidraw/components/App.tsx` comes first. It has 320 commits, which count as about 55, and its most complex function has a complexity of 97. Add `--params by_symbol=true` for functions instead of files.
 
+With a coverage report loaded, both questions go together:
+
+```bash
+codemap query --recipe files-by-untested-churn
+```
+
+This multiplies the same two numbers with the part of the file that no test ran. Files that the report doesn't contain aren't ranked, and a message names them.
+
 Is your history somewhere else, or does your clone have only a part of it? [Git history in the settings](/reference/config#git-history).
 
 ## Not measured is not 0%

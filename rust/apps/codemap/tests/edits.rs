@@ -807,3 +807,42 @@ fn what_stands_beside_an_unused_import_stays() {
         assert_eq!(read(folder.path(), "b.ts"), format!("{before}\n{after}"), "{said}");
     }
 }
+
+/// The index has none of their files.
+#[test]
+fn an_edit_in_another_repository_in_the_project_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let git = |folder: &Path, args: &[&str]| {
+        let author = ["-c", "user.name=a", "-c", "user.email=a@b"];
+        let done = Command::new("git").current_dir(folder).args(author).args(args).output();
+        assert!(done.unwrap().status.success(), "{args:?}");
+    };
+    write(root, &[("a.ts", "one();\n"), ("clone/a.ts", "one();\n"), (".gitignore", "/tree/\n")]);
+    git(&root.join("clone"), &["init", "-q"]);
+    let rows = |path: &str| {
+        format!(
+            r#"[{{"file_path":"{path}","line_start":1,"before_pattern":"one","after_pattern":"two"}}]"#
+        )
+    };
+    let apply = |path: &str| {
+        fs::write(root.join("rows.json"), rows(path)).unwrap();
+        text(&codemap(root, &["apply", "--rows", "rows.json", "--yes", "--json"]).output().unwrap())
+    };
+    // Without a repository around it, the clone is a part of the project.
+    apply("clone/a.ts");
+    assert_eq!(read(root, "clone/a.ts"), "two();\n");
+    fs::write(root.join("clone/a.ts"), "one();\n").unwrap();
+
+    git(root, &["init", "-q"]);
+    git(root, &["add", "a.ts", ".gitignore"]);
+    git(root, &["commit", "-qm", "one"]);
+    git(root, &["worktree", "add", "-q", "tree"]);
+    for path in ["clone/a.ts", "tree/a.ts"] {
+        let said = apply(path);
+        assert!(said.contains("belongs to another worktree or repository"), "{path}: {said}");
+        assert_eq!(read(root, path), "one();\n", "{path}");
+    }
+    apply("a.ts");
+    assert_eq!(read(root, "a.ts"), "two();\n");
+}
