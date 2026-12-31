@@ -282,6 +282,10 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
 
+**Updates of packages**
+
+- **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
+
 **Projects and files**
 
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
