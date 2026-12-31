@@ -3,6 +3,7 @@ use std::fs::Metadata;
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::time::SystemTime;
 
+use codemap_disk::Kind;
 use rustc_hash::FxHashSet;
 
 use crate::git;
@@ -50,8 +51,8 @@ pub fn leads_out(root: &Path, path: &Path) -> bool {
     let mut current = root;
     for part in below.components() {
         current.push(part);
-        let Ok(found) = codemap_disk::symlink_metadata(&current) else { return false };
-        if found.is_symlink() {
+        let Ok(kind) = codemap_disk::own_kind(&current) else { return false };
+        if kind == Kind::Link {
             match codemap_disk::canonicalize(&current) {
                 Ok(real) if real.starts_with(&real_root) => current = real,
                 _ => return true,

@@ -7,6 +7,7 @@
 mod code;
 mod groups;
 mod hashes;
+mod imports;
 mod repeats;
 mod suffixes;
 
@@ -14,8 +15,9 @@ use codemap_db::Insert;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::CloneTokens;
 
-use code::Code;
+use code::{Code, Section};
 use groups::{Group, groups};
+use repeats::Candidates;
 
 /// The config knows no other mode.
 const MODE: &str = "strict";
@@ -57,13 +59,20 @@ pub fn find_copies(db: &Connection, min_tokens: u64) -> rusqlite::Result<Found> 
     )?;
     let (code, tokens) = Code::load(db)?;
     let min_tokens = u32::try_from(min_tokens).unwrap_or(u32::MAX);
-    let groups = groups(&code, tokens, min_tokens);
+    let sections = [Section::Code, Section::Imports]
+        .map(|section| Candidates::of(&code, &tokens, section, min_tokens));
+    // What follows needs room too.
+    drop(tokens);
+    let groups: Vec<Group> =
+        sections.iter().flat_map(|candidates| groups(&code, candidates, min_tokens)).collect();
     let instances = instances(db, &code, &groups)?;
     db.execute_batch("DELETE FROM clone_instances; DELETE FROM clone_groups;")?;
-    Insert::new(db, "clone_groups", "id, mode, token_length, instance_count")?.rows(
+    let columns = "id, mode, token_length, instance_count, is_imports";
+    Insert::new(db, "clone_groups", columns)?.rows(
         &(1_i64..).zip(&groups).collect::<Vec<_>>(),
         |row, (id, group)| {
-            row.add(&[id, &MODE, &group.length, &codemap_text::count(group.starts.len())])
+            let instances = codemap_text::count(group.starts.len());
+            row.add(&[id, &MODE, &group.length, &instances, &(group.section == Section::Imports)])
         },
     )?;
     let columns = "group_id, file_path, line_start, line_end, token_start, token_length";

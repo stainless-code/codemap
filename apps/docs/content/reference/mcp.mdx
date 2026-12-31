@@ -74,7 +74,7 @@ Most arguments are the options of the command with the same name, written with `
 | Tool | Gives you | Arguments |
 | --- | --- | --- |
 | `apply` | Writes edits into your files, from a recipe or your own `rows`. [Apply edits](/reference/apply) | `recipe`, `rows`, `params`, `dry_run`, `yes`, `force`, `until_empty`, `max_passes`, `commit_message` |
-| `ingest_coverage` | Loads a [coverage report](/guides/coverage-churn) | `path` (required), `runtime` |
+| `ingest_coverage` | Loads a [coverage report](/guides/coverage-churn) | `path` (required), `runtime`, `strip_prefix` |
 | `save_baseline` | Saves the rows of a query as a [list](/reference/cli#saved-lists) | `name` (required), `sql`, `recipe`, `params` |
 | `list_baselines` | Names the saved lists |  |
 | `drop_baseline` | Deletes one | `name` (required) |

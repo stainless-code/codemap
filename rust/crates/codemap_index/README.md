@@ -22,6 +22,21 @@ freshness.iter().flat_map(Freshness::notes).for_each(note);
 - **`churn: false`** if the answer reads neither `file_churn` nor `meta`. A new commit then needs no run.
 - **`no_update`** is `--no-auto-index`. With `"autoIndex": false` in the config, `freshness` says how far the index is behind. `query` sets `no_update` there too, as today, and compares only the commits.
 
+### A question to a server
+
+A look starts Git four times and compares the times of all files: 300 ms and more than a second of the processor with 38,000 files. A server remembers what its last look depended on (`Memory`), if that look found nothing to do. The next question only compares times, see [`codemap_disk`](../codemap_disk/README.md). If everything is the same, the look would find the same, so it is left out. If anything differs, the look runs as always. Nobody tries to be clever with only the changed file.
+
+What belongs to it:
+
+- **What goes through the door of `codemap_disk`:** the files of the index, every folder in which a new file would count, manifests, tsconfigs and what they extend, lockfiles, `node_modules`, and the folders that imports lead to.
+- **What Git goes by:** its index, its settings with all that they include, every ignore file, and the branch that `HEAD` names, loose, packed or in a `reftable`. So the commit is known without asking.
+- **The index itself:** its `meta` rows, how many files it has, and when the last one was read.
+- **The settings,** and the names in the state folder that codemap didn't write.
+
+It lives only in the memory of the server. Several questions compare side by side, and none waits for another.
+
+The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
+
 ### An answer that only needs some files
 
 ```rust

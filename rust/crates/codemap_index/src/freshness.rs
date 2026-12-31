@@ -54,7 +54,12 @@ pub struct AutoIndexed {
 impl Freshness {
     /// Compares the commits, not the files.
     pub fn read(db: &Connection, config: &Config) -> rusqlite::Result<Self> {
-        let head_commit = Some(git::head(&config.root)).filter(|head| !head.is_empty());
+        Self::read_at(db, git::head(&config.root))
+    }
+
+    /// For somebody who knows which commit is checked out, `""` without one.
+    pub fn read_at(db: &Connection, commit: String) -> rusqlite::Result<Self> {
+        let head_commit = Some(commit).filter(|head| !head.is_empty());
         let last_indexed_commit = meta(db, "last_indexed_commit")?;
         let parse_error_files =
             db.query_row("SELECT count(DISTINCT file_path) FROM parse_errors", [], |row| {
@@ -93,7 +98,7 @@ impl Freshness {
     ) -> rusqlite::Result<Self> {
         let mut freshness = Self::read(db, config)?;
         let config = settings::with_stored(db, config);
-        if matches!(inspect::inspect(db, &config, needs_churn)?, State::Current) {
+        if matches!(inspect::inspect(db, &config, needs_churn)?, State::Current { .. }) {
             freshness.warning = None;
             return Ok(freshness);
         }

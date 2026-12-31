@@ -3,11 +3,21 @@
 `codemap ingest-coverage`: stores which statements of a function a test run has reached, from a report of Istanbul, LCOV or V8. Port of `ingest-coverage-run.ts` and `coverage-engine.ts`.
 
 ```rust
-let request = Request { path, is_runtime: false, is_confined: false };
+let request = Request { path, is_runtime: false, is_confined: false, strip_prefix: None };
 let summary = ingest(&mut db, &config.root, &request)?;
 ```
 
 `db` has to be open for writing. A server sets `is_confined`: then nothing outside of the project is read, not even through a link. `summary` is what `--json` prints and what a server sends.
+
+## Reports of a checkout elsewhere
+
+A report from a build server or a container starts all paths with a folder that isn't here (`elsewhere.rs`). `strip_prefix` names it. Without that, `ingest` tries each folder that all paths have in common, and drops one if
+
+- no path of the report belongs to this checkout, also not to another part of its repository,
+- at least nine of ten files are in the index without it,
+- and no other folder gives other files.
+
+Otherwise it drops nothing, and `possible_prefixes` has the folders that somebody can choose from. If the project is a folder of its repository, both the top and the project can be the start. Only paths are compared. No file outside of the project is read.
 
 ## Differences
 
