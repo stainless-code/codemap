@@ -61,6 +61,17 @@ When Nuxt builds an app, it writes an import of `useCart` into each file that ca
 - **A name that two files give leads nowhere,** and so does one out of a folder that only the config names. `followed_files` has all others, and for the rest `impact` and `affected` still say that uses may be missing.
 - **Every update finds all of them again,** because each file can give a name or hide it, and writes only what is different. Without a `nuxt.config.*` that is one look at the paths.
 
+## Aliases of Vite
+
+`resolve.alias` of a `vite.config.*` counts like `paths` of a tsconfig, for a name that no tsconfig leads anywhere (`tsconfig/vite.rs`). The config is the one beside the nearest `package.json`. Nobody runs it: `vite_aliases` of `codemap_js` reads what is written down, in an object or as `[{ find, replacement }]`:
+
+- `path.resolve(__dirname, "src")`, also with `import.meta.dirname`, and `fileURLToPath(new URL("./src", import.meta.url))`
+- `"/src"`, unless the config has a `root`
+
+**Everything else stays open,** and the answers name such imports as before: a variable, a regular expression, a plugin, `mergeConfig`, and a function that returns more than one config. Webpack, Vue CLI, Babel and Jest have aliases too, which nobody reads here.
+
+If an alias changes, the index is made anew, as after a change of `paths`.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.

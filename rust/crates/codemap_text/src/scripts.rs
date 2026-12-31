@@ -43,6 +43,17 @@ pub fn is_deno_config(path: &str) -> bool {
         .is_some_and(|name| DENO_CONFIGS.contains(&name) || name == "import_map.json")
 }
 
+/// Vite reads the first one that is there.
+/// <https://vite.dev/config/>
+pub const VITE_CONFIGS: [&str; 6] = [
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.ts",
+    "vite.config.cjs",
+    "vite.config.mts",
+    "vite.config.cts",
+];
+
 /// Whether the first line of a file starts it with Python: `#!/usr/bin/env
 /// python3`, `#!/usr/bin/python -u`.
 pub fn runs_python(first_line: &str) -> bool {

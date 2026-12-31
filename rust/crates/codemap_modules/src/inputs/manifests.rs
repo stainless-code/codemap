@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use codemap_disk::Kind;
-use codemap_text::{DENO_CONFIGS, js};
+use codemap_text::{DENO_CONFIGS, VITE_CONFIGS, js};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
@@ -17,10 +17,10 @@ use crate::suffixes::REACT_NATIVE;
 const FIELDS: [&str; 8] =
     ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
 
-const NAMES: [&str; 4] = [MANIFEST, TSCONFIG, DENO_CONFIGS[0], DENO_CONFIGS[1]];
-
 fn is_manifest(name: &str) -> bool {
-    NAMES.contains(&name)
+    [MANIFEST, TSCONFIG].contains(&name)
+        || DENO_CONFIGS.contains(&name)
+        || VITE_CONFIGS.contains(&name)
 }
 
 pub(super) struct ProjectManifest {
@@ -124,7 +124,7 @@ fn tracked_exceptions(
 ) -> Vec<String> {
     let is_exception = |path: &&String| {
         let lower = path.to_lowercase();
-        NAMES.iter().any(|name| lower.ends_with(name))
+        is_manifest(name_of(&lower))
             && has_part(&lower, project.exclude_dir_names)
             && !has_part(path, project.exclude_tracked_dir_names)
     };

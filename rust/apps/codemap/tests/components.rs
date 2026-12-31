@@ -216,7 +216,8 @@ fn a_given_import_says_so() {
                FROM imports WHERE kind = 'given' ORDER BY 1";
     let answer = codemap(root, &["query", "--json", sql]);
     let rows: Vec<serde_json::Value> =
-        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap()).unwrap();
+        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap())
+            .unwrap();
     let rows: Vec<&str> = rows.iter().map(|row| row["given"].as_str().unwrap()).collect();
     assert_eq!(
         rows,
