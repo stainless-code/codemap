@@ -65,7 +65,8 @@ async function run(command: string[], cwd: string, env: Environment) {
     env: { ...process.env, ...env },
     stdin: "ignore",
     stderr: "pipe",
-    timeout: 180_000,
+    // Yarn 1 on Windows takes four minutes for the packages of the old version.
+    timeout: 600_000,
   });
   const [stdout, stderr, exitCode] = await Promise.all([
     child.stdout.text(),
