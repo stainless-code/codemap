@@ -151,7 +151,7 @@ impl<'a> Walk<'a> {
         self.push_reference(self.text(range), range, "member", scope, false);
     }
 
-    fn push_reference(
+    pub(crate) fn push_reference(
         &mut self,
         name: &'a str,
         range: TextRange,
@@ -201,6 +201,9 @@ impl<'a> Walk<'a> {
         let passes_on = is_package && !listed.as_ref().is_some_and(|listed| listed.is_complete);
         for symbol in self.facts.symbols.iter_mut().filter(|symbol| symbol.scope == 0) {
             symbol.is_public = !symbol.name.starts_with('_') || is_listed(symbol.name);
+            if let Some(listed) = listed.as_ref().filter(|_| symbol.name == "__all__") {
+                symbol.value = Some(serde_json::json!(listed.names).to_string());
+            }
         }
         let imported: FxHashMap<TextSize, &ImportedName> =
             self.facts.names.iter().map(|name| (name.start, name)).collect();

@@ -16,7 +16,7 @@ fn rows_among<const N: usize>(
     columns: [&str; N],
 ) -> Vec<String> {
     let mut rows = Rows::default();
-    extract(source, "app/a.py", &mut rows, false, modules);
+    extract(source, "app/a.py", &mut rows, &|rows, _| rows.text("app/a.py"), false, modules);
     let shown = |value: Read| {
         let text = value.text().map(ToOwned::to_owned);
         text.or_else(|| value.number().map(|one| one.to_string())).unwrap_or_else(|| "-".to_owned())
