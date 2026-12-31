@@ -89,6 +89,7 @@ impl Answer<'_> {
                     root: &place.root,
                     state_dir: &place.state_dir,
                     config_file: place.config_file.as_deref(),
+                    may_run: true,
                 };
                 let warn = &mut |line: &str| note(line);
                 let prepare = |_: &codemap_commits::Base| prepare_state(config);

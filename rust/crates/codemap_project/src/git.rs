@@ -81,6 +81,42 @@ pub fn kinship(project: &Path, top: &Path) -> Kinship {
     if leads_back { Kinship::Worktree } else { Kinship::Moved }
 }
 
+/// Tells a checkout from another one that takes its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    git: PathBuf,
+    state: GitState,
+}
+
+/// Of `.git`. A folder changes with everything that Git does, so only its number
+/// counts. A file has the number of an earlier one on some disks, but another time.
+#[cfg(unix)]
+type GitState = (u64, u64, Option<(i64, i64)>);
+#[cfg(not(unix))]
+type GitState = (Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+
+impl Identity {
+    /// `top` is the folder with `.git`.
+    pub fn of(top: &Path) -> Option<Self> {
+        let git = top.join(".git");
+        let found = codemap_disk::metadata(&git).ok()?;
+        #[cfg(unix)]
+        let state = {
+            use std::os::unix::fs::MetadataExt;
+            let time = (!found.is_dir()).then(|| (found.ctime(), found.ctime_nsec()));
+            (found.dev(), found.ino(), time)
+        };
+        #[cfg(not(unix))]
+        let state =
+            (found.created().ok(), if found.is_dir() { None } else { found.modified().ok() });
+        Some(Self { git, state })
+    }
+
+    pub fn is_there(&self) -> bool {
+        self.git.parent().and_then(Self::of).as_ref() == Some(self)
+    }
+}
+
 /// Then the folder with `.git` has no files, only the worktrees beside it.
 fn is_bare(common: &Path) -> bool {
     static BARE: LazyLock<Regex> =

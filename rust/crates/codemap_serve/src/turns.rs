@@ -33,6 +33,11 @@ impl Turns {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// How many have no thread yet.
+    pub(crate) fn waiting(&self) -> usize {
+        self.state().waiting.len()
+    }
+
     /// `work` must not panic, or its thread is lost.
     pub(crate) fn give(&'static self, work: impl FnOnce() + Send + 'static) {
         let mut state = self.state();

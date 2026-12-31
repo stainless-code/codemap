@@ -1,13 +1,12 @@
 //! The settings of the project. The file may change while the server runs, and
 //! the next question goes by the new ones, as a command would.
 
-use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
 
 use codemap_commits::Location;
 use codemap_project::config::{Overrides, UserConfig, find};
+use codemap_project::paths::{FileState, state_of};
 use codemap_project::{Config, Refusal};
 
 use crate::log;
@@ -29,30 +28,36 @@ pub(crate) struct Settings {
 
 #[derive(Debug)]
 struct Loaded {
+    /// Nobody has asked yet, so these are the defaults.
+    is_unread: bool,
     version: Option<Version>,
     config: Arc<Config>,
 }
 
 /// Another one means that the file has changed.
-type Version = (PathBuf, Option<SystemTime>, u64);
+type Version = (PathBuf, Option<FileState>);
 
 impl Settings {
     pub(crate) fn load(place: Place) -> Result<Self, Refusal> {
         let version = place.version()?;
         let config = Arc::new(place.config(place.run(version.as_ref())?)?);
-        Ok(Self { place, loaded: Mutex::new(Loaded { version, config }) })
+        Ok(Self { place, loaded: Mutex::new(Loaded { is_unread: false, version, config }) })
     }
 
     /// Nobody has read the file yet, so the defaults count until then.
     pub(crate) fn unread(place: Place) -> Result<Self, Refusal> {
         let config = Arc::new(place.config(UserConfig::default())?);
-        Ok(Self { place, loaded: Mutex::new(Loaded { version: None, config }) })
+        Ok(Self { place, loaded: Mutex::new(Loaded { is_unread: true, version: None, config }) })
     }
 
     /// Whether the settings come from the file as it is now. Otherwise it is a
     /// program that hasn't run.
     pub(crate) fn are_current(&self) -> bool {
         self.place.version().is_ok_and(|version| self.loaded().version == version)
+    }
+
+    pub(crate) fn are_unread(&self) -> bool {
+        self.loaded().is_unread
     }
 
     fn loaded(&self) -> MutexGuard<'_, Loaded> {
@@ -82,25 +87,25 @@ impl Settings {
         if loaded.version != version
             && let Some(user) = read(version.as_ref())?
         {
-            *loaded = Loaded { version, config: Arc::new(self.place.config(user)?) };
+            let config = Arc::new(self.place.config(user)?);
+            *loaded = Loaded { is_unread: false, version, config };
         }
         Ok(Arc::clone(&loaded.config))
     }
 }
 
 impl Place {
-    pub(crate) fn location(&self) -> Location<'_> {
+    /// `may_run` is about the config of a commit.
+    pub(crate) fn location(&self, may_run: bool) -> Location<'_> {
         let Self { root, state_dir, config_file } = self;
-        Location { root, state_dir, config_file: config_file.as_deref() }
+        Location { root, state_dir, config_file: config_file.as_deref(), may_run }
     }
 
     fn version(&self) -> Result<Option<Version>, Refusal> {
         let file = find(&self.state_dir, self.config_file.as_deref())?;
         Ok(file.map(|file| {
-            let known = fs::metadata(&file);
-            let changed = known.as_ref().ok().and_then(|known| known.modified().ok());
-            let length = known.map_or(0, |known| known.len());
-            (file, changed, length)
+            let state = state_of(&file);
+            (file, state)
         }))
     }
 
@@ -119,6 +124,8 @@ impl Place {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use tempfile::{TempDir, tempdir};
 
     use super::*;
@@ -145,6 +152,18 @@ mod tests {
         assert_eq!(settings.now().unwrap().include, ["c"]);
         fs::remove_file(file).unwrap();
         assert_ne!(settings.now().unwrap().include, ["c"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_file_with_the_same_size_and_time_counts_too() {
+        let (folder, settings) = project("a.json", r#"{ "include": ["a"] }"#);
+        let [file, next] = ["a.json", "next"].map(|name| folder.path().join(name));
+        fs::write(&next, r#"{ "include": ["b"] }"#).unwrap();
+        let time = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(&next).unwrap().set_modified(time).unwrap();
+        fs::rename(next, file).unwrap();
+        assert_eq!(settings.now().unwrap().include, ["b"]);
     }
 
     #[test]

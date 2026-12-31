@@ -13,7 +13,7 @@ use crate::answer::{Answer, Body, Failure, JSON, freshness_headers, with_member}
 use crate::resources::{self, percent_decoded, unknown};
 use crate::server::Server;
 use crate::stop::Stop;
-use crate::tools::{Tool, check};
+use crate::tools::Tool;
 
 /// Seconds after which it makes sense to ask again.
 const RETRY_AFTER: &str = "5";
@@ -179,7 +179,7 @@ fn tool(
         Err(limit) => Err(format!("codemap serve: request body exceeds {limit} bytes.")),
     };
     let args = args.and_then(|args| {
-        check(name, tool.schema(), args, &|recipe| server.own.params_of(recipe)).map_err(|issues| {
+        server.check(tool, args).map_err(|issues| {
             format!("codemap serve: invalid args for tool \"{name}\" — {}", issues.for_http())
         })
     });

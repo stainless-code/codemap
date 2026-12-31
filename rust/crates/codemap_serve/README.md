@@ -8,7 +8,7 @@
 
 - **The arguments were checked** against `src/tools/tools.json` before, with a message for each thing that is wrong. A tool doesn't check them again.
 - **`call.config`** are the settings as the file has them now. `Settings` reads it again if it has changed. For a question about a change it never runs the `config.ts` of the change: that is code which nobody may have read yet. It does run the one of the commit that it compares with, because that is the side that people trust.
-- **At most 8 calls at once** over MCP, the others wait in order (`turns.rs`). Only `tools/call` and `resources/read` take a turn, so a `ping` or a cancelled call is heard at once.
+- **At most 8 calls at once** over MCP, and 200 more wait in order (`turns.rs`). Any further call gets the error `-32000` at once. Only `tools/call` and `resources/read` take a turn, so a `ping` or a cancelled call is heard at once.
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
@@ -43,11 +43,13 @@ An agent works in one worktree, and its server was started in another. So every 
 - **Without either,** the server answers for its own folder, as before.
 - **The answer says it** if it isn't about the server's own folder: `@codemap/worktree` over MCP, `X-Codemap-Worktree` over HTTP, and `worktree` in `codemap://files/…`.
 - **Only worktrees that Git lists.** The `.git` of a worktree leads to its repository, and anybody can write such a file. So the file `gitdir` in the repository has to lead back. If somebody has moved the worktree, the answer says that `git worktree repair` helps.
-- **`apply` writes in another worktree only with `root`.** With just a path, the answer has the argument that is missing.
-- **A `config.ts` runs only with `root`,** too. If just a path leads there, what its text says counts, or else the settings from before, or else the defaults, and the answer says so.
+- **Whatever writes needs `root`,** also into the index: `apply`, `save_baseline`, `ingest_coverage`, every tool without `readOnlyHint`. With just a path, also a relative one into a worktree inside of the project, the answer has the argument that is missing.
+- **A `config.ts` runs only with `root`,** too. If just a path leads there, what its text says counts, or else the settings from before, or else the defaults, and the answer says so. The config of a commit (`base`) doesn't run either. Values at that commit then have no settings to count with, so there are none.
 - **With a state folder outside of the project** (`--state-dir`), a server answers only for its own worktree, because the others have no place for their index there.
 
-A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it. If a run was just writing there, Git can't delete the folder. Then what codemap wrote goes, and the folder if nothing else is in it.
+A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it. If a run was just writing there, Git can't delete the folder. Then what codemap wrote goes, by the names in its `.gitignore`, and the folder if nothing else is in it.
+
+**Another one in the same place** is noticed by its `.git` file: when the settings were read, during a run, before the answer goes out, and with the next question. It gets settings, index and watcher of its own.
 
 **At most two index runs at once,** for all worktrees together (`runs.rs`). A run that a question waits for begins before one from a watcher.
 
