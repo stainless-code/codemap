@@ -59,6 +59,7 @@ pub(crate) fn add_script_parts(rows: &mut Rows, path: Cell, parts: &ScriptRows) 
     add_imports(rows, path, &parts.imports, &parts.import_specifiers);
     add_exports(rows, path, &parts.exports);
     add_dynamic_imports(rows, path, &parts.dynamic_imports);
+    add_runtime_markers(rows, path, &parts.runtime_markers);
 }
 
 fn add_symbols(rows: &mut Rows, path: Cell, symbols: &[SymbolRow]) {
@@ -201,7 +202,12 @@ fn add_functions(rows: &mut Rows, path: Cell, file: &FileRows) {
             &param.column_end,
         ]);
     });
-    rows.table(Table::RuntimeMarkers, &file.runtime_markers, |row, marker| {
+    add_runtime_markers(rows, path, &file.runtime_markers);
+    add_test_suites(rows, path, &file.test_suites);
+}
+
+fn add_runtime_markers(rows: &mut Rows, path: Cell, markers: &[codemap_js::RuntimeMarkerRow]) {
+    rows.table(Table::RuntimeMarkers, markers, |row, marker| {
         row.add(&[
             &path,
             &Cell::Fixed(marker.kind.as_str()),
@@ -212,7 +218,6 @@ fn add_functions(rows: &mut Rows, path: Cell, file: &FileRows) {
             &marker.scope_local_id,
         ]);
     });
-    add_test_suites(rows, path, &file.test_suites);
 }
 
 pub(crate) fn add_test_suites(rows: &mut Rows, path: Cell, suites: &[codemap_js::TestSuiteRow]) {

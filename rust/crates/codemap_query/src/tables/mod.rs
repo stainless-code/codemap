@@ -1,6 +1,7 @@
 //! Tables that exist only while a query reads them, because filling them takes
 //! longer than most queries.
 
+mod env_files;
 mod hits;
 mod uncertain;
 pub(crate) mod views;
@@ -23,6 +24,7 @@ pub(crate) fn add_all(
     config: &Config,
 ) -> Result<Vec<String>, String> {
     add_slow(db, config, question.sql, question.files)
+        .and_then(|()| env_files::add(question, db, config))
         .and_then(|()| hits::add(question, db, config))
         .map_err(message)
 }
