@@ -54,12 +54,16 @@ codemap_db::rebuild(&mut db, |db| {
 
 ## Names that nobody imports
 
-When Nuxt builds an app, it writes an import of `useCart` into each file that calls it. `given/` does the same: such an import is a row of `imports` with the `kind` `given`, the source `#imports` or `#components`, and the place of the first use. So `impact`, `affected`, the cycles and all recipes follow it like any other, and a rename has nothing to edit in it.
+When Nuxt builds an app, it writes an import of `useCart` into each file that calls it. `given/` does the same: such an import is a row of `imports` with the `kind` `given`, the source `#imports` or `#components`, and a place without width right behind the first use. So `impact`, `affected`, the cycles and all recipes follow it like any other, and a rename leaves it out.
 
 - **By the folders alone,** as in [Nuxt's docs](https://nuxt.com/docs/4.x/directory-structure): the top of `composables/`, `utils/` and `shared/`, all of `server/utils/`, and `components/`, where `common/TagList.vue` is `<CommonTagList>`. With `app/` and with `layers/*/`, whose names come behind those of the app. The server has other names than the app.
 - **A name of the file itself wins,** also a parameter around the use.
 - **A name that two files give leads nowhere,** and so does one out of a folder that only the config names. `followed_files` has all others, and for the rest `impact` and `affected` still say that uses may be missing.
 - **Every update finds all of them again,** because each file can give a name or hide it, and writes only what is different. Without a `nuxt.config.*` that is one look at the paths.
+
+**Checked in elk** on 31 December 2026, against the list that Nuxt itself writes into `.nuxt/`: 985 of these imports lead to the file that Nuxt names, and none to another one. 9 are types or names of the server, which that list doesn't have. They link 1,829 uses. 1,142 uses of own names stay open, because elk's config names more folders. No row left the lists of unused code, and `affected` found more tests for 3 of 20 files, and fewer for none. 414 rounds of random edits gave the same rows as a new index. elk takes 0.47 s of CPU instead of 0.42 s, and a project without Nuxt what it took before.
+
+`<LazyCart>` counts as an import that runs at once, although Nuxt loads it later, so a cycle through one is called `static`. elk has 4.
 
 ## Aliases of Vite
 

@@ -94,7 +94,8 @@ import_rows AS (
   CROSS JOIN imports i ON i.resolved_path = pub.file_path
   CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name
-  WHERE isp.kind = 'named'
+  -- Nobody has written an import that a framework gives.
+  WHERE isp.kind = 'named' AND i.kind != 'given'
   UNION ALL
   SELECT
     1,
@@ -109,7 +110,7 @@ import_rows AS (
   CROSS JOIN imports i ON i.resolved_path = pub.file_path
   CROSS JOIN import_specifiers isp ON isp.import_id = i.id
   JOIN params p ON isp.imported_name = p.old_name AND isp.local_name = p.old_name
-  WHERE isp.kind = 'named'
+  WHERE isp.kind = 'named' AND i.kind != 'given'
 ),
 -- `export { fn as g } from "./lib"`: the source-side token, then the exported
 -- one when it keeps the name.

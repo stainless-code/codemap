@@ -57,7 +57,7 @@ pub use deno::compared_fields;
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
-pub use given::{followed_files, is_given_after_move};
+pub use given::{followed_files, has_given_names, is_given_after_move, update_given};
 pub use go::{GoModules, is_go_file};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;

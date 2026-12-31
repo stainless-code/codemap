@@ -150,7 +150,7 @@ fn write(
     };
     let mut relinked = modules.relink(db, &moves)?;
     if has_changed || is_of_commit {
-        relinked.changed.extend(modules.update_given(db)?);
+        relinked.changed.extend(codemap_modules::update_given(db)?);
     }
     let have_others_moved = moves.have_others_moved();
     if !read.is_empty() || !deleted.is_empty() || have_others_moved || is_of_commit {
