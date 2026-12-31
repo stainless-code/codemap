@@ -128,10 +128,15 @@ interface AffectedSummary {
    * packages of the question.
    */
   package_updates?: PackageUpdate[];
+  /**
+   * Changed files that aren't code whose imports codemap follows, and that no
+   * import leads to.
+   */
+  unfollowed_files?: string[];
   warnings?: string[];
 }
 
-type AffectedEnd = "exhausted" | "depth" | "unresolved";
+type AffectedEnd = "exhausted" | "depth" | "unresolved" | "unfollowed";
 
 /** How much of the project the index holds. */
 interface AffectedCoverage {

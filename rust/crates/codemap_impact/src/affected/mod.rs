@@ -9,13 +9,13 @@ mod loaded;
 mod named;
 mod setups;
 mod test_reads;
+mod unfollowed;
 mod updates;
 mod walk;
 
 use std::path::Path;
 pub use test_reads::wrong_test_reads;
 
-use codemap_db::unfollowed::FileCounts;
 use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Modules, NamedImport, PackageDependents};
 use codemap_project::config::TestReads;
@@ -36,6 +36,7 @@ use crate::{Problem, glob, in_snapshot};
 pub(crate) use by_path::KnownFiles;
 use computed::ComputedLoads;
 pub use gone::{GoneFiles, find_gone_files};
+use unfollowed::Unfollowed;
 use updates::Updates;
 pub(crate) use updates::{OtherUsers, find_other_users};
 pub use updates::{PackageUpdate, concerns_packages};
@@ -155,6 +156,10 @@ pub struct AffectedSummary {
     /// packages of the question.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub package_updates: Vec<PackageUpdate>,
+    /// Changed files that aren't code whose imports codemap follows, and that no
+    /// import leads to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unfollowed_files: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -167,6 +172,8 @@ pub enum AffectedEnd {
     /// An import, a `package.json` or a lock file couldn't be read, or nobody
     /// knows what an updated package reaches.
     Unresolved,
+    /// Only that nobody knows who uses the files in `unfollowed_files`.
+    Unfollowed,
     Exhausted,
 }
 
@@ -257,6 +264,7 @@ pub fn nothing_affected(root: &Path, test_reads: &[TestReads], indexed_files: us
             terminated_by: AffectedEnd::Exhausted,
             coverage: AffectedCoverage::full(indexed_files),
             package_updates: Vec::new(),
+            unfollowed_files: Vec::new(),
             warnings: assessment.warnings,
         },
     }
@@ -273,7 +281,44 @@ pub fn affected(
     project: &AffectedProject,
     question: &AffectedQuestion,
 ) -> Result<Affected, Problem> {
-    in_snapshot(db, || answer(db, project, question))
+    in_snapshot(db, || {
+        let (changed, folders) = files_of(db, question.changed)?;
+        let mut found = answer(db, project, &AffectedQuestion { changed: &changed, ..*question })?;
+        if let Some(note) = folders {
+            found.summary.warnings.push(note.clone());
+            let notes = found.general_warning.into_iter().chain([note]);
+            found.general_warning = Some(notes.collect::<Vec<_>>().join("\n"));
+        }
+        Ok(found)
+    })
+}
+
+/// With the files of a folder in its place, if the index has some, and a note
+/// about that.
+fn files_of(
+    db: &Connection,
+    changed: &[String],
+) -> rusqlite::Result<(Vec<String>, Option<String>)> {
+    const BELOW: &str =
+        "SELECT path FROM files WHERE path > ?1 || '/' AND path < ?1 || '0' ORDER BY path";
+    let mut files = IndexSet::new();
+    let mut folders = Vec::new();
+    for path in changed {
+        let below: Vec<String> = rows(db, BELOW, [path], |row| row.get(0))?;
+        if below.is_empty() {
+            files.insert(path.clone());
+        } else {
+            folders.push(format!("{} in `{path}`", count(below.len(), "file")));
+            files.extend(below);
+        }
+    }
+    let note = (!folders.is_empty()).then(|| {
+        format!(
+            "codemap affected: this counts {}. The index has no other files there.",
+            folders.join(" and ")
+        )
+    });
+    Ok((files.into_iter().collect(), note))
 }
 
 fn answer(
@@ -288,11 +333,11 @@ fn answer(
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-    let unfollowed = FileCounts::unfollowed_among(db, changed.iter().map(String::as_str))?;
     let mut gone = find_gone_files(db, root, modules, changed)?;
     gone.add_unindexed(db, modules, changed)?;
     let updates = updates::find(db, project, question)?;
     gone.add_importers(updates.importers.clone());
+    let unfollowed = Unfollowed::among(db, changed, &gone)?;
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
     let paths = paths_of(db)?;
@@ -322,9 +367,8 @@ fn answer(
         }
     }
     let matches = tests.in_order();
-    let is_all_unfollowed = unfollowed.as_ref().is_some_and(|unfollowed| {
-        question.packages.is_empty() && unfollowed.files() == changed.len()
-    });
+    let unfollowed = unfollowed.without_loaded(&linked);
+    let is_all_unfollowed = question.packages.is_empty() && unfollowed.files.len() == changed.len();
     let coverage = if matches.is_empty() && !is_all_unfollowed {
         ResolutionCoverage::read(db, changed.first().map_or("", String::as_str))?
     } else {
@@ -337,13 +381,13 @@ fn answer(
     open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &reached)?));
     open_ends.extend(updates.open_ends.iter().cloned());
     open_ends.extend(setups.open_ends);
-    open_ends.extend(unfollowed.as_ref().map(|files| {
-        format!(
-            "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
-            by_count(files.files(), "it", "them")
-        )
-    }));
+    let is_unresolved = !open_ends.is_empty();
+    open_ends.extend(unfollowed.reason());
     let mut general = open_ends.clone();
+    if is_all_unfollowed && linked.is_empty() {
+        // The answer says it.
+        general.pop();
+    }
     let doubt: Vec<String> = doubt.into_iter().chain(walk.computed.warning()).collect();
     general.extend(doubt.iter().cloned());
     if !reads.warnings.is_empty() {
@@ -353,15 +397,15 @@ fn answer(
     let summary = AffectedSummary {
         tests: matches.len(),
         max_depth_reached: walk.deepest.max(u32::from(reaches_a_reader)),
-        terminated_by: if walk.is_cut {
-            AffectedEnd::Depth
-        } else if open_ends.is_empty() {
-            AffectedEnd::Exhausted
-        } else {
-            AffectedEnd::Unresolved
+        terminated_by: match () {
+            () if walk.is_cut => AffectedEnd::Depth,
+            () if is_unresolved => AffectedEnd::Unresolved,
+            () if !unfollowed.files.is_empty() => AffectedEnd::Unfollowed,
+            () => AffectedEnd::Exhausted,
         },
         coverage: AffectedCoverage::full(indexed_files),
         package_updates: updates.packages.clone(),
+        unfollowed_files: unfollowed.files.clone(),
         warnings: open_ends.iter().cloned().chain(doubt).chain(reads.warnings).collect(),
     };
     Ok(Affected {
@@ -372,7 +416,7 @@ fn answer(
             added_by_reads: matches.len() - linked.len(),
             filter,
             cut_at: walk.is_cut.then_some(max_depth),
-            unfollowed: if is_all_unfollowed { unfollowed } else { None },
+            unfollowed: is_all_unfollowed.then(|| unfollowed.sentence()).flatten(),
             updates: &updates,
             open_ends: &open_ends,
         }
@@ -652,8 +696,8 @@ struct Description<'a> {
     added_by_reads: usize,
     filter: TestFilter<'a>,
     cut_at: Option<u32>,
-    /// If the change is only about them.
-    unfollowed: Option<FileCounts>,
+    /// If codemap can't know who uses any of the changed files.
+    unfollowed: Option<String>,
     updates: &'a Updates,
     open_ends: &'a [String],
 }
@@ -698,11 +742,8 @@ impl std::fmt::Display for Description<'_> {
             let are = by_count(changed_tests, "is a test file itself", "are test files themselves");
             sentences.push(format!("{} {are}.", count(changed_tests, "changed file")));
         }
-        if let Some(files) = &self.unfollowed {
-            sentences.push(format!(
-                "Codemap can't tell which tests concern the change in {files}, because it doesn't follow {} imports yet.",
-                by_count(files.files(), "its", "their")
-            ));
+        if let Some(sentence) = self.unfollowed.as_ref().filter(|_| reached == 0) {
+            sentences.push(sentence.clone());
             if self.added_by_reads > 0 {
                 let tests = count(self.added_by_reads, "test file");
                 sentences.push(format!("The setting `testReads` adds {tests}."));
