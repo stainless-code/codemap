@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -947,6 +947,10 @@ built_in(path) AS (
     -- longer than most queries.
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
+
+    -- The names in files such as .env.example. Empty here, for the same reason.
+    CREATE VIEW IF NOT EXISTS env_file_variables AS
+    SELECT '' AS name, '' AS file_path, 0 AS line_start WHERE 0;
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,

@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 58;
+export const SCHEMA_VERSION = 59;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -123,6 +123,13 @@ export const UNCERTAIN_USES_DDL = `CREATE TEMP TABLE uncertain_uses (
   why TEXT NOT NULL, -- named_in_text, has_decorator and so on, see the recipe unimported-exports
   seen_at TEXT, -- the place that says so, as file:line
   PRIMARY KEY (file_path, name)
+) STRICT`;
+
+export const ENV_FILE_VARIABLES_DDL = `CREATE TEMP TABLE env_file_variables (
+  -- Only in a query that reads it: the names in files such as .env.example, without the values. Never stored.
+  name TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL
 ) STRICT`;
 
 export const MODULE_OBJECT_USES_DDL = `CREATE TEMP TABLE module_object_uses (
@@ -511,7 +518,7 @@ export function createTables(db: CodemapDatabase) {
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -1157,6 +1164,10 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
 
+    -- The names in files such as .env.example. Empty here, for the same reason.
+    CREATE VIEW IF NOT EXISTS env_file_variables AS
+    SELECT '' AS name, '' AS file_path, 0 AS line_start WHERE 0;
+
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,
@@ -1332,6 +1343,7 @@ function dropIndexTables(db: CodemapDatabase) {
   db.run(`
     DROP VIEW IF EXISTS unlinked_files;
     DROP VIEW IF EXISTS uncertain_uses;
+    DROP VIEW IF EXISTS env_file_variables;
     DROP VIEW IF EXISTS framework_entry_files;
     DROP VIEW IF EXISTS test_files;
     DROP VIEW IF EXISTS package_imports;

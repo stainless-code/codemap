@@ -483,6 +483,17 @@ const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
 
 export const WANTED: readonly Wanted[] = [
   {
+    name: "A variable that the code takes out of the environment is known by its name",
+    gone: {
+      runtime_markers: ({ kind, detail }) =>
+        kind === "process-env" && detail == null,
+    },
+    added: {
+      runtime_markers: ({ kind }) =>
+        kind === "import-meta-env" || kind === "process-env",
+    },
+  },
+  {
     name: "Types are complete",
     columns: {
       "symbols.return_type": isCompleteType,
