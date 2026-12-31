@@ -564,6 +564,18 @@ A view: files of which Codemap reads the functions and classes, but doesn't foll
 
 Columns: `path`
 
+### other_language_files
+
+A view: files that aren't JavaScript or TypeScript.
+
+Columns: `path`, `language`
+
+### uncertain_uses
+
+Things that no code uses, but that something else may use. Filled only for a query that reads it.
+
+Columns: `file_path`, `name`, `used`, `why`, `seen_at`
+
 ### suppressions
 
 Comments that start with `codemap-ignore`.

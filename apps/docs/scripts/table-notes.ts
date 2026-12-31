@@ -337,6 +337,13 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         holds:
           "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports.",
       },
+      other_language_files: {
+        holds: "A view: files that aren't JavaScript or TypeScript.",
+      },
+      uncertain_uses: {
+        holds:
+          "Things that no code uses, but that something else may use. Filled only for a query that reads it.",
+      },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",
         columns: { line_number: "The line it is for, or 0 for the whole file" },
