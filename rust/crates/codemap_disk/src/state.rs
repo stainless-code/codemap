@@ -3,6 +3,8 @@
 use std::fs::{self, File, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
@@ -25,10 +27,27 @@ struct State {
 
 const NANOSECONDS: i128 = 1_000_000_000;
 
+/// The number of the null device.
+#[cfg(unix)]
+static NULL: LazyLock<Option<u64>> = LazyLock::new(|| {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let found = fs::metadata("/dev/null").ok()?;
+    found.file_type().is_char_device().then(|| found.rdev())
+});
+
 impl State {
     #[cfg(unix)]
     fn of(found: &Metadata) -> Self {
-        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let kind = found.file_type();
+        if kind.is_char_device() || kind.is_block_device() {
+            let is_null = kind.is_char_device() && *NULL == Some(found.rdev());
+            // The null device is always empty, and its times change whenever any program
+            // writes to it. What comes out of another one, no time tells.
+            let time = if is_null { 0 } else { i128::MAX };
+            let file = (found.dev(), found.rdev());
+            return Self { file, size: 0, modified: time, changed: time, is_folder: false };
+        }
         let time = |seconds: i64, rest: i64| i128::from(seconds) * NANOSECONDS + i128::from(rest);
         Self {
             file: (found.dev(), found.ino()),
@@ -386,6 +405,36 @@ mod tests {
             exists(&project.at("in/x"))
         });
         assert!(Remembered::of(notes, clock).is_none(), "it went during the look");
+    }
+
+    #[test]
+    fn nothing_is_ever_in_the_null_device() {
+        let project = Project::new();
+        let link = project.at("in/empty");
+        std::os::unix::fs::symlink("/dev/null", &link).unwrap();
+        let look = |path: &Path| {
+            thread::sleep(Duration::from_millis(50));
+            fs::write("/dev/null", "1").unwrap();
+            let clock = Clock::read(&project.at("own/clock")).unwrap();
+            let (_, notes) = noting(|| read(path));
+            Remembered::of(notes, clock)
+        };
+        let [device, behind_link] =
+            [Path::new("/dev/null"), link.as_path()].map(|path| look(path).unwrap());
+        fs::write("/dev/null", "2").unwrap();
+        assert!(device.is_same() && behind_link.is_same());
+        fs::remove_file(&link).unwrap();
+        project.write("in/empty", "");
+        assert!(!behind_link.is_same(), "it is a file now");
+    }
+
+    #[test]
+    fn another_device_is_never_sure() {
+        let project = Project::new();
+        thread::sleep(Duration::from_millis(50));
+        let clock = Clock::read(&project.at("own/clock")).unwrap();
+        let (_, notes) = noting(|| exists(Path::new("/dev/zero")));
+        assert!(Remembered::of(notes, clock).is_none());
     }
 
     #[test]

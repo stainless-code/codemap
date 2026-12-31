@@ -4,7 +4,7 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use codemap_disk::{doubt, exists, read_to_string, stays_still};
+use codemap_disk::{doubt, exists, is_null_on_windows, read_to_string, stays_still};
 
 use crate::git;
 
@@ -34,7 +34,7 @@ pub fn look_at_files_of_git(folder: &Path) {
     }
     for file in usual_settings() {
         // It counts from the folder that Git starts in, and not from ours.
-        if file.is_relative() {
+        if file.is_relative() && !is_null_on_windows(&file) {
             doubt();
         }
         look_for(&file);
@@ -45,7 +45,7 @@ pub fn look_at_files_of_git(folder: &Path) {
 /// changes the folder. Later, only the file counts: in a home folder, names come and
 /// go all day.
 fn look_for(file: &Path) {
-    if !exists(file) {
+    if !is_null_on_windows(file) && !exists(file) {
         file.ancestors().skip(1).find(|folder| stays_still(folder));
     }
 }
@@ -115,6 +115,9 @@ pub fn look_at_settings_of_git(folder: &Path) {
             continue;
         }
         let beside = origin.as_deref().and_then(Path::parent).unwrap_or(folder);
+        if is_null_on_windows(Path::new(value)) {
+            continue;
+        }
         match (value.strip_prefix("~/"), &home) {
             (Some(rest), Some(home)) => look_for(&home.join(rest)),
             // Of another person, or in the folder of Git itself.
