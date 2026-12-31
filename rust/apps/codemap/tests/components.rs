@@ -143,7 +143,7 @@ fn a_prop_knows_the_tags_that_set_it() {
     let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
     write(
         "FancyButton.vue",
-        "<script setup lang=\"ts\">\nconst { count, ariaLabel } = defineProps<{ count: number; ariaLabel?: string }>()\n</script>\n<template><b>{{ count }}</b></template>\n",
+        "<script setup lang=\"ts\">\nconst { count, ariaLabel } = defineProps<{ count: number; ariaLabel?: string; kind?: 'a' }>()\n</script>\n<template><b>{{ count }}</b></template>\n",
     );
     write(
         "Page.vue",
@@ -160,9 +160,13 @@ fn a_prop_knows_the_tags_that_set_it() {
         answer.contains("Uses of `count` in FancyButton.vue itself are not listed"),
         "{answer}"
     );
+    assert!(!answer.contains("import()"), "{answer}");
+    write("late.ts", "export const Late = later(() => import('./FancyButton.vue'));\n");
     let answer = codemap(root, &["impact", "FancyButton.ariaLabel"]);
+    let load = "1 place loads FancyButton.vue with `import()`, first late.ts:1,";
+    assert!(answer.contains(load), "{answer}");
     assert!(answer.contains("used in 1 line of 1 file"), "{answer}");
-    let answer = codemap(root, &["show", "FancyButton.count"]);
+    let answer = codemap(root, &["show", "FancyButton.kind"]);
     assert!(answer.contains("is a prop of the component in FancyButton.vue:2"), "{answer}");
 }
 

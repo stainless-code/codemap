@@ -6,8 +6,7 @@ use oxc::ast::ast::{
     AssignmentExpression, AssignmentOperator, Declaration, ExportDefaultDeclarationKind,
     Expression, Function, FunctionType, MemberExpression, ObjectProperty, ObjectPropertyKind,
     Program, PropertyKey, PropertyKind, Statement, TSEnumDeclaration, TSEnumMemberName,
-    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, VariableDeclaration,
-    VariableDeclarationKind,
+    TSInterfaceDeclaration, TSTypeAliasDeclaration, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc::span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};

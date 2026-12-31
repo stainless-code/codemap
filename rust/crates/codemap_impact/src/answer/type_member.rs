@@ -10,11 +10,15 @@ use super::member::{Member, describe};
 use super::{Impact, ImpactQuestion, notes, row_of_use};
 use crate::Problem;
 use crate::member_name::{MemberName, find_types_with, split_member_name};
+use crate::place::Place;
 use crate::possible_calls::find_unread_imports;
 use crate::properties::{PropertyUse, PropertyUses, Wanted, find_property_uses, find_tags_with};
-use crate::sql::has_rows;
+use crate::sql::{has_rows, rows};
 use crate::target_kind::PropertyKind;
 use crate::walk::{Directions, Target, defining_files};
+
+const LOADS_OF: &str = "SELECT DISTINCT file_path, line_start FROM dynamic_imports
+  WHERE resolved_path = ? AND source_kind = 'literal' ORDER BY 1, 2";
 
 /// Nothing if no `type` and no component has such a member.
 pub(super) fn answer(
@@ -57,7 +61,10 @@ pub(super) fn answer(
     } else if is_prop {
         let spreads = find_tags_with(db, &ids, "…spread", most)?;
         let spreads: Vec<_> = spreads.uses.into_iter().map(|one| one.place).collect();
-        limits.extend(files.first().map(|file| notes::props_note(name, file, &spreads)));
+        if let Some(file) = files.first() {
+            let loads = rows(db, LOADS_OF, [file], |row| Place::read(row, 0))?;
+            limits.push(notes::props_note(name, file, &spreads, &loads));
+        }
         (find_tags_with(db, &ids, name, most)?, find_unread_imports(db, holder, &ids)?)
     } else {
         limits.push(notes::object_keys_note(name));
