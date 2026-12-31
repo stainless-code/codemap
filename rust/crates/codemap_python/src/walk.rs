@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use codemap_text::{Lines, Position};
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt, walk_type_param};
 use ruff_python_ast::{
     Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
     MatchCase, Pattern, Stmt, StmtIf, StmtTry, TypeParam, WithItem,
@@ -18,6 +18,7 @@ use crate::effects::has_effects;
 use crate::imports::Modules;
 use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
+use crate::uses::{Places, names_of_outer_scopes};
 use codemap_facts::{Facts, RuntimeMarker, Scope, Try};
 
 /// The module, a class or a function around the walk.
@@ -37,6 +38,8 @@ pub(crate) struct Around<'a> {
     /// The class with tests that this is.
     pub(crate) suite: Option<usize>,
     pub(crate) bound: Bound<'a>,
+    /// What the statements of a class so far have bound.
+    pub(crate) bound_so_far: Vec<Bound<'a>>,
     /// Of the lambdas and comprehensions that are open.
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
@@ -72,6 +75,7 @@ impl FileKind {
     }
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "each one says where the walk is")]
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
     pub(crate) path: &'a str,
@@ -100,6 +104,12 @@ pub(crate) struct Walk<'a> {
     /// Where an object stands of which a function takes this member by its name.
     pub(crate) taken: FxHashMap<TextSize, &'a str>,
     pub(crate) modules: &'a dyn Modules,
+    /// Only if somebody asks for them.
+    pub(crate) places: Option<Places>,
+    /// How many lambdas are open.
+    pub(crate) lambdas: u32,
+    /// In a type that stands in quotes.
+    pub(crate) is_quoted: bool,
     pub(crate) tests: Tests,
     pub(crate) file: FileKind,
 }
@@ -127,6 +137,9 @@ impl<'a> Walk<'a> {
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
             modules,
+            places: None,
+            lambdas: 0,
+            is_quoted: false,
             tests: Tests::default(),
             file: FileKind::of(path),
         };
@@ -177,6 +190,7 @@ impl<'a> Walk<'a> {
             constants: FxHashSet::default(),
             suite: None,
             bound: Bound::default(),
+            bound_so_far: Vec::new(),
             inner: Vec::new(),
             receiver: None,
             given: Vec::new(),
@@ -375,6 +389,9 @@ impl<'a> Walk<'a> {
             if let Some(kind) = &handler.type_ {
                 self.visit_expr(kind);
             }
+            if let Some(name) = &handler.name {
+                self.note_declared(name);
+            }
             self.nested(|walk| walk.visit_body(&handler.body));
         }
         self.visit_body(&statement.orelse);
@@ -443,7 +460,9 @@ impl<'a> Walk<'a> {
             parameter.default().into_iter().for_each(|value| self.visit_expr(value));
         }
         self.here().inner.push(Bound::of_lambda(lambda.parameters.as_deref()));
+        self.lambdas += 1;
         self.visit_expr(&lambda.body);
+        self.lambdas -= 1;
         self.here().inner.pop();
     }
 
@@ -509,6 +528,7 @@ impl<'a> Visitor<'a> for Walk<'a> {
             }
             Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
                 self.declare(statement);
+                self.note_type_name(statement);
                 walk_stmt(self, statement);
                 if let Stmt::AnnAssign(assign) = statement
                     && let Some(value) = &assign.value
@@ -517,8 +537,18 @@ impl<'a> Visitor<'a> for Walk<'a> {
                     self.quoted_types(value);
                 }
             }
-            _ => walk_stmt(self, statement),
+            _ => {
+                if let Some(names) = names_of_outer_scopes(statement) {
+                    self.note_global(names);
+                }
+                walk_stmt(self, statement);
+            }
         }
+    }
+
+    fn visit_pattern(&mut self, pattern: &'a Pattern) {
+        self.note_pattern(pattern);
+        walk_pattern(self, pattern);
     }
 
     fn visit_annotation(&mut self, annotation: &'a Expr) {

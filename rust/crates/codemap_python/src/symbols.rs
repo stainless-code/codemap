@@ -14,6 +14,7 @@ use codemap_facts::{Base, Function, Param, Symbol};
 
 impl<'a> Walk<'a> {
     pub(crate) fn function(&mut self, function: &'a StmtFunctionDef) {
+        self.note_declared(&function.name);
         let is_method = self.innermost().kind == AroundKind::Class;
         let kind =
             if is_method { self.kind_of_method(&function.decorator_list) } else { "function" };
@@ -90,6 +91,7 @@ impl<'a> Walk<'a> {
     }
 
     pub(crate) fn class(&mut self, class: &'a StmtClassDef) {
+        self.note_declared(&class.name);
         let doc = self.docstring_of(&class.body);
         let name = self.text(class.name.range());
         let arguments =
@@ -125,7 +127,12 @@ impl<'a> Walk<'a> {
             }
         });
         self.fixtures_of_class(class);
-        self.visit_body(&class.body);
+        for statement in &class.body {
+            self.visit_stmt(statement);
+            if self.places.is_some() {
+                self.here().bound_so_far.push(Bound::of(std::slice::from_ref(statement)));
+            }
+        }
         self.pop();
     }
 

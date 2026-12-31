@@ -74,6 +74,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn name(&mut self, name: &ExprName) {
         let is_write = name.ctx != ExprContext::Load;
         let text = self.text(name.range());
+        self.note_name(text, name.range(), is_write);
         match self.modules_of(text).first() {
             Some(&module) if module != text => {
                 self.import_parent(module, text);
@@ -87,6 +88,7 @@ impl<'a> Walk<'a> {
     ///
     /// Gives whether it was all of it. If not, the object has to be looked at.
     pub(crate) fn attribute(&mut self, attribute: &ExprAttribute) -> bool {
+        self.note_members(attribute);
         let mut parts = vec![attribute.attr.range()];
         let mut object = &*attribute.value;
         while let Expr::Attribute(inner) = object {
@@ -124,6 +126,7 @@ impl<'a> Walk<'a> {
             self.import_parent(module, parent);
             (parent, length)
         };
+        self.note_name(&root.id, root.range(), false);
         parts[length - 1..].iter().rev().for_each(|&range| self.member(range));
         let end = if length == 1 { root.end() } else { parts[length - 2].end() };
         self.refer(known, TextRange::new(root.start(), end), false);
@@ -198,6 +201,7 @@ impl<'a> Walk<'a> {
         let Ok(parsed) = ruff_python_parser::parse_string_annotation(self.source, text) else {
             return;
         };
+        let was_quoted = std::mem::replace(&mut self.is_quoted, true);
         let mut open = vec![parsed.expr()];
         while let Some(expression) = open.pop() {
             match expression {
@@ -219,6 +223,7 @@ impl<'a> Walk<'a> {
                 _ => {}
             }
         }
+        self.is_quoted = was_quoted;
     }
 
     /// What the module offers, once all its imports are known.
