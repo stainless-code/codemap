@@ -4,9 +4,8 @@
 use codemap_text::js;
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    Argument, ArrowFunctionBody, CallExpression, Declaration, ExportDefaultDeclarationKind,
-    Expression, FunctionBody, ObjectExpression, ObjectPropertyKind, Program, PropertyKey,
-    Statement,
+    Argument, ArrowFunctionBody, CallExpression, ExportDefaultDeclarationKind, Expression,
+    FunctionBody, ObjectExpression, ObjectPropertyKind, Program, PropertyKey, Statement,
 };
 use oxc::span::GetSpan;
 
@@ -54,7 +53,7 @@ impl<'a> Reader<'a, '_> {
             }
             exported => self.config(exported.as_expression()?)?,
         };
-        let resolve = self.object(self.value(config, "resolve")?)?;
+        let resolve = object(self.value(config, "resolve")?)?;
         // `/src` starts at the root, which is the folder of the config without it.
         let has_root = self.value(config, "root").is_some();
         let alias = |name: Option<&str>, place: &'a Expression<'a>| {
@@ -70,7 +69,7 @@ impl<'a> Reader<'a, '_> {
                 each.filter_map(|it| alias(self.key(&it.key, it.computed), &it.value)).collect()
             }
             Expression::ArrayExpression(all) => {
-                let each = all.elements.iter().filter_map(|one| self.object(one.as_expression()?));
+                let each = all.elements.iter().filter_map(|one| object(one.as_expression()?));
                 each.filter_map(|one| {
                     let name = string_text(self.arena, self.value(one, "find")?);
                     alias(name, self.value(one, "replacement")?)
@@ -123,24 +122,10 @@ impl<'a> Reader<'a, '_> {
     /// The value of a `const` at the top of the file.
     fn declared(&self, name: &str) -> Option<&'a Expression<'a>> {
         self.program.body.iter().find_map(|statement| {
-            let declaration = match statement {
-                Statement::VariableDeclaration(it) => it,
-                Statement::ExportNamedDeclaration(it) => match it.declaration.as_ref()? {
-                    Declaration::VariableDeclaration(it) => it,
-                    _ => return None,
-                },
-                _ => return None,
-            };
+            let Statement::VariableDeclaration(declaration) = statement else { return None };
             let mut each = declaration.declarations.iter();
             each.find(|one| binding_name(&one.id) == Some(name))?.init.as_ref()
         })
-    }
-
-    fn object(&self, written: &'a Expression<'a>) -> Option<&'a ObjectExpression<'a>> {
-        match unwrap_types(written) {
-            Expression::ObjectExpression(it) => Some(it),
-            _ => None,
-        }
     }
 
     fn value(&self, object: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expression<'a>> {
@@ -187,7 +172,7 @@ impl<'a> Reader<'a, '_> {
     /// `./src` of `new URL("./src", import.meta.url)`
     fn beside(&self, written: &'a Expression<'a>) -> Option<String> {
         let Expression::NewExpression(url) = unwrap_types(written) else { return None };
-        let [place, base] = &*url.arguments else { return None };
+        let [place, base] = url.arguments.as_slice() else { return None };
         let is_url = identifier(&url.callee) == Some("URL")
             && self.is_written(base.as_expression()?, "import.meta.url");
         let place = string_text(self.arena, place.as_expression()?)?;
@@ -208,6 +193,13 @@ impl<'a> Reader<'a, '_> {
 
     fn is_written(&self, node: &Expression<'a>, code: &str) -> bool {
         node.span().source_text(self.text).split(js::is_space).eq([code])
+    }
+}
+
+fn object<'a>(written: &'a Expression<'a>) -> Option<&'a ObjectExpression<'a>> {
+    match unwrap_types(written) {
+        Expression::ObjectExpression(it) => Some(it),
+        _ => None,
     }
 }
 

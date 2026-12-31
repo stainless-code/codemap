@@ -550,6 +550,7 @@ dependencies = [
  "codemap_db",
  "codemap_disk",
  "codemap_glob",
+ "codemap_js",
  "codemap_text",
  "dunce",
  "fast-glob",

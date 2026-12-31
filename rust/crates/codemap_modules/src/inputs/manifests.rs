@@ -17,10 +17,12 @@ use crate::suffixes::REACT_NATIVE;
 const FIELDS: [&str; 8] =
     ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
 
+fn names() -> impl Iterator<Item = &'static str> {
+    [MANIFEST, TSCONFIG].into_iter().chain(DENO_CONFIGS).chain(VITE_CONFIGS)
+}
+
 fn is_manifest(name: &str) -> bool {
-    [MANIFEST, TSCONFIG].contains(&name)
-        || DENO_CONFIGS.contains(&name)
-        || VITE_CONFIGS.contains(&name)
+    names().any(|manifest| manifest == name)
 }
 
 pub(super) struct ProjectManifest {
@@ -159,7 +161,8 @@ pub(super) fn beside_tracked_files(
             folder = folder_of(folder);
         }
     }
-    let paths = left_out.iter().flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
+    let paths =
+        left_out.iter().flat_map(|folder| names().map(move |name| format!("{folder}/{name}")));
     paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 

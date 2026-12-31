@@ -36,18 +36,21 @@ fn shop() -> (tempfile::TempDir, std::path::PathBuf) {
 /// Everything that depends on where an import leads.
 fn links(top: &Path) -> String {
     let tables = [
-        "SELECT 'import', file_path, source, resolved_path FROM imports",
-        "SELECT 'export', file_path, name, resolved_path FROM exports",
+        "SELECT 'import' AS what, file_path AS place, source, resolved_path FROM imports",
+        "SELECT 'export', file_path, name, re_export_resolved_path FROM exports",
         "SELECT 'load', file_path, source_text, resolved_path FROM dynamic_imports",
         "SELECT 'edge', from_path, to_path, NULL FROM dependencies",
-        "SELECT 'use', n.path || ':' || r.line_start || ':' || r.column_start, b.resolution_kind, s.file_path || ' ' || s.name
-         FROM bindings b JOIN \"references\" r ON r.id = b.reference_id JOIN file_numbers n ON n.id = r.file
+        "SELECT 'use', r.file_path || ':' || r.line_start || ':' || r.column_start, b.resolution_kind, s.file_path || ' ' || s.name
+         FROM bindings b JOIN \"references\" r ON r.id = b.reference_id
          LEFT JOIN symbols s ON s.id = b.resolved_symbol_id",
     ];
-    let sql = format!("SELECT * FROM ({}) ORDER BY 1, 2, 3, 4", tables.join(" UNION ALL "));
+    let sql = format!(
+        "SELECT * FROM ({}) WHERE place NOT LIKE '%vite.config%' ORDER BY 1, 2, 3, 4",
+        tables.join(" UNION ALL ")
+    );
     let answer = codemap(top, &["query", "--json", &sql]);
-    let config = |line: &&str| !line.contains("vite");
-    answer.out.replace("},{", "},\n{").split('\n').filter(config).collect::<Vec<_>>().join("\n")
+    assert!(answer.out.starts_with('['), "{}", answer.out);
+    answer.out
 }
 
 #[test]

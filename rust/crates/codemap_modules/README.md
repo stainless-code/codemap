@@ -76,6 +76,8 @@ When Nuxt builds an app, it writes an import of `useCart` into each file that ca
 
 Of 344 public configs that a search for "resolve alias" on GitHub gave (31 December 2026), 106 name their sources (`@`, `~`, `src`) there and in no tsconfig. These forms cover 99 of them. The others are two variables, three templates around `path.resolve`, one `resolve("src")` and one `path.join`.
 
+**Checked on 31 December 2026** in three projects without a tsconfig, praeco (Vue), Financify and marketplace (React). Each gave the same imports, edges, uses and calls with its `vite.config.js` as with the same aliases in a tsconfig. Without either, 269 edges between files are missing in praeco, 78 in Financify and 25 in marketplace. 866 rounds of random edits, also of the aliases, gave the same rows as a new index. The time and memory of immich, directus and praeco stayed the same.
+
 If an alias changes, the index is made anew, as after a change of `paths`.
 
 ## The fingerprint
