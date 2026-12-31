@@ -128,10 +128,15 @@ interface AffectedSummary {
    * packages of the question.
    */
   package_updates?: PackageUpdate[];
+  /**
+   * Changed files that aren't code whose imports codemap follows, and that no
+   * import leads to.
+   */
+  unfollowed_files?: string[];
   warnings?: string[];
 }
 
-type AffectedEnd = "exhausted" | "depth" | "unresolved";
+type AffectedEnd = "exhausted" | "depth" | "unresolved" | "unfollowed";
 
 /** How much of the project the index holds. */
 interface AffectedCoverage {
@@ -933,7 +938,7 @@ interface ImpactTarget {
 
 type NodeKind = "symbol" | "file" | "package";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member" | "type_member";
 
 type Directions = "up" | "down" | "both";
 
@@ -993,6 +998,7 @@ interface ImpactSummary {
 type ImpactEnd = "depth" | "limit" | "callers_may_be_missing" | "not_everything_checked" | "exhausted";
 
 interface PossibleCalls {
+  /** Functions. */
   total: number;
   /** Those that may call the target itself. */
   direct: number;
@@ -1006,6 +1012,8 @@ interface PossibleCallPlace {
   callee_name: string;
   file_path: string;
   line_start: number;
+  /** Other lines of the same function that may call it, too. */
+  more_lines?: number[];
   calls: number;
   may_call: string[];
 }

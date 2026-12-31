@@ -134,13 +134,13 @@ impl Naming<'_> {
             return Ok(Way::Relative);
         }
         let packages = self.resolver.packages();
-        let by_deno = packages.mapped_by_deno(self.file, specifier);
-        if let Some(Mapped::Place(_)) = by_deno {
+        let mapped_to = packages.mapped(self.file, specifier);
+        if let Some(Mapped::Place(_)) = mapped_to {
             let maps = packages.import_maps_for(folder_of(self.file));
             let is_fixed = maps.iter().any(|map| map.has_line_for(specifier));
             return if is_fixed { Err(Unnamed::Fixed) } else { Ok(Way::Deno) };
         }
-        let specifier = match &by_deno {
+        let specifier = match &mapped_to {
             Some(Mapped::Package(name)) => name,
             _ => specifier,
         };
@@ -160,7 +160,10 @@ impl Naming<'_> {
                 };
             }
         }
-        if specifier.starts_with('#') {
+        if example.specifier.starts_with('#') {
+            if mapped_to.is_some() {
+                return Err(Unnamed::Fixed);
+            }
             let package = self.private_imports();
             let is_fixed =
                 package.is_some_and(|it| has_line_for(it.fields.get("imports"), specifier));

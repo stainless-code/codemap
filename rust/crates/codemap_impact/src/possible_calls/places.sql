@@ -135,7 +135,8 @@ SELECT p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name,
        COUNT(*) AS calls,
        -- Another call of the same function may be in the list already.
        COUNT(*) FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_calls,
-       MIN(c.line_start) FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_line,
+       json_group_array(DISTINCT c.line_start)
+         FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_lines,
        EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = c.file_path) AS is_test
 FROM possible p CROSS JOIN calls c ON c.id = p.call_id
 GROUP BY p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name

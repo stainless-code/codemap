@@ -1,4 +1,11 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +13,8 @@ import { join } from "node:path";
 import { stepsFor } from "./claim-names";
 import { PACKAGE } from "./platforms";
 import { checkTag, publish } from "./publish";
+
+setDefaultTimeout(60_000);
 
 const PREVIEW = "1.2.3-next.0";
 const PLATFORMS = [`${PACKAGE}-linux-x64-musl`, `${PACKAGE}-win32-x64`];

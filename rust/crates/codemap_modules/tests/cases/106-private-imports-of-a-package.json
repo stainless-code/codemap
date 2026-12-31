@@ -1,0 +1,108 @@
+{
+  "files": {
+    "package.json": "{\"private\": true, \"workspaces\": [\"app\", \"packages/*\"]}",
+    "app/package.json": "{\"name\": \"app\", \"imports\": {\"#support/*\": \"@acme/support/*\", \"#base\": \"@acme/support\", \"#pick\": {\"browser\": \"./src/pick.ts\", \"default\": \"@acme/support/one\"}, \"#npm/*\": \"lodash/*\", \"#node\": \"node:fs\"}}",
+    "packages/support/package.json": "{\"name\": \"@acme/support\", \"main\": \"./index.ts\"}",
+    "packages/support/index.ts": "",
+    "packages/support/one.ts": "",
+    "packages/support/deep/two.ts": "",
+    "app/src/pick.ts": "",
+    "app/src/a.ts": "import \"#support/one\";\nimport \"#support/deep/two\";\nimport \"#support/none\";\nimport \"#base\";\nimport \"#pick\";\nimport \"#npm/fp\";\nimport \"#node\";\nimport type { T } from \"#support/one\";\nimport(\"#support/one\");\n",
+    "b.ts": "import \"#support/one\";\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 9,
+      "resolved": 0,
+      "external": 0,
+      "not_indexed": 0,
+      "unresolved": 9,
+      "unresolved_ratio": 1,
+      "top_unresolved": [
+        {
+          "specifier": "#support/one",
+          "count": 3
+        },
+        {
+          "specifier": "#base",
+          "count": 1
+        },
+        {
+          "specifier": "#node",
+          "count": 1
+        },
+        {
+          "specifier": "#npm/fp",
+          "count": 1
+        },
+        {
+          "specifier": "#pick",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": []
+    },
+    "import_folders": [
+      "app",
+      "app/src"
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "fd23c53647a75dd0fde1e0b895a0349f4e8ce7a0095f673b920dcf5ab5458a16"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["app/package.json","json",0],
+      ["app/src/a.ts","ts",0],
+      ["app/src/pick.ts","ts",0],
+      ["b.ts","ts",0],
+      ["package.json","json",0],
+      ["packages/support/deep/two.ts","ts",0],
+      ["packages/support/index.ts","ts",0],
+      ["packages/support/one.ts","ts",0],
+      ["packages/support/package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"app/src/a.ts","#support/one","import",0,null],
+      [2,"app/src/a.ts","#support/deep/two","import",0,null],
+      [3,"app/src/a.ts","#support/none","import",0,null],
+      [4,"app/src/a.ts","#base","import",0,null],
+      [5,"app/src/a.ts","#pick","import",0,null],
+      [6,"app/src/a.ts","#npm/fp","import",0,null],
+      [7,"app/src/a.ts","#node","import",0,null],
+      [8,"app/src/a.ts","#support/one","import",1,null],
+      [9,"b.ts","#support/one","import",0,null]
+    ],
+    "import_specifiers": [
+      ["app/src/a.ts",1,"","","side-effect",0],
+      ["app/src/a.ts",2,"","","side-effect",0],
+      ["app/src/a.ts",3,"","","side-effect",0],
+      ["app/src/a.ts",4,"","","side-effect",0],
+      ["app/src/a.ts",5,"","","side-effect",0],
+      ["app/src/a.ts",6,"","","side-effect",0],
+      ["app/src/a.ts",7,"","","side-effect",0],
+      ["app/src/a.ts",8,"T","T","named",1],
+      ["b.ts",9,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [
+      [1,"app/src/a.ts","literal","#support/one",null]
+    ],
+    "dependencies": [],
+    "package_entries": [
+      ["app/package.json","app",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/support/package.json","@acme/support",0,"export",".","packages/support/index.ts"],
+      ["packages/support/package.json","@acme/support",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
