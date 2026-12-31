@@ -3,7 +3,7 @@
 DELETE FROM bindings;
 DELETE FROM call_sources;
 DELETE FROM meta WHERE key = 'declared_test_globals';
-UPDATE call_rows SET
+UPDATE calls SET
   callee_symbol_id = NULL,
   callee_resolution_kind = NULL,
   receiver_symbol_id = NULL;

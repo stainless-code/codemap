@@ -1,6 +1,6 @@
 # Two thirds of an index are paths
 
-A proposal with a probe, from 31 December 2026. Nothing of it is built.
+A probe from 31 December 2026, and what came of it.
 
 **The same paths stand in the index over and over.** n8n has 38,372 files, with paths of 73 characters on average. `file_path` is a column of nearly every table, and part of most indexes. So its index of 4.6 GB holds 3.0 GB of paths, 66 %:
 
@@ -30,12 +30,25 @@ A finished index of n8n was changed by hand, only the two largest tables: `refer
 | `affected`                            | 1.2 s  | 2.2 s            |
 | recipe `duplicates`                   | 1.1 s  | 1.7 s            |
 
-## What it would bring, and cost
+## Built
 
-- **A first index** writes and sorts half of the bytes. Today, the indexes alone take about 40 % of the time in n8n, and inserting the rows another third.
-- **A switch of a branch** changes fewer pages, and a cold index is read in half of the time.
-- **The slower questions** need their statements written for numbers. That is work in `codemap_impact`, `codemap_edits` and some recipes.
-- **Not probed:** writing. Inserting has to know the number of a file, updates have to keep it when a file is read again, and a view can't be written to.
-- **Every tool that writes to the tables itself breaks.** Reading stays the same.
+`file_numbers` gives each file a number that it keeps until it is deleted. `call_rows` and `reference_rows` have that number, and `calls` and `"references"` are views with the same columns as before (`crates/codemap_db/src/schema/views.sql`). The same program with and without it, by turns, on a busy machine. Instructions hardly depend on the load, times do:
 
-**Also possible:** all tables instead of two. The other paths are only 0.7 GB together, so the two largest first.
+|                                     | With paths    | With numbers  |
+| ----------------------------------- | ------------- | ------------- |
+| n8n, size                           | 4,591 MB      | 2,220 MB      |
+| n8n, first index, CPU time          | 74.2 s        | 57.7 s        |
+| cal.com, size                       | 329 MB        | 190 MB        |
+| cal.com, first index, CPU time      | 5.7 s         | 4.8 s         |
+| cal.com, one edit, two files        | 1.02 and 1.10 | 0.97 and 1.05 |
+| n8n, all recipes and commands, once | 592           | 587           |
+
+The last two rows are billions of instructions. All answers were the same.
+
+What made questions slow at first, and what helped:
+
+- **`LEFT JOIN calls`:** SQLite can't look into a view of two tables there, and copies all calls first. `codemap_impact` joins `call_rows` by the number instead. For the SQL of other people, `codemap_query` compares both plans, and puts a view of one table in front if that is better. It never is if the rows are found by path only, so a note says why that takes long.
+- **The view itself has a `LEFT JOIN`.** With a plain `JOIN`, SQLite sometimes began with all files: `deprecated-symbols` took 7.5 s in n8n instead of 0.5 s.
+- **`count(*)` and other queries that name no path** would look it up for each row. They get the view of one table too.
+
+**Also possible:** all tables instead of two. The other paths are only 0.7 GB together in n8n.

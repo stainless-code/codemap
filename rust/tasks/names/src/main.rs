@@ -46,7 +46,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     codemap_db::rebuild(&mut db, |db| {
         db.execute_batch(MAKE_ROOM)?;
         codemap_db::create_tables(db)?;
-        db.execute_batch(&format!("{WITH_NUMBERS}{CLEAR}"))?;
+        db.execute_batch(WITH_NUMBERS)?;
+        db.execute_batch(&CLEAR.replace("UPDATE calls", "UPDATE call_rows"))?;
         codemap_db::create_indexes(db)
     })?;
     let started = Instant::now();
