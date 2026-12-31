@@ -312,7 +312,7 @@
     "name": "eslint-plugin-import 496: an alias that only a bundler knows",
     "write": {
       "package.json": "{\"name\": \"app\", \"main\": \"src/index.js\"}",
-      "vite.config.js": "import path from \"node:path\";\nexport default { resolve: { alias: { \"pg-face\": path.resolve(__dirname, \"src/pg-face/src\") } } };\n",
+      "webpack.config.js": "const path = require(\"node:path\");\nmodule.exports = { resolve: { alias: { \"pg-face\": path.resolve(__dirname, \"src/pg-face/src\") } } };\n",
       "src/index.js": "import T from \"pg-face/table\";\nconsole.log(T);\n",
       "src/pg-face/src/table.js": "export default 1;\n"
     },
