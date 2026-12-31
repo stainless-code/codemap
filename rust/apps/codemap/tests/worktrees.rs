@@ -77,6 +77,20 @@ impl Repository {
         write(&place, "src/own.ts", &format!("export function in_{name}() {{ return 2; }}\n"));
     }
 
+    /// Gives whether Git could do it. If a run is just writing there, Git leaves the
+    /// rest, and a person has to delete that. Then the run has to end at once.
+    fn remove(&self, path: &str) -> bool {
+        let place = self.at(path);
+        let args = ["worktree", "remove", "--force", place.to_str().unwrap()];
+        let done = command("git", &self.at("main")).args(args).output().unwrap();
+        if !done.status.success() {
+            thread::sleep(Duration::from_millis(500));
+            assert!(!place.join(".codemap/index.lock").exists(), "the run goes on: {done:?}");
+            drop(fs::remove_dir_all(&place));
+        }
+        done.status.success()
+    }
+
     fn text(&self, path: &str) -> String {
         self.at(path).to_str().unwrap().to_owned()
     }
@@ -296,7 +310,7 @@ fn a_worktree_that_is_deleted_is_let_go() {
         }
         let root = json!({ "root": repository.text("other") });
         assert!(server.finds("in_other", &root).0, "{round}");
-        git(&main, &["worktree", "remove", "--force", repository.at("other").to_str().unwrap()]);
+        repository.remove("other");
         git(&main, &["branch", "-qD", "other"]);
         thread::sleep(Duration::from_millis(2500));
         assert!(!repository.at("other").exists(), "{round}: somebody made it again");
@@ -554,7 +568,7 @@ fn a_worktree_that_is_made_anew_has_its_own_settings() {
     let mut server = Server::start(&main);
     let named = json!({ "root": other });
     assert!(!server.finds("both", &named).0);
-    git(&main, &["worktree", "remove", "--force", other.to_str().unwrap()]);
+    repository.remove("other");
     git(&main, &["worktree", "add", "-q", "-b", "again", other.to_str().unwrap()]);
     configure("a.b"); // As long as the other one.
     fs::rename(other.join("src/a.ts"), other.join("src/a.b.ts")).unwrap();
@@ -586,14 +600,7 @@ fn a_deleted_worktree_never_comes_back() {
             write(&other, "src/later.ts", "export function later() {}\n");
             let pause = (seed * 131 + round * 97) % 450;
             thread::sleep(Duration::from_millis(u64::try_from(pause).unwrap()));
-            let args = ["worktree", "remove", "--force", other.to_str().unwrap()];
-            let done = command("git", &main).args(args).output().unwrap();
-            if !done.status.success() {
-                // A run was just writing there. It ends at once, and somebody has to
-                // delete the rest, as Git says.
-                thread::sleep(Duration::from_millis(500));
-                assert!(!other.join(".codemap/index.lock").exists(), "{round}: it goes on");
-                drop(fs::remove_dir_all(&other));
+            if !repository.remove("other") {
                 refused.fetch_add(1, Ordering::Relaxed);
             }
             if round % 2 == 0 {
