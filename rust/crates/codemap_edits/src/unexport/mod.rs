@@ -111,36 +111,57 @@ impl Unexport<'_> {
         let mut params = Values::new();
         params.insert("row_limit".to_owned(), (-1).into());
         params.insert("count_test_imports".to_owned(), count_test_imports.into());
+        params.insert("include_uncertain".to_owned(), true.into());
         let values = recipe.resolve(&params, Some(self.root)).map_err(Problem::Refused)?.0;
         let mut found = Found::new();
         for row in read_rows(self.db, &recipe.sql, &values)? {
-            let is = |column: &str| row.get(column) == Some(&1.into());
             if !matches!(row.get("re_export_source"), None | Some(Value::Null))
                 || text(&row, "kind") == Some("re-export")
             {
                 continue;
             }
-            let reason = match text(&row, "exported_by") {
-                _ if is("is_entry_file") => Some("a tool or a framework loads the file"),
-                Some("entry file") => Some("a file that a tool or a framework loads exports it"),
-                Some("public package") => Some("the package offers it"),
-                Some(_) => Some("a file that a package.json names exports it"),
-                None if text(&row, "reason") == Some("unresolved_import_blind_spot") => {
-                    Some("an import that codemap can't follow takes this name")
-                }
-                None => None,
-            };
+            let reason = why_it_stays(&row);
             let (Some(file), Some(name)) = (text(&row, "file_path"), text(&row, "name")) else {
                 continue;
             };
-            let unimported = Unimported {
-                reason: reason.map(str::to_owned),
-                is_used_in_file: is("used_in_file"),
-            };
+            let is_used_in_file = text(&row, "why") == Some("only_in_own_file");
+            let unimported = Unimported { reason, is_used_in_file };
             found.entry(file.to_owned()).or_default().insert(name.to_owned(), unimported);
         }
         Ok(found)
     }
+}
+
+/// Nothing if certainly nobody outside of the file uses it.
+fn why_it_stays(row: &Row) -> Option<String> {
+    let reason = match text(row, "exported_by") {
+        Some("entry file") => "a tool or a framework loads a file that exports it",
+        Some("public package") => "the package offers it",
+        Some(_) => "a file that a package.json names exports it",
+        None if text(row, "used") == Some("no") => return None,
+        None => {
+            let place = text(row, "seen_at").unwrap_or("something");
+            return Some(match text(row, "why").unwrap_or_default() {
+                "file_not_imported" => {
+                    "nobody imports the file, so something may load it by its name".to_owned()
+                }
+                "handed_on" => format!("{place} hands on the whole module"),
+                "import_leads_nowhere" => {
+                    "an import that codemap can't follow takes this name".to_owned()
+                }
+                "loaded_by_computed_name" => {
+                    format!("{place} may load the file by a name that it puts together")
+                }
+                "named_in_text" => format!("{place} names it"),
+                "not_followed" => format!("{place} may take it, and codemap can't follow that"),
+                "passed_on" => format!("{place} passes it on"),
+                "syntax_error" => "the file has a syntax error".to_owned(),
+                "test_data" => "it is in a folder with test data".to_owned(),
+                why => format!("something may use it (`{why}` in `{KNOWS}`)"),
+            });
+        }
+    };
+    Some(reason.to_owned())
 }
 
 fn look_into(
@@ -161,10 +182,10 @@ fn look_into(
         let Some(unimported) = names.get(&export.name) else { continue };
         let reason = if source.has_errors {
             Some("the file has a syntax error".to_owned())
-        } else if let Some(reason) = &unimported.reason {
-            Some(reason.clone())
         } else if is_declaration {
             Some("it is a file of declarations".to_owned())
+        } else if let Some(reason) = &unimported.reason {
+            Some(reason.clone())
         } else if is_augmented {
             Some("another file adds something to this module".to_owned())
         } else if exports.is_merged(&export.local) {

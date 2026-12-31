@@ -82,6 +82,7 @@ fn a_file_without_an_export_stays_a_module() {
         ("src/c.ts", "const name = 3;\nexport { name };\n"),
         ("src/d.ts", "import { e } from './e';\nexport const name = e;\n"),
         ("src/e.ts", "export const e = 1;\n"),
+        ("src/main.ts", "import './a';\nimport './b';\nimport './c';\nimport './d';\n"),
     ];
     let (project, _) = unexport(&files, MODULES, &[]);
     assert_eq!(project.read("src/a.ts"), "const name = 1;\n\nexport {};\n\n");
@@ -154,7 +155,7 @@ export default over;
         "src/added.ts:2 own: another file adds something to this module",
         "src/index.ts:1 offered: the package offers it",
         "src/types.d.ts:1 Declared: it is a file of declarations",
-        "vite.config.ts:1 settings: a tool or a framework loads the file",
+        "vite.config.ts:1 settings: a tool or a framework loads a file that exports it",
     ];
     assert_eq!(left, expected);
     for (path, code) in files {
@@ -186,7 +187,9 @@ fn what_nothing_uses_stays_where_that_is_an_error() {
 #[test]
 fn takes_one_file_or_folder() {
     let one = "export const a = 1;\n";
-    let files = [("src/a.ts", one), ("src/lib/b.ts", one), ("src/lib2/c.ts", one)];
+    let main = "import './a';\nimport './lib/b';\nimport './lib2/c';\n";
+    let files =
+        [("src/a.ts", one), ("src/lib/b.ts", one), ("src/lib2/c.ts", one), ("src/main.ts", main)];
     let (project, _) = unexport(&files, MODULES, &["--params", "in_file=src/lib"]);
     assert_eq!(project.read("src/a.ts"), one);
     assert_eq!(project.read("src/lib2/c.ts"), one);

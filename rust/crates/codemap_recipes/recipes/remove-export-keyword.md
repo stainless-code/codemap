@@ -49,7 +49,7 @@ It knows from `unimported-exports` who imports what, also through barrels, `impo
 - **A type that another export needs in its own type.** Another file can use the type without its name, and then a declaration file has to name it. This goes through types in between that aren't exported.
 - A name that is declared more than once, such as an interface and a constant, or a function with overloads.
 - One of several names behind the same `export`, as in `export const a = 1, b = 2`, when another one stays.
-- A name that an import takes which codemap can't follow.
+- What something may use in a way that codemap can't follow: everything that `unimported-exports` calls `possibly` or `unknown`, for example the names in a file that nobody imports.
 - A module that another file adds to, with `declare module "./a"`.
 - What nothing uses at all, when the tsconfig has `noUnusedLocals`: without `export`, that is an error. Delete it instead.
 - Files with a syntax error, and files of declarations (`.d.ts`).
