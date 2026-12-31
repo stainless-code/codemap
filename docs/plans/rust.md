@@ -313,6 +313,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 - **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
 
+- **`impact zod` lists which files import a package and which functions, classes, types and constants use it.** It was "No indexed file defines "zod"". `npm:zod` asks for the package when something else has the name.
+
 **Projects and files**
 
 - **Files that `import.meta.glob("./pages/*.ts")` or `require.context(…)` loads count as imported** in `affected`, `impact` on a file and `changes`: a changed page now chooses its tests. In `dynamic_imports`, these calls are rows with the `source_kind` `pattern`.
