@@ -44,7 +44,7 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let plan = Plan::of(&ask, config, from, to)?;
     let (before, after) = (modules_of(config), modules_after(config, plan.planned(&root)));
     let names = Names { ask: &ask, root: &root, plan: &plan, before: &before, after: &after };
-    let Found { rows, mut changed, mut left_alone, known } = names.find();
+    let Found { rows, mut changed, mut left_alone, known, lost } = names.find();
     let mentions = Mentions {
         ask: &ask,
         config,
@@ -53,6 +53,7 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
         before: &before,
         after: &after,
         known: &known,
+        lost: &lost,
     };
     left_alone.extend(mentions.find()?);
     left_alone.extend(plan.named.iter().cloned());

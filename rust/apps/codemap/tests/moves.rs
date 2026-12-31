@@ -664,6 +664,117 @@ fn paths(project: &Project) -> Vec<String> {
 }
 
 #[test]
+fn texts_that_name_a_moved_file_are_listed() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "jsx": "preserve", "paths": { "@app/*": ["./src/*"] }"#,
+    );
+    let guide = "\
+Use the logger, and never `logger` of another package.
+
+```ts
+import { log } from \"@app/lib/logger\";
+import { log } from '@app/lib/logger.js';
+import { more } from \"@app/lib/logger2\";
+import { inner } from \"@app/lib/logger/inner\";
+```
+
+See @app/lib/logger. And https://npmjs.com/package/@app/lib/logger, my-@app/lib/logger.
+[Line 1](src/lib/logger.ts#L1), old/src/lib/logger.ts
+";
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/logger.ts", "export const log = 1;\n"),
+        ("src/lib/logger2.ts", "export const more = 1;\n"),
+        ("src/main.ts", "import { log } from '@app/lib/logger';\nlog;\n"),
+        ("docs/guide.md", guide),
+        (
+            "docs/page.mdx",
+            "import { log } from '@app/lib/logger';\n\nTake `@app/lib/logger`, {log}.\n",
+        ),
+        ("Dockerfile", "COPY src/lib/logger.ts /app/\n"),
+        ("run.sh", "node ./src/lib/logger.ts\n"),
+        (".github/workflows/ci.yml", "paths:\n  - src/lib/logger.ts\n"),
+        ("settings.json", "{ \"load\": \"@app/lib/logger\" }\n"),
+        (".gitignore", "built/\n"),
+        ("built/notes.md", "@app/lib/logger\n"),
+    ];
+    let project = Project::new(&files);
+    git(&project, &["init", "-q"]);
+    let moved = project.check_move("src/lib/logger.ts", "src/lib/log/logger.ts");
+    assert_eq!(
+        moved.left_alone(),
+        [
+            ".github/workflows/ci.yml:2 src/lib/logger.ts",
+            "Dockerfile:1 src/lib/logger.ts",
+            "docs/guide.md:4 @app/lib/logger",
+            "docs/guide.md:5 @app/lib/logger.js",
+            "docs/guide.md:10 @app/lib/logger",
+            "docs/guide.md:11 src/lib/logger.ts",
+            "docs/page.mdx:3 @app/lib/logger",
+            "run.sh:1 ./src/lib/logger.ts",
+            "settings.json:1 @app/lib/logger",
+        ]
+    );
+    assert_eq!(moved.project.read("docs/guide.md"), guide);
+    assert_eq!(moved.answer["left_alone"][2]["reason"], "it names src/lib/logger.ts");
+}
+
+#[test]
+fn texts_that_name_a_moved_folder_are_listed() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@app/*": ["./src/*"] }"#,
+    );
+    let files = [
+        ("tsconfig.json", &*config),
+        ("src/lib/index.ts", "export const all = 1;\n"),
+        ("src/lib/deep/a.ts", "export const a = 1;\n"),
+        ("src/main.ts", "import { a } from '@app/lib/deep/a';\na;\n"),
+        (
+            "guide.md",
+            "All of `@app/lib`, @app/lib/deep/b.\nIn @app/lib/** too, not @app/library, lib or `src`.\n",
+        ),
+    ];
+    let moved = Project::new(&files).check_move("src/lib", "src/core");
+    let named = ["guide.md:1 @app/lib", "guide.md:1 @app/lib/deep/b", "guide.md:2 @app/lib/**"];
+    assert_eq!(moved.left_alone(), named);
+}
+
+#[test]
+fn a_name_that_two_packages_have_counts_where_it_leads_to_the_moved_file() {
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "paths": { "@/*": ["./*"] }"#,
+    );
+    let main = "import { a } from '@/lib/a';\na;\n";
+    let files = [
+        ("one/tsconfig.json", &*config),
+        ("one/lib/a.ts", "export const a = 1;\n"),
+        ("one/main.ts", main),
+        ("one/README.md", "`@/lib/a`\n"),
+        ("two/tsconfig.json", &*config),
+        ("two/lib/a.ts", "export const a = 1;\n"),
+        ("two/main.ts", main),
+        ("two/README.md", "`@/lib/a`\n"),
+        ("README.md", "`@/lib/a`\n"),
+    ];
+    let moved = Project::new(&files).check_move_unchecked("one/lib/a.ts", "one/lib/b.ts");
+    assert_eq!(moved.changed(), ["one/main.ts: @/lib/b"]);
+    assert_eq!(moved.left_alone(), ["one/README.md:1 @/lib/a"]);
+}
+
+#[test]
+fn a_person_sees_the_first_places_and_how_many_there_are() {
+    let guide = "src/a.ts\n".repeat(30);
+    let files =
+        [("src/a.ts", "export {};\n"), ("guide.md", &*guide), ("z.sh", "node ./src/a.ts\n")];
+    let project = Project::new(&files);
+    let said = text(&project.run(&["move", "src/a.ts", "src/b.ts", "--dry-run"]));
+    assert!(said.contains("31 places left alone"), "{said}");
+    assert!(said.contains("guide.md:19 ") && !said.contains("guide.md:20 "), "{said}");
+    assert!(said.contains("  and 11 more. `--json` lists them all."), "{said}");
+    assert!(said.contains("z.sh:1 ./src/a.ts") && !said.contains("nothing is left"), "{said}");
+}
+
+#[test]
 fn a_folder_moves_with_everything_in_it() {
     let config =
         tsconfig(r#""module": "esnext", "moduleResolution": "bundler", "jsx": "preserve""#);
