@@ -25,16 +25,23 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
+import PYTHON_VARIANTS from "../crates/codemap_index/tests/updates/python.json";
+import { isPython, pythonSteps } from "./python-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-python> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time. KEEP=<folder> keeps the state before and after a step
+step takes little time, and "small-python" is the same in Python. A project with
+more files in Python than in JavaScript gets the steps for Python. KEEP=<folder> keeps the state before and after a step
 that went wrong. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
-const isSmall = given === "small";
+const VARIANTS = {
+  small: WORKSPACE_VARIANTS,
+  "small-python": PYTHON_VARIANTS as Record<string, string[]>,
+}[given];
+const isSmall = VARIANTS !== undefined;
 if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
 const PROGRAM = resolve(
   program ?? join(import.meta.dirname, "../target/fast/codemap"),
@@ -79,7 +86,7 @@ const git = (...args: string[]) =>
 
 if (isSmall) {
   mkdirSync(root);
-  for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS)) {
+  for (const [path, [text]] of Object.entries(VARIANTS)) {
     write(path, text!);
   }
   git("init", "-q");
@@ -94,11 +101,14 @@ if (isSmall) {
   git("commit", "-q", "-m", "first");
 }
 
-const isCode = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
+const isScript = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter((path) => path !== "" && existsSync(at(path)));
+const inPython =
+  files().filter(isPython).length > files().filter(isScript).length;
+const isCode = inPython ? isPython : isScript;
 const codeFiles = () => files().filter(isCode);
 const pathTo = (from: string, to: string) => {
   const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
@@ -133,7 +143,57 @@ const EVERYDAY = ["data", "id"];
 const handedOn: { path: string; name: string; module: string }[] = [];
 
 let made = 0;
-const STEPS: Record<string, () => string> = {
+/** For each language. */
+const SHARED: Record<string, () => string> = {
+  "delete a line": () => {
+    const path = pick(codeFiles());
+    changeLine(path, () => "");
+    return path;
+  },
+  "take the content of another file": () => {
+    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
+    write(path, read(target));
+    return `${path} <- ${target}`;
+  },
+  "delete a file": () => {
+    const path = pick(files());
+    rmSync(at(path));
+    return path;
+  },
+  "move a file": () => {
+    const path = pick(files());
+    const other = join(
+      dirname(pick(files())),
+      `moved${made++}_${path.split("/").at(-1)}`,
+    );
+    mkdirSync(dirname(at(other)), { recursive: true });
+    renameSync(at(path), at(other));
+    return `${path} -> ${other}`;
+  },
+  "write a file as it was": () => {
+    const path = pick(files());
+    const now = new Date();
+    utimesSync(at(path), now, now);
+    return path;
+  },
+  "undo with Git": () => {
+    const path = pick(files());
+    spawnSync("git", ["checkout", "--", path], { cwd: root });
+    return path;
+  },
+  commit: () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "step");
+    return "";
+  },
+  "go back one commit": () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "before");
+    spawnSync("git", ["checkout", "-q", "HEAD~1"], { cwd: root });
+    return "";
+  },
+};
+const SCRIPT_STEPS: Record<string, () => string> = {
   "add a function": () => {
     const path = pick(codeFiles());
     const n = made++;
@@ -189,11 +249,6 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
     write(last, use + read(last));
     return `${path} ${name}.${one}, ${last} ${own}.run`;
   },
-  "delete a line": () => {
-    const path = pick(codeFiles());
-    changeLine(path, () => "");
-    return path;
-  },
   "add a line at the top": () => {
     const path = pick(codeFiles());
     write(path, `// a note\n${read(path)}`);
@@ -239,26 +294,6 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
     const text = `\nexport ${how} from "${pathTo(path, target)}";\n`;
     write(path, read(path) + text);
     return `${path} ${text.trim()}`;
-  },
-  "take the content of another file": () => {
-    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
-    write(path, read(target));
-    return `${path} <- ${target}`;
-  },
-  "delete a file": () => {
-    const path = pick(files());
-    rmSync(at(path));
-    return path;
-  },
-  "move a file": () => {
-    const path = pick(files());
-    const other = join(
-      dirname(pick(files())),
-      `moved${made++}-${path.split("/").at(-1)}`,
-    );
-    mkdirSync(dirname(at(other)), { recursive: true });
-    renameSync(at(path), at(other));
-    return `${path} -> ${other}`;
   },
   "add a file that may be imported": () => {
     const wanted = codeFiles().flatMap((path) =>
@@ -393,34 +428,26 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
     write(path, isLong ? "export const made0 = 1;\n" : long);
     return path;
   },
-  "write a file as it was": () => {
-    const path = pick(files());
-    const now = new Date();
-    utimesSync(at(path), now, now);
-    return path;
-  },
-  "undo with Git": () => {
-    const path = pick(files());
-    spawnSync("git", ["checkout", "--", path], { cwd: root });
-    return path;
-  },
-  commit: () => {
-    git("add", "-A");
-    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "step");
-    return "";
-  },
-  "go back one commit": () => {
-    git("add", "-A");
-    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "before");
-    spawnSync("git", ["checkout", "-q", "HEAD~1"], { cwd: root });
-    return "";
-  },
 };
+const PYTHON_STEPS = pythonSteps({
+  next,
+  pick,
+  read,
+  write,
+  files,
+  move: (from, to) => {
+    mkdirSync(dirname(at(to)), { recursive: true });
+    renameSync(at(from), at(to));
+  },
+  remove: (path) => rmSync(at(path)),
+  exists: (path) => existsSync(at(path)),
+});
+const STEPS = { ...SHARED, ...(inPython ? PYTHON_STEPS : SCRIPT_STEPS) };
 if (isSmall) {
   STEPS["take another variant"] = () => {
-    const path = pick(Object.keys(WORKSPACE_VARIANTS));
-    const variant = next(WORKSPACE_VARIANTS[path]!.length);
-    write(path, WORKSPACE_VARIANTS[path]![variant]!);
+    const path = pick(Object.keys(VARIANTS));
+    const variant = next(VARIANTS[path]!.length);
+    write(path, VARIANTS[path]![variant]!);
     return `${path} ${variant}`;
   };
   const others = Object.keys(STEPS);
@@ -432,7 +459,10 @@ if (isSmall) {
     "add or delete an export with an everyday name",
     "hand on a module",
     "use a module that is handed on",
-  ]) {
+    "import a module and call it",
+    "make or delete an `__init__.py`",
+    "add or delete a name that many have",
+  ].filter((name) => name in STEPS)) {
     for (let more = 0; more < 5; more++)
       STEPS[`${name} ${more}`] = STEPS[name]!;
   }
@@ -480,7 +510,10 @@ for (const name of ["updated", "new"]) {
   mkdirSync(stateOf(name));
   // With so few tokens there are copies in small files, too.
   const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
-  writeFileSync(join(stateOf(name), "config.json"), JSON.stringify({ clones }));
+  writeFileSync(
+    join(stateOf(name), "config.json"),
+    JSON.stringify({ clones, ...(inPython && { python: true }) }),
+  );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
 const end = performance.now() + Number(seconds) * 1000;
