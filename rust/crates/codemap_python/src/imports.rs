@@ -122,6 +122,7 @@ impl<'a> Walk<'a> {
             is_lazy,
             line_start,
             line_end,
+            target: None,
         });
         self.parents.insert(parent, self.facts.imports.len() - 1);
         self.push_name("*", parent, place, place, "namespace");
@@ -156,6 +157,7 @@ impl<'a> Walk<'a> {
             is_lazy: self.around.iter().any(|around| around.kind == AroundKind::Function),
             line_start: self.line(range.start()),
             line_end: self.line(range.end()),
+            target: None,
         };
         self.facts.imports.push(import);
     }

@@ -220,8 +220,11 @@ impl<'a> Walk<'a> {
             }
             _ => format!("type {}", self.text(one.name.pos, extent.end)),
         };
+        // Of `type Handlers []Handler` and `type Old = New`.
+        let is_other = word.is_none() || one.alias;
         let symbol = self.add_symbol(Symbol {
             signature: on_one_line(&head),
+            value_type: is_other.then(|| on_one_line(self.text_of(&one.typ))),
             ..self.symbol(&one.name, kind, extent)
         });
         let name = self.token(one.name.pos);
@@ -259,8 +262,10 @@ impl<'a> Walk<'a> {
                 let rest = self.text(member.typ.pos(), end);
                 let written = self.token(name.pos);
                 let space = if is_method { "" } else { " " };
+                let value_type = (!is_method).then(|| on_one_line(self.text_of(&member.typ)));
                 self.add_symbol(Symbol {
                     signature: on_one_line(&format!("{written}{space}{rest}")),
+                    value_type,
                     parent: Some(parent),
                     ..self.symbol(
                         name,
@@ -349,6 +354,7 @@ impl<'a> Walk<'a> {
                 },
                 |typ| self.way_to_type(typ),
             );
+            let value_type = way.as_deref().map(shown);
             locals.push((name.pos, Local::Variable(way)));
             if is_top && name.name != "_" {
                 let end = value.or(typ).map(|last| self.places.end(last));
@@ -357,6 +363,7 @@ impl<'a> Walk<'a> {
                 self.add_symbol(Symbol {
                     signature: on_one_line(&format!("{}{typ}", self.token(name.pos))),
                     value: value.and_then(|value| self.plain_value(value)),
+                    value_type,
                     ..self.symbol(name, kind, Extent { start: start(name.pos), end })
                 });
             }
@@ -453,6 +460,7 @@ impl<'a> Walk<'a> {
             signature: String::new(),
             doc,
             value: None,
+            value_type: None,
             parent: None,
             name_at,
             name_end,
@@ -467,6 +475,11 @@ impl<'a> Walk<'a> {
         self.facts.symbols.push(symbol);
         self.facts.symbols.len() - 1
     }
+}
+
+/// `*Store` for the way `:*Store`, and `=New()#0` for one that only linking can go.
+fn shown(way: &str) -> String {
+    way.strip_prefix(':').map_or_else(|| format!("={way}"), str::to_owned)
 }
 
 /// `type A struct` starts at `type`, one of a group at its name.

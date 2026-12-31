@@ -46,7 +46,8 @@ tables! {
         cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, \
         body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, \
         body_hash, class_scope_id, value_type, object_path";
-    Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end";
+    Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end, \
+        resolved_path";
     ImportSpecifiers = "import_specifiers", "file_path, import_id, source, line, column_start, \
         column_end, imported_name, imported_line, imported_column, local_name, kind, \
         is_type_only, specifier_column_start, specifier_column_end";

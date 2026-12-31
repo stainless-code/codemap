@@ -38,7 +38,16 @@ pub(crate) fn add_stylesheet(rows: &mut Rows, path: Cell, sheet: &Stylesheet) {
     rows.table(Table::Imports, &sheet.imports, |row, import| {
         let (kind, specifiers) = (Cell::Fixed("import"), Cell::Fixed("[]"));
         let line = import.line_number;
-        row.add(&[&path, &import.source, &kind, &specifiers, &false, &line, &Cell::Null]);
+        row.add(&[
+            &path,
+            &import.source,
+            &kind,
+            &specifiers,
+            &false,
+            &line,
+            &Cell::Null,
+            &Cell::Null,
+        ]);
     });
 }
 
@@ -113,6 +122,7 @@ fn add_imports(
             &import.is_type_only,
             &import.line_number,
             &import.line_end,
+            &Cell::Null,
         ]);
     });
     let import_count = count(imports.len());

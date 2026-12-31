@@ -1,6 +1,7 @@
 //! Which function a call runs, and how sure that is.
 
 mod class_members;
+mod go;
 mod keys;
 
 pub use keys::KNOWN_KEY;
@@ -14,6 +15,7 @@ pub(crate) use self::libraries::have_test_globals_changed;
 use rusqlite::{Connection, Row, Statement};
 use rustc_hash::FxHashSet;
 
+use self::go::GoCall;
 use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
@@ -207,6 +209,10 @@ impl<'a> Resolver<'a> {
                 return Ok(self.fixture(file, name, own_class, row.get(13)?));
             }
             return self.python(&PythonCall { file, scope, callee, own_class });
+        }
+        if self.index.go.has(file) {
+            let way = row.optional_text(8)?;
+            return Ok(self.go(&GoCall { file, scope, callee, way }));
         }
         let is_method_call: bool = row.get(4)?;
         if !is_method_call {

@@ -1,0 +1,213 @@
+//! Types of Go as they are written: `map[string][]*store.Item`.
+
+/// Behind the bracket that closes the one at the start.
+fn end_of_brackets(text: &str) -> usize {
+    let mut depth = 0_usize;
+    for (at, sign) in text.char_indices() {
+        match sign {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return at + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+fn end_of_name(text: &str) -> usize {
+    text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len())
+}
+
+/// Where the type at the start of a text ends. In `Store.pool`, only `Store` is one, but
+/// `store.Item` is one if `store` is a package.
+pub(crate) fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usize {
+    let below = |start: usize| start + end_of_type(&text[start..], is_package);
+    for sign in ["*", "...", "<-chan ", "chan<- ", "chan "] {
+        if text.starts_with(sign) {
+            return below(sign.len());
+        }
+    }
+    if text.starts_with('(') {
+        return end_of_brackets(text);
+    }
+    if text.starts_with('[') {
+        return below(end_of_brackets(text));
+    }
+    if text.starts_with("map[") {
+        return below("map".len() + end_of_brackets(&text["map".len()..]));
+    }
+    if text.starts_with("func(") {
+        let end = "func".len() + end_of_brackets(&text["func".len()..]);
+        return if text[end..].starts_with(' ') { below(end + 1) } else { end };
+    }
+    for word in ["struct", "interface"] {
+        let rest = text.strip_prefix(word).map(str::trim_start);
+        if let Some(rest) = rest.filter(|rest| rest.starts_with('{')) {
+            return text.len() - rest.len() + end_of_brackets(rest);
+        }
+    }
+    let mut end = end_of_name(text);
+    if text[end..].starts_with('.') && is_package(&text[..end]) {
+        end += 1 + end_of_name(&text[end + 1..]);
+    }
+    // `Set[string]`, but not the `[]` that takes an element.
+    if text[end..].starts_with('[') && !text[end..].starts_with("[]") {
+        end += end_of_brackets(&text[end..]);
+    }
+    end
+}
+
+/// `store.Item` of `*store.Item[string]`. Nothing for a type without a name.
+pub(crate) fn named(text: &str) -> Option<&str> {
+    let mut text = text.trim();
+    loop {
+        let inner = text
+            .strip_prefix('*')
+            .or_else(|| text.strip_prefix('(').and_then(|inner| inner.strip_suffix(')')));
+        let Some(inner) = inner else { break };
+        text = inner.trim();
+    }
+    let end = text.find('[').unwrap_or(text.len());
+    let name = &text[..end];
+    let is_name = !name.is_empty()
+        && !matches!(name, "map" | "chan" | "func" | "struct" | "interface")
+        && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+    is_name.then_some(name)
+}
+
+/// The type of what stands in a list, a map or a channel.
+pub(crate) fn element_of(text: &str) -> Option<&str> {
+    let text = text.trim_start_matches(['*', ' ']);
+    if text.starts_with('[') {
+        return Some(&text[end_of_brackets(text)..]);
+    }
+    if let Some(rest) = text.strip_prefix("map") {
+        return rest.starts_with('[').then(|| &rest[end_of_brackets(rest)..]);
+    }
+    ["<-chan ", "chan<- ", "chan "].iter().find_map(|sign| text.strip_prefix(sign))
+}
+
+/// The first variable of a `range`: the key of a map, or what a channel gives.
+pub(crate) fn key_of(text: &str) -> Option<&str> {
+    let text = text.trim_start_matches(['*', ' ']);
+    if let Some(rest) = text.strip_prefix("map[") {
+        return Some(&rest[..end_of_brackets(&text["map".len()..]) - 2]);
+    }
+    if text.starts_with('[') { None } else { element_of(text) }
+}
+
+/// What a `func(int) (string, error)` gives.
+pub(crate) fn results_of(text: &str) -> Option<&str> {
+    let rest = text.trim_start_matches(['*', ' ']).strip_prefix("func")?;
+    let rest = rest.starts_with('(').then(|| rest[end_of_brackets(rest)..].trim_start())?;
+    (!rest.is_empty()).then_some(rest)
+}
+
+/// One of `(*Store, error)`, `(conn net.Conn, err error)` or `*Store`.
+pub(crate) fn result(text: &str, place: usize) -> Option<&str> {
+    let text = text.trim();
+    let is_list = text.starts_with('(') && end_of_brackets(text) == text.len();
+    if !is_list {
+        return (place == 0).then_some(text);
+    }
+    let parts = split(&text[1..text.len() - 1]);
+    // In `(a, b int)`, both are an `int`.
+    let typ = |part: &'_ str| -> Option<usize> {
+        let end = end_of_name(part);
+        let is_word = matches!(&part[..end], "chan" | "func" | "map" | "struct" | "interface");
+        (end > 0 && !is_word && part[end..].starts_with(' ')).then_some(end + 1)
+    };
+    let part = *parts.get(place)?;
+    if parts.iter().any(|part| typ(part).is_some()) {
+        return parts[place..].iter().find_map(|part| typ(part).map(|start| part[start..].trim()));
+    }
+    Some(part)
+}
+
+/// At the commas that aren't in brackets.
+fn split(text: &str) -> Vec<&str> {
+    let (mut depth, mut start) = (0_usize, 0);
+    let mut parts = Vec::new();
+    for (at, sign) in text.char_indices() {
+        match sign {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(text[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = text[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_ends_where_the_way_goes_on() {
+        let end = |text| end_of_type(text, &|name| name == "http");
+        for (text, typ) in [
+            ("*Store.pool", "*Store"),
+            ("*http.Client.Transport", "*http.Client"),
+            ("[]*Item[]", "[]*Item"),
+            ("map[string][]Item{}", "map[string][]Item"),
+            ("Set[string].all", "Set[string]"),
+            ("func(a, b int) (*Item, error)()", "func(a, b int) (*Item, error)"),
+            ("func()()", "func()"),
+            ("chan struct{}[]", "chan struct{}"),
+            ("struct{ a int }.a", "struct{ a int }"),
+        ] {
+            assert_eq!(&text[..end(text)], typ, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_type_can_have_a_name() {
+        assert_eq!(named("*store.Item[string]"), Some("store.Item"));
+        assert_eq!(named("(*Item)"), Some("Item"));
+        for text in ["[]Item", "map[a]b", "func()", "struct{}", "chan int", ""] {
+            assert_eq!(named(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn lists_and_maps_have_elements() {
+        assert_eq!(element_of("[]*Item"), Some("*Item"));
+        assert_eq!(element_of("[3]Item"), Some("Item"));
+        assert_eq!(element_of("map[[2]int][]Item"), Some("[]Item"));
+        assert_eq!(element_of("<-chan Item"), Some("Item"));
+        assert_eq!(element_of("Item"), None);
+        assert_eq!(key_of("map[store.Key]int"), Some("store.Key"));
+        assert_eq!(key_of("chan Item"), Some("Item"));
+        assert_eq!(key_of("[]Item"), None);
+    }
+
+    #[test]
+    fn a_function_can_give_several_values() {
+        assert_eq!(results_of("func(func() int) (*Item, error)"), Some("(*Item, error)"));
+        assert_eq!(results_of("func(a int)"), None);
+        for (text, place, expected) in [
+            ("*Item", 0, Some("*Item")),
+            ("*Item", 1, None),
+            ("(*Item, error)", 1, Some("error")),
+            ("(conn net.Conn, err error)", 0, Some("net.Conn")),
+            ("(a, b map[string]int, err error)", 0, Some("map[string]int")),
+            ("(func(a, b int) string, error)", 1, Some("error")),
+            ("(chan int, error)", 0, Some("chan int")),
+            ("(func() (a int))", 0, Some("func() (a int)")),
+        ] {
+            assert_eq!(result(text, place), expected, "{text}");
+        }
+    }
+}

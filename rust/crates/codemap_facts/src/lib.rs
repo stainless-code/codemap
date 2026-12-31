@@ -116,6 +116,8 @@ pub struct Symbol<'a> {
     pub doc: Option<String>,
     /// Of a constant, if it is a plain one.
     pub value: Option<String>,
+    /// What a field or a variable holds, in the words of the language.
+    pub value_type: Option<String>,
     pub parent: Option<&'a str>,
     pub name_at: Position,
     pub name_end: u32,
@@ -240,7 +242,7 @@ pub struct RuntimeMarker<'a> {
     pub scope: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Import<'a> {
     /// As it is written, `..models`, or with the module that a name turned out to
     /// be: `..models.user` for `from ..models import user`.
@@ -253,6 +255,8 @@ pub struct Import<'a> {
     pub is_type_only: bool,
     pub line_start: u32,
     pub line_end: u32,
+    /// The file that it leads to, if reading this one was enough to know it.
+    pub target: Option<String>,
 }
 
 #[derive(Clone, Debug)]

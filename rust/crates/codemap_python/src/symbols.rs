@@ -259,6 +259,7 @@ impl<'a> Walk<'a> {
             signature: String::new(),
             doc: None,
             value: None,
+            value_type: None,
             parent: (around.kind != AroundKind::Module).then_some(around.name),
             name_at: codemap_text::Position { line: 0, column: 0 },
             name_end: 0,

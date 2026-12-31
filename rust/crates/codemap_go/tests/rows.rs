@@ -217,15 +217,40 @@ fn imports_have_the_name_that_the_file_uses() {
 fn the_project_knows_the_names_of_its_packages() {
     struct Project;
     impl Packages for Project {
-        fn name_of(&self, path: &str) -> Option<&str> {
-            (path == "x/lib").then_some("store")
+        fn name_of(&self, path: &str) -> Option<String> {
+            (path == "x/lib").then(|| "store".to_owned())
+        }
+        fn files_with(&self, path: &str, name: &str) -> Vec<String> {
+            let files: &[&str] = match (path, name) {
+                ("x/lib", "New" | "Store") => &["lib/new.go"],
+                ("x/lib", "Lock") => &["lib/lock_unix.go", "lib/lock_windows.go"],
+                _ => &[],
+            };
+            files.iter().map(|&file| file.to_owned()).collect()
+        }
+        fn files_that_run(&self, path: &str) -> Vec<String> {
+            if path == "x/driver" { vec!["driver/init.go".to_owned()] } else { Vec::new() }
         }
     }
     let mut rows = Rows::default();
-    let source = "package p\nimport \"x/lib\"\nvar a = store.New()\n";
+    let source = "package p\nimport (\n\"x/lib\"\n_ \"x/driver\"\n\"fmt\"\n)\nvar a store.Store = store.New(store.Lock, store.Gone, fmt.Sprint())\n";
     extract(source, "a.go", &mut rows, false, &Project);
+    // One for each file, with the names that are in it.
+    let imports = rows.read(Table::Imports, ["source", "resolved_path"]);
+    let text = |cell: &Read| cell.text().unwrap_or("-").to_owned();
+    let imports: Vec<_> = imports.map(|row| row.map(|cell| text(&cell)).join(" ")).collect();
+    let expected = [
+        "x/lib -",
+        "x/lib lib/lock_unix.go",
+        "x/lib lib/lock_windows.go",
+        "x/lib lib/new.go",
+        "x/driver driver/init.go",
+        "fmt -",
+    ];
+    assert_eq!(imports, expected);
     let names = rows.read(Table::ImportSpecifiers, ["imported_name"]);
-    assert_eq!(names.map(|[name]| name.text().unwrap().to_owned()).collect::<Vec<_>>(), ["New"]);
+    let names: Vec<_> = names.map(|[name]| text(&name)).collect();
+    assert_eq!(names, ["Gone", "Lock", "Lock", "Store", "New", "", "Sprint"]);
 }
 
 #[test]

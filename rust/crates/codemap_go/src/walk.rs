@@ -122,6 +122,7 @@ impl<'a> Walk<'a> {
             }
         }
         self.add_imported_names();
+        self.split_imports();
         self.add_exports();
         self.facts
     }

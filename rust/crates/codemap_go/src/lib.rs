@@ -4,6 +4,7 @@ mod calls;
 mod comments;
 mod complexity;
 mod copied;
+mod declares;
 mod depth;
 mod ends;
 mod imports;
@@ -97,6 +98,22 @@ pub fn outline(source: &str, path: &str) -> Option<Vec<Declared>> {
         facts.errors.is_empty().then(|| facts.declared())
     };
     with_tree(source, read).ok().flatten()
+}
+
+/// What a file says to the others of its package, and to those that import it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Declares {
+    pub package: String,
+    /// At the top level, without methods. Each once, in their order.
+    pub names: Vec<String>,
+    /// It has an `init`, or calls something to fill a variable.
+    pub runs: bool,
+}
+
+/// Reads only as much of a file as the others want to know. A file that can't be read
+/// declares nothing.
+pub fn declares(source: &str) -> Declares {
+    with_tree(source, &mut |parsed| declares::of(&parsed.file)).unwrap_or_default()
 }
 
 fn facts_of<'a>(

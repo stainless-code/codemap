@@ -82,7 +82,7 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
             &flag(|function| function.is_generator),
             &function.and_then(|function| function.body_hash.as_ref()),
             &symbol.class_scope,
-            &NULL,
+            &symbol.value_type,
             &NULL,
         ]);
     });
@@ -100,6 +100,7 @@ fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
             &import.is_type_only,
             &start,
             &end,
+            &import.target,
         ]);
     });
     rows.table(Table::ImportSpecifiers, &facts.names, |row, name| {

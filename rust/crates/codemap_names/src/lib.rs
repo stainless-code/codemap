@@ -8,6 +8,7 @@ mod reach;
 mod sql;
 mod surface;
 mod texts;
+mod types_of_go;
 
 pub use calls::KNOWN_KEY;
 use rusqlite::Connection;

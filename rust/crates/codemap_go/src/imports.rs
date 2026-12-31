@@ -1,5 +1,7 @@
 //! `import`. Which folder a path leads to is decided elsewhere.
 
+use std::collections::BTreeMap;
+
 use codemap_facts::{Import, ImportedName};
 use gosyn::ast;
 
@@ -9,7 +11,13 @@ use crate::walk::Walk;
 /// What a file has to know about the packages of its project.
 pub trait Packages {
     /// The name that the files of a package give it. Nothing for one of others.
-    fn name_of(&self, path: &str) -> Option<&str>;
+    fn name_of(&self, path: &str) -> Option<String>;
+
+    /// The files of a package that declare a name: several if each system has its own.
+    fn files_with(&self, path: &str, name: &str) -> Vec<String>;
+
+    /// Those that do something when the package is loaded.
+    fn files_that_run(&self, path: &str) -> Vec<String>;
 }
 
 /// Without a project. Then each package has most likely the name of its folder.
@@ -17,12 +25,20 @@ pub trait Packages {
 pub struct NoPackages;
 
 impl Packages for NoPackages {
-    fn name_of(&self, _: &str) -> Option<&str> {
+    fn name_of(&self, _: &str) -> Option<String> {
         None
+    }
+
+    fn files_with(&self, _: &str, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn files_that_run(&self, _: &str) -> Vec<String> {
+        Vec::new()
     }
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
     pub(crate) fn import(&mut self, import: &ast::Import) {
         let path_end = self.places.end_of_token(import.path.pos);
         // A path has no `\` in it.
@@ -40,9 +56,7 @@ impl Walk<'_> {
             Some("_") => ("", "side-effect"),
             Some(".") => ("*", "namespace"),
             Some(name) => (name, "namespace"),
-            None => {
-                (self.project.name_of(source).unwrap_or_else(|| assumed_name(source)), "namespace")
-            }
+            None => (self.name_of(source), "namespace"),
         };
         let names = match kind {
             "side-effect" => serde_json::json!([]),
@@ -56,6 +70,7 @@ impl Walk<'_> {
             is_type_only: false,
             line_start,
             line_end,
+            target: None,
         });
         self.facts.names.push(ImportedName {
             import: self.facts.imports.len() - 1,
@@ -70,6 +85,49 @@ impl Walk<'_> {
         });
         let import = self.facts.imports.len() - 1;
         self.packages.insert(local, Package { path: source, import });
+    }
+
+    /// A name that the file uses stands in its text.
+    fn name_of(&self, source: &'a str) -> &'a str {
+        let given = self.project.name_of(source);
+        let written = given.and_then(|name| {
+            let start = self.source.find(&name)?;
+            Some(&self.source[start..start + name.len()])
+        });
+        written.unwrap_or_else(|| assumed_name(source))
+    }
+
+    /// One row for each file that an import leads to, each with the names that it has. A
+    /// package of others, and names that its package doesn't have, share one that leads
+    /// nowhere.
+    pub(crate) fn split_imports(&mut self) {
+        let names = std::mem::take(&mut self.facts.names);
+        let imports = std::mem::take(&mut self.facts.imports);
+        let mut names = names.into_iter().peekable();
+        for (at, import) in imports.into_iter().enumerate() {
+            let mut by_file: BTreeMap<Option<String>, Vec<ImportedName>> = BTreeMap::new();
+            while let Some(name) = names.next_if(|name| name.import == at) {
+                let files = if name.kind == "named" {
+                    self.project.files_with(&import.source, name.name)
+                } else {
+                    self.project.files_that_run(&import.source)
+                };
+                if files.is_empty() {
+                    by_file.entry(None).or_default().push(name);
+                } else {
+                    for file in files {
+                        by_file.entry(Some(file)).or_default().push(name.clone());
+                    }
+                }
+            }
+            for (target, names) in by_file {
+                self.facts.imports.push(Import { target, ..import.clone() });
+                let import = self.facts.imports.len() - 1;
+                self.facts
+                    .names
+                    .extend(names.into_iter().map(|name| ImportedName { import, ..name }));
+            }
+        }
     }
 }
 
