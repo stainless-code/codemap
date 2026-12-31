@@ -38,6 +38,7 @@ impl<'a> Walk<'a> {
             self.cx.push_type_params(Some(generics), Some(file.name));
             self.visit_ts_type_parameter_declaration(generics);
         }
+        self.cx.push_props(program.body.iter().filter(is_inside), file.name);
         for statement in program.body.iter().filter(is_inside) {
             self.visit_statement(statement);
         }

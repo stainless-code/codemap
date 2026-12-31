@@ -6,6 +6,7 @@
 
 mod code;
 mod html_names;
+mod props;
 mod vue;
 mod walk;
 

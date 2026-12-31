@@ -134,6 +134,38 @@ fn a_component_can_have_type_parameters() {
 }
 
 #[test]
+fn the_props_of_a_component_have_its_name() {
+    let props = |script: &str| {
+        read("src/Shop.vue", script, |rows| {
+            let own = rows.type_members.iter().filter(|one| one.symbol_name == "Shop");
+            own.map(|one| {
+                let mark = if one.is_optional { "?" } else { "" };
+                format!("{}{mark}: {}", one.name, one.type_text.unwrap_or("-"))
+            })
+            .collect::<Vec<_>>()
+        })
+    };
+    let setup = |code: &str| props(&format!("<script setup lang=\"ts\">\n{code}\n</script>\n"));
+    let both = ["total: number", "open?: boolean"];
+    assert_eq!(setup("defineProps<{ total: number; open?: boolean }>()"), both);
+    assert_eq!(
+        setup(
+            "const p = withDefaults(defineProps<{ total: number; open?: boolean }>(), { open: true })"
+        ),
+        both
+    );
+    assert_eq!(setup("const { total } = defineProps(['total'])"), ["total?: -"]);
+    let runtime = ["total: Number", "open?: Boolean"];
+    let object = "{ total: { type: Number, required: true }, open: Boolean }";
+    assert_eq!(setup(&format!("defineProps({object})")), runtime);
+    for code in
+        [format!("{{ props: {object} }}"), format!("defineComponent({{ props: {object} }})")]
+    {
+        assert_eq!(props(&format!("<script>\nexport default {code}\n</script>\n")), runtime);
+    }
+}
+
+#[test]
 fn a_style_uses_names_too() {
     let source = "<script setup>\nconst color = 'red'\nconst size = f(1)\n</script>\n<style scoped>\na { color: v-bind(color); width: v-bind('size.at(2)') }\n</style>\n";
     assert_eq!(uses(source, "color")[1..], ["6:18"]);
