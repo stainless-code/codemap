@@ -892,6 +892,8 @@ interface ImpactAnswer {
   summary: ImpactSummary;
   possible_calls?: PossibleCalls;
   not_checked?: NotChecked;
+  /** Only if nothing calls or uses the target. */
+  still_named?: StillNamed;
 }
 
 /** A folder with direct callers. */
@@ -1087,6 +1089,15 @@ interface UncheckedImports {
   name: string;
   first_import: string;
   files: number;
+}
+
+/** Lines that import the target or pass it on, although nothing uses it. */
+interface StillNamed {
+  lines: number;
+  files: number;
+  /** The first ones, such as `src/index.ts:3`. */
+  places: string[];
+  more_places?: number;
 }
 
 interface IngestCoverageAnswer {

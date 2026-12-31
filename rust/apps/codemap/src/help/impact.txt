@@ -69,7 +69,8 @@ Output with --json:
       "creators"?: [ {name, file_path, line_start}, ... ],
       "own_versions"?: [ {name, file_path, line_start, calls, first_call}, ... ],
       "in_components"?: [ {name, first_import, files}, ... ],
-      "imports_to_no_file"?: [ {name, first_import, files}, ... ] } }
+      "imports_to_no_file"?: [ {name, first_import, files}, ... ] },
+    "still_named"?: {lines, files, places: [ "src/index.ts:3", ... ], more_places?} }
 
 "line_start" is where the row itself is defined. "call_lines" are the lines where
 a direct caller calls, up to 5 of them, and "calls" is the number of its calls
@@ -114,6 +115,11 @@ can't resolve and that has the name of the function, such as save() after
 const { save } = useStore(). That call has the edge "called_by_name" and may call
 something else. In each step, rows without a mark come first, and those with
 "by_name" last.
+
+"still_named" is there only when nothing calls or uses the target: lines that
+import it without using it, or that pass it on (export { save } from "./save").
+They break when the target is deleted. A line of a package that others can
+install is in "not_checked.outside_callers" instead.
 
 "codemap knows of no missing one" is about the direct callers. "terminated_by" is
 about the whole list:
