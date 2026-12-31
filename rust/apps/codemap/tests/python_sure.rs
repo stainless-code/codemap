@@ -226,9 +226,12 @@ const CASES: &[Sure] = &[
     Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
         ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
         ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
+        ("app/clean.zcml", "<subscriber handler=\".tidy._sweep\" />\n"), ("app/tidy.py", "def _sweep(event): pass\ndef _swept(event): pass\n"), ("app/__init__.py", ""),
+        ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
         ("app/words.py", "class Many(list): pass\nclass Locale:\n    Many = Many\n"),
     ], uses: &[
         ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
+        ("_sweep", &["possibly named_in_text"]), ("_swept", UNUSED), ("InShapes", &["possibly named_in_text"]), ("Listener", &["possibly named_in_text"]),
     ] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
@@ -551,7 +554,10 @@ fn an_import_can_be_there_for_what_it_does() {
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
     assert_eq!(rows.len(), 24);
-    assert!(rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()), "{rows:#?}");
+    assert!(
+        rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()),
+        "{rows:#?}"
+    );
 }
 
 #[test]

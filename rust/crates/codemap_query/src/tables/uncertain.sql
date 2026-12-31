@@ -283,8 +283,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- `def setup(bot)` or `BOT = MailBot` in each extension, wherever it is, and no code
-  -- uses one of them: a program asks for it by name.
+  -- `def setup(bot)` or `BOT = MailBot` in each extension, wherever it is, and code uses
+  -- hardly one of them: a program asks for it by name.
   SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
   FROM (
     SELECT s.file_path AS path, s.name, COUNT(*) OVER same AS files,
@@ -292,15 +292,15 @@ found(rank, file_path, name, used, why, seen_at) AS (
         PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL),
           rtrim(s.file_path, replace(s.file_path, '/', ''))
       ) AS in_folder,
-      MAX(EXISTS (
+      SUM(EXISTS (
         SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
         WHERE b.resolved_symbol_id = s.id AND r.is_write = 0
-      )) OVER same AS is_used
+      )) OVER same AS used
     FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
       AND s.kind IN ('function', 'class', 'const', 'var')
     WINDOW same AS (PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL))
   )
-  WHERE is_used = 0 AND (files > 2 OR in_folder > 1)
+  WHERE files > 2 AND used * 4 < files OR in_folder > 1 AND used = 0
   UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start

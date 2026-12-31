@@ -173,7 +173,9 @@ fn mentions_in(
             });
             continue;
         }
-        if !stands_alone(text, found.range(), is_python) {
+        // `handler=".events.clean"` in the ZCML of Zope
+        let is_relative = named_in.ends_with(".zcml") && text[..found.start()].ends_with("\".");
+        if !is_relative && !stands_alone(text, found.range(), is_python) {
             continue;
         }
         if is_python && !found.as_str().contains(':') {
@@ -194,7 +196,8 @@ fn mentions_in(
                 }
             }
         }
-        let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else {
+        let written = &text[found.start() - usize::from(is_relative)..found.end()];
+        let Some((path, name)) = meant_by(written, named_in, modules) else {
             // `class: helpers.Upper` in a config, where the code knows the folder.
             if let Some((module, name)) = found.as_str().split_once('.')
                 && is_config(named_in)

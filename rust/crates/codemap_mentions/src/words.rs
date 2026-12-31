@@ -176,6 +176,10 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<Word> {
             b'.' if is_end => &text[next..end],
             b'.' => &text[sign..end],
             quote if bytes.get(end) == Some(&quote) => &text[next..end],
+            // `"Shapes.Circle"` for a class with another one in it
+            quote if bytes.get(end) == Some(&b'.') && is_name_until(&bytes[end + 1..], quote) => {
+                &text[next..end]
+            }
             _ => continue,
         };
         next = end;
@@ -191,6 +195,11 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<Word> {
         }
     }
     found
+}
+
+fn is_name_until(bytes: &[u8], quote: u8) -> bool {
+    let length = bytes.iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
+    length > 0 && bytes.get(length) == Some(&quote)
 }
 
 fn repeats_declaration(text: &str, at: usize, word: &str) -> bool {
