@@ -1,7 +1,7 @@
 //! Which function a call of Python runs, as far as the code says it.
 
 use super::class_members::{Member, MemberName, Owner};
-use super::receivers::{Meaning, Receivers};
+use super::receivers::Receivers;
 use super::{Answer, Resolver, UNKNOWN, UNRESOLVED};
 use crate::index::{Asking, Binding, Kind, Thing};
 use crate::texts::{File, Name};
@@ -16,24 +16,8 @@ pub(super) struct PythonCall<'a> {
 }
 
 impl<'a> Receivers<'a> {
-    /// What a name means where it stands: `Store`, or `store.Store`.
-    pub(super) fn python_meaning(
-        &mut self,
-        file: File,
-        name: Name,
-        scope: u32,
-    ) -> Option<Meaning<'a>> {
-        self.members.reads.add(file);
-        // The name may come there later.
-        if let Some(module) = self.index.python_module_of(file, name, scope) {
-            self.members.reads.add(module);
-        }
-        let path = self.members.texts.name_text(name).to_owned();
-        Meaning::of(self.python_path(file, &path, scope)?)
-    }
-
     /// `a.b.C`: the longest beginning that an import names, and then name by name.
-    fn python_path(&mut self, file: File, path: &str, scope: u32) -> Option<Thing<'a>> {
+    pub(super) fn python_path(&mut self, file: File, path: &str, scope: u32) -> Option<Thing<'a>> {
         let ends = path.match_indices('.').map(|(at, _)| at).chain([path.len()]);
         let mut found = None;
         for end in ends.collect::<Vec<_>>().into_iter().rev() {

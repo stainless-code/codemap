@@ -111,8 +111,10 @@ fn a_method_is_found_by_the_types_that_are_written() {
 #[test]
 fn a_call_follows_the_types_that_are_written() {
     let project = Project::empty();
-    let shop =
-        |field: &str| format!("from store import Repo, Fast\nclass Shop:\n    it: {field}\n");
+    let shop = |field: &str| {
+        let import = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from store import Repo, Fast\n";
+        format!("{import}class Shop:\n    it: '{field}'\n")
+    };
     let use_it = "from shop import Shop\ndef f(s: Shop): s.it.get()\n";
     let texts = [
         ("shop.py", shop("Repo"), "Repo.get"),
