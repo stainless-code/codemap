@@ -25,6 +25,8 @@ pub enum PropertyKind {
     EnumMember,
     #[serde(rename = "type_member")]
     TypeMember,
+    #[serde(rename = "prop")]
+    Prop,
 }
 
 impl PropertyKind {

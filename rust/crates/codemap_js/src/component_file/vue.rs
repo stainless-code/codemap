@@ -276,6 +276,15 @@ impl<'a> Template<'a, '_> {
             });
         };
         match name {
+            "bind" if directive.argument.is_none() => {
+                attributes.push(Attribute {
+                    name: "…spread",
+                    span: place(directive.name),
+                    value_kind: JsxValueKind::Spread,
+                    value_text: value.map(|value| self.pieces.text(value)),
+                });
+                parts.extend(self.read(value).map(Part::Code));
+            }
             ":" | "." | "bind" => {
                 if let Some((name, span)) = given {
                     add(name, span);
