@@ -1,0 +1,45 @@
+{
+  "kind": "imports",
+  "question": "Which names does crates/searcher/src/searcher/mod.rs take with `use`, those in its tests too? `use crate::{lines::{self, LineStep}, …}` takes several at once.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT imported_name AS name FROM import_specifiers WHERE file_path = 'crates/searcher/src/searcher/mod.rs'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "*",
+    "BufferAllocation",
+    "DEFAULT_BUFFER_CAPACITY",
+    "DecodeReaderBytesBuilder",
+    "File",
+    "KitchenSink",
+    "LineBuffer",
+    "LineBufferBuilder",
+    "LineBufferReader",
+    "LineTerminator",
+    "Match",
+    "Matcher",
+    "MmapChoice",
+    "MultiLine",
+    "Path",
+    "Read",
+    "ReadByLine",
+    "RefCell",
+    "RegexMatcher",
+    "Sink",
+    "SinkError",
+    "SliceByLine",
+    "alloc_error",
+    "cmp",
+    "io",
+    "line_buffer"
+  ],
+  "found": "syn 3.0.14",
+  "changed": [
+    "2026-12-31, after codemap had answered: the answer had an empty name, a mistake of the script that wrote it down."
+  ]
+}

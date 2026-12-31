@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `LineBuffer::clear` (crates/searcher/src/line_buffer.rs)? `Vec::clear` and others are called in the same files.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "LineBuffer.clear",
+      "--in",
+      "crates/searcher/src/line_buffer.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["crates/searcher/src/line_buffer.rs#LineBufferReader.new"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

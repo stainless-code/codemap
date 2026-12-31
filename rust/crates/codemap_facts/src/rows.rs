@@ -3,7 +3,7 @@
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_text::count;
 
-use crate::{Facts, Function, INTERNAL, Metrics, ParseError};
+use crate::{Facts, Function, INTERNAL, ImportKind, Metrics, ParseError};
 
 const NULL: Cell = Cell::Null;
 
@@ -90,7 +90,11 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
 
 fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::Imports, &facts.imports, |row, import| {
-        let kind = Cell::Fixed(if import.is_lazy { "lazy" } else { "import" });
+        let kind = Cell::Fixed(match import.kind {
+            ImportKind::Import => "import",
+            ImportKind::Lazy => "lazy",
+            ImportKind::Mod => "mod",
+        });
         let (start, end) = (import.line_start, import.line_end);
         row.add(&[
             &path,
@@ -234,21 +238,33 @@ fn add_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
 }
 
 fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
-    rows.table(Table::TypeHeritage, &facts.bases, |row, base| {
+    let bases = facts.bases.iter().map(|base| {
         let class = &facts.symbols[base.class];
-        let is_qualified = base.qualified.is_some();
+        let body = class.class_scope.unwrap_or(0);
+        let child = (class.name, class.kind, class.line_start, class.scope, body);
+        (child, "extends", base.name, base.qualified, base.type_args)
+    });
+    let implementations = facts.implementations.iter().map(|one| {
+        let kind = one.symbol.map_or("impl", |symbol| facts.symbols[symbol].kind);
+        let child = (one.name, kind, one.line, one.scope, one.class_scope);
+        (child, "implements", one.base, one.qualified, one.type_args)
+    });
+    let all = bases.chain(implementations);
+    rows.table(Table::TypeHeritage, all, |row, (child, relation, base, qualified, type_args)| {
+        let (name, kind, line, scope, body) = child;
+        let is_qualified = qualified.is_some();
         row.add(&[
             &path,
-            &class.name,
-            &Cell::Fixed(class.kind),
-            &class.line_start,
-            &class.scope,
-            &class.class_scope.unwrap_or(0),
-            &Cell::Fixed("extends"),
-            &base.name,
-            &base.qualified,
+            &name,
+            &Cell::Fixed(kind),
+            &line,
+            &scope,
+            &body,
+            &Cell::Fixed(relation),
+            &base,
+            &qualified,
             &Cell::Fixed(if is_qualified { "qualified-unresolved" } else { "unresolved" }),
-            &base.type_args,
+            &type_args,
         ]);
     });
     rows.table(Table::Calls, &facts.calls, |row, call| {

@@ -1,0 +1,17 @@
+{
+  "kind": "structure",
+  "question": "What is marked `#[deprecated]`?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": ["query", "--json", "--recipe", "deprecated-symbols"]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/cli/src/lib.rs#is_tty_stderr",
+    "crates/cli/src/lib.rs#is_tty_stdin",
+    "crates/cli/src/lib.rs#is_tty_stdout",
+    "crates/pcre2/src/matcher.rs#RegexMatcherBuilder.disable_utf_check"
+  ],
+  "found": "syn 3.0.14"
+}

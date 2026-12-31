@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use codemap_text::is_python_settings;
 use toml::{Table, Value};
 
 use super::around;
@@ -9,6 +10,8 @@ use crate::paths::{join, name_of};
 
 pub(super) struct Roots {
     projects: Vec<Project>,
+    /// Folders that the settings add to `sys.path`.
+    added: Vec<String>,
 }
 
 struct Project {
@@ -17,8 +20,27 @@ struct Project {
     sources: Vec<String>,
     /// Packages that have another name than their folder.
     renamed: Vec<(String, String)>,
-    /// Others can install it.
-    is_package: bool,
+    builds: Builds,
+}
+
+/// A package that a manifest builds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BuiltPackage {
+    /// The file that says so, `pyproject.toml` or `setup.py`.
+    pub manifest: String,
+    /// What others install it by, as the manifest has it.
+    pub name: Option<String>,
+    /// It has the classifiers of PyPI, so somebody thought of others.
+    pub is_described: bool,
+}
+
+/// What the manifests in one folder say about a package.
+#[derive(Default)]
+struct Builds {
+    package: BuiltPackage,
+    does_build: bool,
+    /// Nobody can upload it, or it's only there for its dependencies.
+    is_private: bool,
 }
 
 /// What a manifest says about where the packages are, by its own folder.
@@ -27,33 +49,45 @@ struct Layout {
     sources: Vec<String>,
     /// `{"acme" = "src"}`: the package `acme` is in the folder `src`.
     renamed: Vec<(String, String)>,
+    /// `apps` in `sys.path.append(os.path.join(BASE, "apps"))`, from a folder above.
+    added: Vec<String>,
 }
 
 /// The part of a manifest that decides where imports lead, as a text to compare.
-pub(crate) fn what_counts(name: &str, text: &str) -> String {
-    format!("{:?}", layout_of(name, text))
+pub(crate) fn what_counts(path: &str, text: &str) -> String {
+    format!("{:?}", layout_of(path, text))
 }
 
 impl Roots {
     pub(super) fn read(root: &Path, manifests: &[String]) -> Self {
         let mut projects: Vec<Project> = Vec::new();
+        let mut added: Vec<String> = Vec::new();
         let mut manifests: Vec<&String> = manifests.iter().collect();
         manifests.sort_unstable();
         for path in manifests {
             let folder = around(path);
+            if is_python_settings(path) {
+                let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
+                added.extend(layout_of(path, &text).added.iter().filter_map(|below| {
+                    folders_above(folder)
+                        .map(|above| join(above, below))
+                        .find(|place| codemap_disk::is_dir(&root.join(place)))
+                }));
+                continue;
+            }
             let at = projects.iter().position(|project| project.folder == folder);
             let at = at.unwrap_or_else(|| {
                 projects.push(Project {
                     folder: folder.to_owned(),
                     sources: Vec::new(),
                     renamed: Vec::new(),
-                    is_package: false,
+                    builds: Builds::default(),
                 });
                 projects.len() - 1
             });
             let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
-            projects[at].is_package |= makes_package(name_of(path), &text);
-            let Layout { mut sources, renamed } = layout_of(name_of(path), &text);
+            projects[at].builds.read(path, &text);
+            let Layout { mut sources, renamed, .. } = layout_of(path, &text);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
             projects[at].renamed.extend(renamed);
             sources.push("src".to_owned());
@@ -71,7 +105,7 @@ impl Roots {
                 }
             }
         }
-        Self { projects }
+        Self { projects, added }
     }
 
     /// The innermost folder of sources that holds this one.
@@ -83,13 +117,13 @@ impl Roots {
             .map(|s| &**s)
     }
 
-    /// Whether a folder of sources, or one with a manifest, is of a project that
-    /// others can install.
-    pub(super) fn is_installed_from(&self, folder: &str) -> bool {
-        let mut projects = self.projects.iter().filter(|project| project.is_package);
-        projects.any(|project| {
+    /// The package that takes its files from a folder of sources, or from one with a
+    /// manifest.
+    pub(super) fn built_from(&self, folder: &str) -> Option<&BuiltPackage> {
+        let mut projects = self.projects.iter().filter(|project| {
             project.folder == folder || project.sources.iter().any(|source| source == folder)
-        })
+        });
+        projects.find_map(|project| project.builds.package())
     }
 
     /// Of the projects around a folder, the innermost first, then of all others.
@@ -102,7 +136,7 @@ impl Roots {
         let folders = projects.iter().flat_map(|project| {
             project.sources.iter().chain([&project.folder]).map(String::as_str)
         });
-        folders.collect()
+        folders.chain(self.added.iter().map(String::as_str)).collect()
     }
 }
 
@@ -119,9 +153,17 @@ fn is_in(path: &str, folder: &str) -> bool {
     folder.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-fn layout_of(name: &str, text: &str) -> Layout {
-    let only = |sources| Layout { sources, renamed: Vec::new() };
-    match name {
+/// The folder itself, then the one around it, up to the root.
+fn folders_above(folder: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(folder), |folder| (!folder.is_empty()).then(|| around(folder)))
+}
+
+fn layout_of(path: &str, text: &str) -> Layout {
+    let only = |sources| Layout { sources, ..Layout::default() };
+    match name_of(path) {
+        _ if is_python_settings(path) => {
+            Layout { added: added_by_settings(text), ..Layout::default() }
+        }
         "pyproject.toml" => text.parse().map_or_default(|table| layout_of_toml(&table)),
         "setup.py" => only(sources_of_setup(text)),
         "setup.cfg" | "pytest.ini" | "tox.ini" => only(sources_of_ini(text)),
@@ -129,21 +171,57 @@ fn layout_of(name: &str, text: &str) -> Layout {
     }
 }
 
-/// An application often has a manifest too, but no way to build a package.
-fn makes_package(name: &str, text: &str) -> bool {
-    match name {
-        "pyproject.toml" => text.parse().is_ok_and(|table: Table| {
-            let is_private = texts(at(&table, "project.classifiers"))
-                .iter()
-                .any(|classifier| classifier.starts_with("Private ::"));
-            let is_no_package = ["tool.poetry.package-mode", "tool.uv.package"]
-                .iter()
-                .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
-            table.contains_key("build-system") && !is_private && !is_no_package
-        }),
-        "setup.py" => text.contains("setup("),
-        _ => false,
+impl Builds {
+    fn package(&self) -> Option<&BuiltPackage> {
+        (self.does_build && !self.is_private).then_some(&self.package)
     }
+
+    /// An application often has a manifest too, but no way to build a package.
+    fn read(&mut self, path: &str, text: &str) {
+        let (does_build, name, is_described) = match name_of(path) {
+            "pyproject.toml" => {
+                let Ok(table) = text.parse::<Table>() else { return };
+                let classifiers = ["project.classifiers", "tool.poetry.classifiers"]
+                    .map(|key| texts(at(&table, key)))
+                    .concat();
+                self.is_private |= classifiers.iter().any(|one| one.starts_with("Private ::"))
+                    || ["tool.poetry.package-mode", "tool.uv.package"]
+                        .iter()
+                        .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
+                let mut names = ["project.name", "tool.poetry.name"].iter();
+                let does_build = table.contains_key("build-system");
+                let name = names.find_map(|key| at(&table, key)?.as_str().map(str::to_owned));
+                // Without a build system, setuptools builds it if somebody asks.
+                (does_build || name.is_some(), name, does_build && !classifiers.is_empty())
+            }
+            // It is code, so only what stands there as a text counts.
+            "setup.py" | "setup.cfg" => {
+                self.is_private |= text.contains("Private ::");
+                let is_setup = text.contains("setup(")
+                    && (text.contains("setuptools") || text.contains("distutils"));
+                (is_setup, name_in_setup(text), text.contains(" :: "))
+            }
+            _ => return,
+        };
+        if does_build && !self.does_build {
+            self.does_build = true;
+            path.clone_into(&mut self.package.manifest);
+        }
+        self.package.name = self.package.name.take().or(name);
+        self.package.is_described |= is_described;
+    }
+}
+
+/// `name="shop"` in a `setup.py`, `name = shop` in a `setup.cfg`.
+fn name_in_setup(text: &str) -> Option<String> {
+    let lines = text.split(['\n', '\r', '(', ',', ')']).map(str::trim_ascii);
+    let mut names = lines.filter_map(|line| {
+        let name = line.strip_prefix("name")?.trim_ascii_start().strip_prefix('=')?;
+        let name = name.trim_ascii().trim_matches(['"', '\'']);
+        let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        (!name.is_empty() && name.chars().all(is_name)).then(|| name.to_owned())
+    });
+    names.next()
 }
 
 /// `path` with dots: `tool.uv.build-backend`.
@@ -204,7 +282,40 @@ fn layout_of_toml(table: &Table) -> Layout {
     if let Some(Value::Array(packages)) = at(table, "tool.poetry.packages") {
         sources.extend(packages.iter().flat_map(|package| texts(package.get("from"))));
     }
-    Layout { sources, renamed }
+    Layout { sources, renamed, ..Layout::default() }
+}
+
+/// The last part of each folder that settings add to `sys.path`: a text in the line, or
+/// in the one that gives its name a value. Where the rest of it leads, the disk knows.
+fn added_by_settings(text: &str) -> Vec<String> {
+    let lines = || text.split(['\n', '\r']).map(str::trim_ascii);
+    let texts_in = |line: &str| -> Vec<String> {
+        let parts = line.split(['"', '\'']).skip(1).step_by(2);
+        parts.filter(|part| !matches!(*part, "" | "." | "..")).map(str::to_owned).collect()
+    };
+    let mut added = Vec::new();
+    for line in lines() {
+        let Some(call) = line.strip_prefix("sys.path.append(").or_else(|| {
+            line.strip_prefix("sys.path.insert(")
+                .and_then(|rest| rest.split_once(','))
+                .map(|it| it.1)
+        }) else {
+            continue;
+        };
+        let mut parts = texts_in(call);
+        let name = call.trim_ascii().trim_end_matches(')');
+        if parts.is_empty() {
+            let value = |line: &str| {
+                let value = line.strip_prefix(name)?.trim_ascii_start().strip_prefix('=')?;
+                Some(texts_in(value))
+            };
+            parts = lines().find_map(value).unwrap_or_default();
+        }
+        if !parts.is_empty() {
+            added.push(parts.join("/"));
+        }
+    }
+    added
 }
 
 /// `package_dir={"": "lib"}` and `find_packages("lib")`. It is code, so only what
@@ -264,4 +375,22 @@ fn sources_of_ini(text: &str) -> Vec<String> {
         }
     }
     sources
+}
+
+#[cfg(test)]
+mod tests {
+    use super::added_by_settings;
+
+    #[test]
+    fn settings_add_folders_in_several_ways() {
+        let cases = [
+            ("sys.path.append(os.path.join(BASE, 'apps'))", "apps"),
+            ("APPS = BASE / \"src\" / \"apps\"\nsys.path.insert(0, APPS)", "src/apps"),
+            ("    sys.path.insert(0, str(BASE / 'lib'))", "lib"),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(added_by_settings(text), [expected], "{text}");
+        }
+        assert_eq!(added_by_settings("sys.path.append(BASE)\nsys.path.append('..')"), [""; 0]);
+    }
 }

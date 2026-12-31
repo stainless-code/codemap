@@ -1,0 +1,19 @@
+{
+  "kind": "unused exports",
+  "question": "Which files does no `mod` line and no `Cargo.toml` reach?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unreached-files",
+      "--params",
+      "row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

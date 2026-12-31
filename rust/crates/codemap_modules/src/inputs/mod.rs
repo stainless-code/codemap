@@ -147,7 +147,7 @@ impl ResolverInputs {
             .collect();
         for path in &python_manifests {
             let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
-            let counts = what_counts(name_of(path), &String::from_utf8_lossy(&text));
+            let counts = what_counts(path, &String::from_utf8_lossy(&text));
             hashes.insert(path.clone(), Some(hash(&counts)));
         }
 
@@ -210,11 +210,12 @@ pub fn find_python_manifests(project: &Project) -> Vec<String> {
 }
 
 /// Whether a file counts because of its name alone, whatever a project includes.
-pub fn is_read_by_name(name: &str) -> bool {
+pub fn is_read_by_name(path: &str) -> bool {
+    let name = name_of(path);
     [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
         || LOCKFILES.contains(&name)
         || is_deno_config(name)
-        || is_python_manifest(name)
+        || is_python_manifest(path)
 }
 
 /// The versions of all packages, as an install found them.

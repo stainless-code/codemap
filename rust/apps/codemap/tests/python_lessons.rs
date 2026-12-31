@@ -205,8 +205,8 @@ const LESSONS: &[Lesson] = &[
     ], asks: &[(CALLS, &["run s.step -> ?"])] },
     Lesson { number: 33, files: &[
         ("tool.py", "print(1)\n"),
-        ("lost.py", "def lost(): pass\n"),
-        ("tests/test_a.py", "import subprocess, sys\ndef test_run(): subprocess.run([sys.executable, 'tool.py'], check=True)\n"),
+        ("lost.py", "def lost(): pass\n"), ("near.py", ""),
+        ("tests/test_a.py", "import subprocess, sys\nimport near\ndef test_run(): subprocess.run([sys.executable, 'tool.py'], check=True)\n"),
     ], asks: &[("query --recipe unreached-files", &["lost.py no no_use_found"])] },
     // Not in the list of others, but in OpenTelemetry: a module that a tool wrote.
     Lesson { number: 41, files: &[

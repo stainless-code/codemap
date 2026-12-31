@@ -1,0 +1,34 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `parse_human_readable_size` (crates/cli/src/human.rs)? Most of them are tests in the same file.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "parse_human_readable_size",
+      "--in",
+      "crates/cli/src/human.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/cli/src/human.rs#invalid_empty",
+    "crates/cli/src/human.rs#invalid_non_digit",
+    "crates/cli/src/human.rs#invalid_overflow",
+    "crates/cli/src/human.rs#invalid_suffix",
+    "crates/cli/src/human.rs#suffix_g",
+    "crates/cli/src/human.rs#suffix_k",
+    "crates/cli/src/human.rs#suffix_m",
+    "crates/cli/src/human.rs#suffix_none",
+    "crates/core/flags/defs.rs#human_readable_u64"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

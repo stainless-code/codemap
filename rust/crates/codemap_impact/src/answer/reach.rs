@@ -279,7 +279,16 @@ impl Reach<'_> {
         let uses = self.direct.of(Group::Uses);
         (!uses.is_empty()).then(|| {
             let lines = count(uses.len(), "line");
-            format!("It is used without a call in {lines} of {}.", self.in_files(uses))
+            let as_type = uses.iter().filter(|row| row.is_type()).count();
+            let types = match uses.len() - as_type {
+                _ if as_type == 0 => ".".to_owned(),
+                0 => ", only as a type.".to_owned(),
+                _ => format!(
+                    ". {as_type} of these lines only {} it as a type.",
+                    by_count(as_type, "has", "have")
+                ),
+            };
+            format!("It is used without a call in {lines} of {}{types}", self.in_files(uses))
         })
     }
 

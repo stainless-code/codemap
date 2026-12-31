@@ -53,7 +53,7 @@ fn shop() -> tempfile::TempDir {
 }
 
 fn lines(answer: &str) -> Vec<&str> {
-    answer.lines().map(str::trim).filter(|line| !line.is_empty()).collect()
+    answer.split('\n').map(str::trim_ascii).filter(|line| !line.is_empty()).collect()
 }
 
 #[test]

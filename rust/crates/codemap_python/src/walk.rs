@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use codemap_text::{Lines, Position};
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_pattern, walk_stmt, walk_type_param};
 use ruff_python_ast::{
     Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
     MatchCase, Pattern, Stmt, StmtIf, StmtTry, TypeParam, WithItem,
@@ -18,6 +18,7 @@ use crate::effects::has_effects;
 use crate::imports::Modules;
 use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
+use crate::uses::{Places, names_of_outer_scopes};
 use codemap_facts::{Facts, RuntimeMarker, Scope, Try};
 
 /// The module, a class or a function around the walk.
@@ -37,6 +38,8 @@ pub(crate) struct Around<'a> {
     /// The class with tests that this is.
     pub(crate) suite: Option<usize>,
     pub(crate) bound: Bound<'a>,
+    /// What the statements of a class so far have bound.
+    pub(crate) bound_so_far: Vec<Bound<'a>>,
     /// Of the lambdas and comprehensions that are open.
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
@@ -72,6 +75,7 @@ impl FileKind {
     }
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "each one says where the walk is")]
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
     pub(crate) path: &'a str,
@@ -85,10 +89,12 @@ pub(crate) struct Walk<'a> {
     /// In a decorator, a default or an annotation of the innermost function, which
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
+    /// The name that the class around binds for the first time in this statement.
+    pub(crate) new_member: Option<&'a str>,
     pub(crate) is_annotation: bool,
     /// How many reasons there are to keep an import here that nothing uses: each `with`
     /// around it that waits for an error, and a `# flake8: noqa` for the whole file.
-    kept: u32,
+    pub(crate) kept: u32,
     /// The words in the examples of its docstrings, which `doctest` runs with the names
     /// of the file.
     examples: FxHashSet<&'a str>,
@@ -100,6 +106,12 @@ pub(crate) struct Walk<'a> {
     /// Where an object stands of which a function takes this member by its name.
     pub(crate) taken: FxHashMap<TextSize, &'a str>,
     pub(crate) modules: &'a dyn Modules,
+    /// Only if somebody asks for them.
+    pub(crate) places: Option<Places>,
+    /// How many lambdas are open.
+    pub(crate) lambdas: u32,
+    /// In a type that stands in quotes.
+    pub(crate) is_quoted: bool,
     pub(crate) tests: Tests,
     pub(crate) file: FileKind,
 }
@@ -120,6 +132,7 @@ impl<'a> Walk<'a> {
             around: Vec::new(),
             is_type_checking: false,
             is_outside: false,
+            new_member: None,
             is_annotation: false,
             kept: u32::from(says_that_imports_stay(source)),
             examples: words_in_examples(source),
@@ -127,6 +140,9 @@ impl<'a> Walk<'a> {
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
             modules,
+            places: None,
+            lambdas: 0,
+            is_quoted: false,
             tests: Tests::default(),
             file: FileKind::of(path),
         };
@@ -177,6 +193,7 @@ impl<'a> Walk<'a> {
             constants: FxHashSet::default(),
             suite: None,
             bound: Bound::default(),
+            bound_so_far: Vec::new(),
             inner: Vec::new(),
             receiver: None,
             given: Vec::new(),
@@ -236,7 +253,7 @@ impl<'a> Walk<'a> {
     /// An import that is there on purpose, whether or not the code uses its names. In
     /// `with pytest.raises(ImportError): import gone` it is what is tested,
     /// `import a as a` passes it on, an example in a docstring needs it, and
-    /// `# noqa: F401` says so.
+    /// `# noqa: F401` says so. In the body of a class it makes a member.
     /// <https://typing.python.org/en/latest/spec/distributing.html#import-conventions>
     fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
         let is_passed_on =
@@ -246,6 +263,7 @@ impl<'a> Walk<'a> {
             self.examples.contains(local.split('.').next().unwrap_or(local))
         };
         if self.kept > 0
+            || self.innermost().kind == AroundKind::Class
             || names.iter().any(|alias| is_passed_on(alias) || is_in_example(alias))
             || self.is_said_to_stay(import)
         {
@@ -269,6 +287,16 @@ impl<'a> Walk<'a> {
                         || is_off_in_pyflakes(part)
                 })
         })
+    }
+
+    /// The name in `size = 3`, if the class around it has no `size` yet.
+    fn first_time_in_class(&self, statement: &'a Stmt) -> Option<&'a str> {
+        let Stmt::Assign(assign) = statement else { return None };
+        let [Expr::Name(name)] = &*assign.targets else { return None };
+        let around = self.innermost();
+        let is_new =
+            around.kind == AroundKind::Class && !around.constants.contains(name.id.as_str());
+        is_new.then(|| self.text(name.range()))
     }
 
     fn waits_for_an_error(&self, item: &WithItem) -> bool {
@@ -375,6 +403,9 @@ impl<'a> Walk<'a> {
             if let Some(kind) = &handler.type_ {
                 self.visit_expr(kind);
             }
+            if let Some(name) = &handler.name {
+                self.note_declared(name);
+            }
             self.nested(|walk| walk.visit_body(&handler.body));
         }
         self.visit_body(&statement.orelse);
@@ -443,7 +474,9 @@ impl<'a> Walk<'a> {
             parameter.default().into_iter().for_each(|value| self.visit_expr(value));
         }
         self.here().inner.push(Bound::of_lambda(lambda.parameters.as_deref()));
+        self.lambdas += 1;
         self.visit_expr(&lambda.body);
+        self.lambdas -= 1;
         self.here().inner.pop();
     }
 
@@ -508,17 +541,38 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 walk_stmt(self, statement);
             }
             Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
+                let new = self.first_time_in_class(statement);
                 self.declare(statement);
+                let before = std::mem::replace(&mut self.new_member, new);
+                self.note_type_name(statement);
                 walk_stmt(self, statement);
+                self.new_member = before;
                 if let Stmt::AnnAssign(assign) = statement
                     && let Some(value) = &assign.value
                     && self.text(assign.annotation.range()).ends_with("TypeAlias")
                 {
                     self.quoted_types(value);
                 }
+                // `Handler = Union[str, "Handler"]`
+                if let Stmt::Assign(assign) = statement
+                    && let Expr::Subscript(subscript) = &*assign.value
+                    && is_generic(self.text(subscript.value.range()))
+                {
+                    self.quoted_types(&assign.value);
+                }
             }
-            _ => walk_stmt(self, statement),
+            _ => {
+                if let Some(names) = names_of_outer_scopes(statement) {
+                    self.note_global(names);
+                }
+                walk_stmt(self, statement);
+            }
         }
+    }
+
+    fn visit_pattern(&mut self, pattern: &'a Pattern) {
+        self.note_pattern(pattern);
+        walk_pattern(self, pattern);
     }
 
     fn visit_annotation(&mut self, annotation: &'a Expr) {
@@ -641,9 +695,16 @@ fn says_that_imports_stay(source: &str) -> bool {
         )
 }
 
-/// `store` and `save` in `>>> store.save()`, and in the lines with `...` below.
+/// `store` and `save` in `>>> store.save()`, in the lines with `...` below, and in
+/// `# type: Store`.
 fn words_in_examples(source: &str) -> FxHashSet<&str> {
     let mut words = FxHashSet::default();
+    for (at, mark) in source.match_indices("# type: ") {
+        let types = source[at + mark.len()..].split('\n').next().unwrap_or_default();
+        if !types.starts_with("ignore") {
+            words.extend(types.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+        }
+    }
     if source.contains(">>> ") {
         let lines = source.split('\n').map(str::trim_ascii_start);
         let code = lines
@@ -653,6 +714,33 @@ fn words_in_examples(source: &str) -> FxHashSet<&str> {
         }
     }
     words
+}
+
+/// `Union` and `typing.Union`, in whose brackets a text is a type.
+fn is_generic(name: &str) -> bool {
+    matches!(
+        name.rsplit('.').next().unwrap_or(name),
+        "Annotated"
+            | "Awaitable"
+            | "Callable"
+            | "Coroutine"
+            | "Dict"
+            | "Iterable"
+            | "Iterator"
+            | "List"
+            | "Mapping"
+            | "Optional"
+            | "Sequence"
+            | "Set"
+            | "Tuple"
+            | "Type"
+            | "Union"
+            | "dict"
+            | "list"
+            | "set"
+            | "tuple"
+            | "type"
+    )
 }
 
 /// `pyflakes:ignore`
@@ -671,9 +759,18 @@ fn is_off_in_pylint(comment: &str) -> bool {
 
 /// Whether a comment is this mark, for all rules or for the one about imports.
 fn is_for_imports(comment: &str, mark: &str) -> bool {
-    let Some(rules) = comment.strip_prefix(mark) else { return false };
+    // `# NOQA` too
+    let start = comment.get(..mark.len()).filter(|start| start.eq_ignore_ascii_case(mark));
+    let Some(rules) = start.map(|start| &comment[start.len()..]) else { return false };
     match rules.trim_ascii_start().strip_prefix(':') {
-        Some(rules) => rules.contains("F401"),
+        Some(rules) => {
+            let rules = rules.trim_ascii_start().to_ascii_uppercase();
+            let letters = rules.bytes().take_while(u8::is_ascii_alphabetic).count();
+            // `# noqa: the tests need it` names no rule, so it is for all of them.
+            let has_rule =
+                letters > 0 && rules.as_bytes().get(letters).is_some_and(u8::is_ascii_digit);
+            !has_rule || rules.contains("F401")
+        }
         None => !rules.starts_with(|c: char| c.is_alphanumeric()),
     }
 }

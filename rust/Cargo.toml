@@ -24,6 +24,7 @@ codemap_edits = { path = "crates/codemap_edits" }
 codemap_facts = { path = "crates/codemap_facts" }
 codemap_glob = { path = "crates/codemap_glob" }
 codemap_go = { path = "crates/codemap_go" }
+codemap_rust = { path = "crates/codemap_rust" }
 codemap_impact = { path = "crates/codemap_impact" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
@@ -73,6 +74,9 @@ oxc-htmlish-parser = "=0.0.21"
 # The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.
 oxc_resolver = "=11.24.2"
 percent-encoding = "2"
+# The parser of rust-analyzer. Any version may change it.
+ra_ap_parser = "=0.0.374"
+ra_ap_syntax = "=0.0.374"
 rayon = "1"
 regex = "1"
 regex-automata = "0.4"
@@ -83,6 +87,8 @@ regress = "0.12"
 ruff_python_ast = "=0.0.25"
 ruff_python_parser = "=0.0.25"
 ruff_text_size = "=0.0.25"
+# The version that `ra_ap_syntax` uses.
+rowan = "=0.18.0-alpha.2"
 rusqlite = { version = "0.44", features = ["backup", "bundled", "hooks"] }
 rustc-hash = "2"
 rustix = { version = "1", default-features = false, features = [

@@ -1,0 +1,22 @@
+{
+  "kind": "structure",
+  "question": "Which functions take a parameter of the type `&HiArgs`?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT p.file_path, p.owner_name AS name FROM function_params p WHERE p.type_text = '&HiArgs'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/core/main.rs#files",
+    "crates/core/main.rs#files_parallel",
+    "crates/core/main.rs#search",
+    "crates/core/main.rs#search_parallel",
+    "crates/core/main.rs#types"
+  ],
+  "found": "syn 3.0.14"
+}

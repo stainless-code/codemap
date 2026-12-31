@@ -344,7 +344,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **New**
 
-- **Vue files are read with their templates.** `impact format` names `{{ format(total) }}` with the component as its caller, `impact Cart` names each `<Cart />` and `<cart />`, and `codemap rename` changes them there. Only their imports were known, and every answer said that calls in them may be missing. In koel, all 2,428 uses in components of 301 exported names are the ones that the language server of Vue finds. It finds 11 more, which stand left of an `as` in an import or are taken out of `await import(…)`.
+- **Vue files are read with their templates.** `impact format` names `{{ format(total) }}` with the component as its caller, `impact Cart` names each `<Cart />` and `<cart />`, and `codemap rename` changes them there. Only their imports were known, and every answer said that calls in them may be missing. In koel, codemap has 2,050 uses of 300 exported names in components, and the language server of Vue has all of them. It has 12 more, which stand left of an `as` in an import or are taken out of `await import(…)`.
 - **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
 - **`codemap move <file>#<name> <other file>`** takes one declaration to another file, with its comments and imports. Everybody who imports it follows. It refuses if the code would mean something else there, or if a value would be missing while the files load. `--keep-export` keeps the name in the old file.
 - **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused. `'#size'` and `size` both find `#size`, also in `show` and `impact`.
@@ -476,6 +476,7 @@ These need the owner, or a lane that takes them:
 2. **Decided on 30 December 2026: no signing with Apple or Microsoft,** as with 0.18.1 and most tools of this kind. macOS needs an ad-hoc signature, which the build makes without an account. Only an archive that somebody downloads with a browser gets a warning. If people report that it stops them: Apple's programme costs 99 USD a year, and the [SignPath Foundation](https://signpath.org/terms) signs open source for Windows for free, once it is released.
 3. **Which platforms the first release has.** All 19 build and start on GitHub, OpenHarmony only on the C library of Alpine. The preview has the eight that pass all tests, the release all.
 4. **Whether a pin may still name a version before Rust.** `codemap_pin` starts those with the Node from their archive. That code exists only for old versions. Without it, codemap would say that the project pins a version from before, and which file to change.
+5. **Decided on 31 December 2026: the release waits for Python and Go,** until both meet [the bar](#when-a-language-is-done). Rust, Vue and Java follow in later versions. The preview doesn't wait.
 
 ### The order
 

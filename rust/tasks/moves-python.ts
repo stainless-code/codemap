@@ -1,15 +1,8 @@
-import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
+import { copyWithPython, findings, run } from "./pyright";
+import type { Finding } from "./pyright";
 import { createRandom, pick } from "./random";
 
 const [project, folder, seed, count] = process.argv.slice(2);
@@ -27,31 +20,7 @@ Pyright may find nothing new that the answer doesn't name. It comes from
 const PROGRAM =
   process.env.CODEMAP_PROGRAM ??
   resolve(import.meta.dirname, "../target/fast/codemap");
-const PYRIGHT = (process.env.PYRIGHT ?? "uvx pyright").split(" ");
-mkdirSync(folder, { recursive: true });
-const root = join(realpathSync(folder), basename(project));
-if (!existsSync(root)) cpSync(project, root, { recursive: true });
-mkdirSync(join(root, ".codemap"), { recursive: true });
-writeFileSync(join(root, ".codemap/config.json"), `{ "python": true }\n`);
-const sources = [
-  ...new Set(
-    readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter((path) => /(?:^|\/)(?:src\/.*\.py|pyproject\.toml)$/.test(path))
-      .map((path) => path.replace(/(^|\/)src\/.*/, "$1src"))
-      .map((path) => (path.endsWith(".toml") ? dirname(path) : path))
-      .map((path) => `../${path}`),
-  ),
-];
-const settings = join(root, ".codemap/pyrightconfig.json");
-writeFileSync(
-  settings,
-  JSON.stringify({
-    include: [".."],
-    exclude: ["**/node_modules", "**/.venv"],
-    executionEnvironments: [{ root: "..", extraPaths: sources }],
-    typeCheckingMode: "basic",
-  }),
-);
+const root = copyWithPython(project, folder);
 /** What it says about types changes with the order of the files. */
 const ABOUT_IMPORTS = /import|module|undefined|not defined|unbound/i;
 const random = createRandom(Number(seed));
@@ -64,42 +33,14 @@ interface Answer {
   left_alone: { file_path: string; line_start: number; text: string }[];
 }
 
-function run(command: string, args: readonly string[]): string {
-  const { stdout, stderr } = spawnSync(command, args, {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 2 ** 28,
-  });
-  return stdout || stderr;
-}
-const git = (...args: string[]): string => run("git", args);
+const git = (...args: string[]): string => run(root, "git", args);
 const move = (from: string, to: string): Answer =>
-  JSON.parse(run(PROGRAM, ["move", from, to, "--yes", "--json"])) as Answer;
+  JSON.parse(
+    run(root, PROGRAM, ["move", from, to, "--yes", "--json"]),
+  ) as Answer;
 
-interface Finding {
-  file: string;
-  line: number;
-  text: string;
-}
-function findings(): Finding[] {
-  const [command, ...args] = PYRIGHT;
-  const out = run(command!, [...args, "-p", settings, "--outputjson"]);
-  const { generalDiagnostics } = JSON.parse(out) as {
-    generalDiagnostics: {
-      file: string;
-      rule?: string;
-      message: string;
-      range: { start: { line: number } };
-    }[];
-  };
-  return generalDiagnostics
-    .map(({ file, rule, message, range }) => ({
-      file: relative(root, file),
-      line: range.start.line + 1,
-      text: `${rule} ${message}`,
-    }))
-    .filter(({ text }) => ABOUT_IMPORTS.test(text));
-}
+const importFindings = (): Finding[] =>
+  findings(root).filter(({ text }) => ABOUT_IMPORTS.test(text));
 
 /** What is there more often than before. */
 function newFindings(
@@ -111,7 +52,7 @@ function newFindings(
     const key = `${placeOf(file)} ${text}`;
     left.set(key, (left.get(key) ?? 0) + 1);
   }
-  return findings().filter(({ file, text }) => {
+  return importFindings().filter(({ file, text }) => {
     const key = `${file} ${text}`;
     const times = left.get(key) ?? 0;
     left.set(key, times - 1);
@@ -148,7 +89,7 @@ function randomMove(): [string, string] {
 
 const kinds = { moved: 0, refused: 0, names: 0, left: 0, notTheSame: 0 };
 let faults = 0;
-const before = findings();
+const before = importFindings();
 const atFirst = git("status", "--porcelain");
 for (let done = 0; done < Number(count); done++) {
   const [from, to] = randomMove();
