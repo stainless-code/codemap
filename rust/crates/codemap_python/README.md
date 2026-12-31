@@ -66,6 +66,7 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 - **From outside:** `[project.scripts]` and other entry points, a script that the build runs, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `includeme` of Pyramid, `application` in a `wsgi.py`, the settings of Sphinx, `setup(app)` of an extension that `extensions` names, with the packages around it, and the benchmarks in the `benchmark_dir` of an `asv.conf.json`.
 - **A library:** others can use every name of a package that they install, so all of them are `unknown`, apart from those with a `_` in the path and from tests. Every new application can be built like a package too, so [other signs](../../../templates/recipes/unimported-exports.md#is-it-a-public-package) decide: [`published.rs`](../codemap_query/src/tables/published.rs).
 - **`_name`:** nobody outside of the project should use it, and unlike a public name it is in no list if its own file does.
+- **Written nowhere else:** a text that names a module, such as `getLogger("shop.cart")`, keeps the names in it open, but only those that are written somewhere else too. Whoever loads the module has to write the name of what it takes. A class with a base and a file that only tests or nobody imports stay open.
 - **By its base:** a class whose base has a metaclass or `__init_subclass__`, a model of Django or SQLAlchemy, and every class below them. Also a class below one of an installed package, unless its own file uses it: nobody looks into that package.
 - **By most files of a folder:** `Command` in each file of `commands/`.
 - **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, each fixture that no test takes, because a plugin can ask for it by its name, and what a `conftest.py` takes with `import *`.
@@ -119,7 +120,7 @@ A project without the setting pays nothing: in six projects in TypeScript with 5
 
 As of 31 December 2026, measured against [when a language is done](../../../docs/plans/rust.md#when-a-language-is-done):
 
-1. **The lists show too little.** In ten projects, 530 names outside of tests stand nowhere else as a word, and 17 of them are listed as `no`. Most of the others are routes, commands and models, but about 50 look unused. A string with the name of a module, or a module that is handed on, hides everything in it, although nobody writes these names anywhere.
+1. **What the lists hide.** A name that is written nowhere else is `no`, also if a text names its module, as long as other code than tests imports the module and the name is no class with a base. In 23 projects that adds 17 rows, all of them right when read by hand. Four of these are from a project that wasn't read before the rule was made, so this says little yet about others. A module that is handed on still hides everything in it.
 2. **On without a setting.** In ten mixed projects a new index takes 0.2 to 2.4 s more computing and up to 200 MB more memory.
 3. **Written types:** `s.repo.save()` with `repo: Repo` leads to one method. The design is on the branch `rust/written-types`.
 

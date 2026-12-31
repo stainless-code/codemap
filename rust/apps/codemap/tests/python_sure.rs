@@ -300,7 +300,7 @@ const CASES: &[Sure] = &[
         ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef browser(): pass\n"),
         ("run.py", "def dead(): pass\nprint(1)\n"), ("blog.py", "import sys\nsys.path.append('.')\nTHEME = 'x'\n"),
     ], uses: &[
-        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", &["possibly named_in_text"]),
+        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", UNUSED),
         ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
         ("browser", &["possibly called_by_test_tool"]), ("dead", UNREAD), ("THEME", UNREAD),
     ] },
@@ -310,6 +310,16 @@ const CASES: &[Sure] = &[
         ("web.py", "def includeme(config): pass\n"),
     ], uses: &[
         ("setup", &["unknown called_from_outside"]), ("includeme", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+    ] },
+    Sure { what: "a module that a text names, and names that nobody writes", files: &[
+        ("shop/__init__.py", ""), ("shop/settings.py", "CONTEXT = ['shop.helpers']\n"),
+        ("shop/helpers.py", "from abc import ABC\ndef used(): pass\ndef lost(): pass\ndef told(): pass\nclass Lost: pass\nclass Below(ABC): pass\nLIMIT = 1\n"),
+        ("shop/alone.py", "def define(): pass\n"), ("tool.yml", "run: shop.alone\n"),
+        ("app.py", "from shop.helpers import used\nfrom shop import settings\nused(settings.CONTEXT)\n"),
+        ("README.md", "It is `told` what to do.\n"),
+    ], uses: &[
+        ("lost", UNUSED), ("Lost", UNUSED), ("told", &["possibly named_in_text"]), ("Below", &["possibly named_in_text"]),
+        ("LIMIT", &["possibly named_in_text"]), ("define", &["possibly named_in_text"]),
     ] },
     Sure { what: "modules and packages that a text names", files: &[
         ("shop/__init__.py", ""), ("shop/settings.py", "import os\nload(os.environ.get('SHOP', 'shop.dynamic'))\nPLUGINS = ['shop.plug']\n"),
