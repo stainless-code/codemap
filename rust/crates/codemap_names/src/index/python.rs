@@ -194,14 +194,6 @@ impl<'a> Index {
         Some(self.imported_thing(file, import, 0))
     }
 
-    /// The file that an import of the name leads to, if the file has one for it.
-    pub(crate) fn python_module_of(&self, file: File, name: Name, scope: u32) -> Option<File> {
-        let scopes = self.scopes.of(file);
-        let around = std::iter::successors(Some(scope), |&here| scopes.parent(here));
-        let mut found = around.filter_map(|here| self.python.import(file, here, name));
-        found.next().or_else(|| self.python.import(file, 0, name))?.target
-    }
-
     /// What `from module import name` brings.
     pub(crate) fn offered(&'a self, module: File, name: Name) -> Option<Thing<'a>> {
         self.offered_at(module, name, 0)

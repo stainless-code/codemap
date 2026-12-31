@@ -277,7 +277,10 @@ impl<'a> Receivers<'a> {
 
     fn meaning(&mut self, name: Name, place: &Place, space: Space) -> Option<Meaning<'a>> {
         if self.index.python.has(place.file) {
-            return self.python_meaning(place.file, name, place.scope.unwrap_or_default());
+            // `Store`, or `store.Store`.
+            let path = self.members.texts.name_text(name).to_owned();
+            let scope = place.scope.unwrap_or_default();
+            return Meaning::of(self.python_path(place.file, &path, scope)?);
         }
         if space == Space::Value
             && let Some(module) = self.imported_module(name, place)
