@@ -19,6 +19,15 @@ registered(id, is_noted, seen_at) AS (
       WHERE i.file_path = c.file_path AND i.name = '__init_subclass__' AND i.parent_name = c.name
     )
   UNION
+  -- `for plugin in Plugin.__subclasses__()`
+  SELECT b.resolved_symbol_id, 1, k.file_path || ':' || k.line_start
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name GLOB '*.__subclasses__'
+  CROSS JOIN "references" r ON r.file_path = k.file_path AND r.line_start = k.line_start
+    AND r.name || '.__subclasses__' = k.callee_name
+  CROSS JOIN bindings b ON b.reference_id = r.id
+  WHERE b.resolved_symbol_id IS NOT NULL
+  UNION
   SELECT c.id, 1, h.child_file_path || ':' || h.child_line_start
   FROM module m
   CROSS JOIN type_heritage h ON h.child_file_path = m.path
@@ -180,6 +189,18 @@ found(rank, file_path, name, used, why, seen_at) AS (
   WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/.*/*'
     OR place GLOB '*{{*'
   UNION ALL
+  -- Odoo loads each folder with a manifest of its own.
+  SELECT 1, m.path, '*', 'unknown', 'called_from_outside', NULL
+  FROM module m
+  WHERE m.path GLOB '*__manifest__.py' OR m.path GLOB '*__openerp__.py'
+    OR m.path GLOB '*__init__.py' AND EXISTS (
+      SELECT 1 FROM files f
+      WHERE f.path IN (
+        replace(m.path, '__init__.py', '__manifest__.py'),
+        replace(m.path, '__init__.py', '__openerp__.py')
+      )
+    )
+  UNION ALL
   -- A copy of another package offers more than this project needs.
   SELECT 5, m.path, e.name, 'unknown', 'called_from_outside', NULL
   FROM module m CROSS JOIN exports e ON e.file_path = m.path AND e.kind <> 'internal'
@@ -274,7 +295,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
         AND h.base_qualified_name = 'migrations.Migration'
     ))
     -- `includeme` is what Pyramid asks a module for.
-    OR s.name IN ('urlpatterns', 'includeme') OR s.name GLOB 'handler[45][0-9][0-9]'
+    OR s.name IN ('urlpatterns', 'includeme', 'makeExtension') OR s.name GLOB 'handler[45][0-9][0-9]'
     OR s.name GLOB '_jupyter_*' OR s.name GLOB '_load_jupyter_*'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     -- An extension of Sphinx

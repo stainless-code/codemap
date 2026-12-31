@@ -52,6 +52,8 @@ codemap query --recipe unreached-files
 codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=-1
 ```
 
+In Python, `no` also takes a folder that is in use: one with a module that something imports, or a package with one that is in use. A file in any other folder may be a script, a config or a plugin that somebody loads by its path, so it is `possibly` used, and `why` is `package_without_start`.
+
 ## Where a chain starts
 
 - Entry files: what frameworks and tools find by its place or name, and what `entryFiles` in the Codemap config names. The recipe `unimported-exports` describes the built-in places. Add your own, for example for migrations or plugins that a program reads from a folder: `"entryFiles": ["db/migrations/**"]`.

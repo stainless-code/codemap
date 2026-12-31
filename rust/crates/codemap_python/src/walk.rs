@@ -514,6 +514,13 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 {
                     self.quoted_types(value);
                 }
+                // `Handler = Union[str, "Handler"]`
+                if let Stmt::Assign(assign) = statement
+                    && let Expr::Subscript(subscript) = &*assign.value
+                    && is_generic(self.text(subscript.value.range()))
+                {
+                    self.quoted_types(&assign.value);
+                }
             }
             _ => walk_stmt(self, statement),
         }
@@ -658,6 +665,33 @@ fn words_in_examples(source: &str) -> FxHashSet<&str> {
         }
     }
     words
+}
+
+/// `Union` and `typing.Union`, in whose brackets a text is a type.
+fn is_generic(name: &str) -> bool {
+    matches!(
+        name.rsplit('.').next().unwrap_or(name),
+        "Annotated"
+            | "Awaitable"
+            | "Callable"
+            | "Coroutine"
+            | "Dict"
+            | "Iterable"
+            | "Iterator"
+            | "List"
+            | "Mapping"
+            | "Optional"
+            | "Sequence"
+            | "Set"
+            | "Tuple"
+            | "Type"
+            | "Union"
+            | "dict"
+            | "list"
+            | "set"
+            | "tuple"
+            | "type"
+    )
 }
 
 /// `pyflakes:ignore`

@@ -197,6 +197,15 @@ const CASES: &[Sure] = &[
         ("test_all.py", "from bots.a import mail\nfrom bots.b import file\nfrom bots.c import web\nweb._hidden()\nstart(1)._shown()\n"),
         ("bots/d.py", "def _shown(): pass\nhandler404 = 1\n"), ("test_d.py", "import bots.d\n"),
     ], uses: &[("BOT", &["possibly same_name_in_folder"]), ("logger", &["in_own_file only_in_own_file", "no no_use_found"]), ("_shown", &["possibly called_on_unknown_object"]), ("handler404", &["unknown called_from_outside"])] },
+    Sure { what: "an addon of Odoo, and a class that asks for those below it", files: &[
+        ("cart/__manifest__.py", "{'name': 'Cart'}\n"), ("cart/__init__.py", "from . import models\n"), ("cart/models.py", "class Cart: pass\n"),
+        ("patches.py", "class Patch:\n    def run(self):\n        return [one() for one in Patch.__subclasses__()]\n"),
+        ("test_patch.py", "from patches import Patch\nclass TimePatch(Patch): pass\nPatch().run()\n"),
+        ("near.py", "def close(): pass\ndef lost(): pass\n"), ("test_near.py", "from . near import close\nclose()\n"),
+    ], uses: &[
+        ("cart/__manifest__.py", &["unknown called_from_outside"]), ("cart/__init__.py", &["unknown called_from_outside"]), ("cart/models.py", &["unknown called_from_outside"]),
+        ("TimePatch", &["possibly registered_by_base"]), ("close", &[]), ("lost", UNUSED),
+    ] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
         ("shop/use.py", "from .versions import answer\nanswer()\n"),
@@ -286,7 +295,7 @@ const CASES: &[Sure] = &[
         ("docs/use.md", "Copy `contrib/hook.py` into the folder.\n"), ("lib/_vendor/dirs/api.py", "def cache(): pass\n"),
         ("lib/both.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from points import Point\nelse:\n    Point = object\ndef move(p: Point): pass\n"), ("main.py", "import lib.both, lib._vendor.dirs.api\nlib.both.move(1)\n"),
     ], uses: &[
-        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
+        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["possibly package_without_start"]),
         ("cache", &["unknown called_from_outside"]), ("Point", OWN),
     ] },
     Sure { what: "a function with two definitions", files: &[
@@ -325,7 +334,7 @@ const CASES: &[Sure] = &[
     Sure { what: "a script that nobody imports", files: &[
         ("run.py", "import helper\nhelper.go()\n"), ("helper.py", "def go(): pass\n"),
         ("dead.py", "import logging\nLOG = logging.getLogger(__name__)\ndef gone(): pass\n"),
-    ], uses: &[("run.py", &["possibly does_something_itself"]), ("helper.py", &["possibly does_something_itself"]), ("dead.py", &["no no_use_found"])] },
+    ], uses: &[("run.py", &["possibly does_something_itself"]), ("helper.py", &["possibly does_something_itself"]), ("dead.py", &["possibly package_without_start"])] },
 ];
 
 #[test]
@@ -475,7 +484,7 @@ fn an_import_can_be_there_for_what_it_does() {
         ),
         (
             "types_only.py",
-            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
+            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\nfrom typing import Union, Any, Match\nE = Union['Any', None]\n",
         ),
         (
             "kept.py",
@@ -497,6 +506,7 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"shown.py ["register"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
         r#"types_only.py ["Dict"] no -"#,
+        r#"types_only.py ["Match"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
@@ -505,7 +515,7 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 21);
+    assert_eq!(rows.len(), 22);
     assert_eq!(rows[17], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 

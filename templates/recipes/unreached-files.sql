@@ -99,6 +99,24 @@ found AS MATERIALIZED (
   CROSS JOIN (SELECT json_group_array(manifest) AS manifests FROM started) s
   LEFT JOIN known k ON k.path = u.path AND k.position = 1
 ),
+-- Folders of Python with a module that is imported, or one of a package that is in use.
+-- Elsewhere, a file nobody imports is a script, a config or a plugin, and whoever loads
+-- it knows its path.
+python_packages(folder) AS MATERIALIZED (
+  SELECT DISTINCT rtrim(f.path, replace(f.path, '/', ''))
+  FROM files f
+  WHERE f.language = 'python' AND (
+      f.path NOT IN (SELECT path FROM unlinked)
+      OR f.path IN (SELECT path FROM known WHERE position = 1 AND used = 'yes')
+    )
+    AND (
+      EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = f.path)
+      OR f.path NOT GLOB '*__init__.py' AND EXISTS (
+        SELECT 1 FROM files p
+        WHERE p.path = rtrim(f.path, replace(f.path, '/', '')) || '__init__.py'
+      )
+    )
+),
 -- Codemap doesn't know who starts such a package, so this says nothing about the
 -- file. If it knows no start at all, the list is still the best that there is.
 judged AS MATERIALIZED (
@@ -108,10 +126,13 @@ judged AS MATERIALIZED (
     iif(used IS NULL AND is_without_start, manifest, seen_at) AS seen_at
   FROM (
     SELECT *,
-      manifest IS NOT NULL AND path NOT GLOB '*.py'
-      AND manifest NOT IN (SELECT value FROM json_each(started))
-      AND NOT MAX(used IS 'yes') OVER (PARTITION BY manifest)
-      AND (MAX(used IS 'yes') OVER () OR started != '[]') AS is_without_start
+      iif(
+        path IN (SELECT path FROM files WHERE language = 'python'),
+        rtrim(path, replace(path, '/', '')) NOT IN (SELECT folder FROM python_packages),
+        manifest IS NOT NULL AND manifest NOT IN (SELECT value FROM json_each(started))
+          AND NOT MAX(used IS 'yes') OVER (PARTITION BY manifest)
+          AND (MAX(used IS 'yes') OVER () OR started != '[]')
+      ) AS is_without_start
     FROM found
   )
 )

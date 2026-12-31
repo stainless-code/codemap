@@ -591,7 +591,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         rows.sort_unstable();
         rows
     };
-    let certain = ["shop/_old.py no no_use_found -", "tools/once.py no no_use_found -"];
+    let certain = ["shop/_old.py no no_use_found -"];
     assert_eq!(list(""), certain);
     let by_formats = "unknown loaded_by_computed_name shop/__init__.py:2";
     let by_plugin = "unknown loaded_by_computed_name shop/__init__.py:3";
@@ -602,6 +602,8 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         format!("shop/_names.py {by_formats}"),
         format!("shop/_plugins/mail.py {by_plugin}"),
         "shop/api.py unknown in_public_package pyproject.toml".to_owned(),
+        // Nothing in its folder is in use, so it may be a script.
+        "tools/once.py possibly package_without_start -".to_owned(),
     ]);
     all.sort_unstable();
     assert_eq!(list(" --params include_uncertain=1"), all);
