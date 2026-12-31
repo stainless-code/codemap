@@ -47,8 +47,24 @@ fn ask(root: &Path, recipe: &str, params: &[&str]) -> (Vec<Value>, Answer) {
 #[test]
 fn every_recipe_takes_a_limit() {
     let (_folder, root) = project();
+    ask_all(&root);
+}
+
+/// With so few rows, SQLite reads them in another order, and meets text that isn't
+/// what a recipe looks for.
+#[test]
+fn every_recipe_answers_in_a_tiny_project() {
+    let (_folder, root) = project::make(true);
+    let code = "const old = \"19.0.0\"; export const shared = old; shared.a;\n";
+    let write = json!({ "a.js": code, "b.js": code, "c.js": code });
+    serde_json::from_value::<project::Step>(json!({ "write": write })).unwrap().apply(&root);
+    assert_eq!(codemap(&root, &["--full"]).code, Some(0));
+    ask_all(&root);
+}
+
+fn ask_all(root: &Path) {
     let catalog: Vec<Value> =
-        serde_json::from_str(&codemap(&root, &["recipes", "--json"]).out).unwrap();
+        serde_json::from_str(&codemap(root, &["recipes", "--json"]).out).unwrap();
     assert!(catalog.len() > 50, "{}", catalog.len());
     for recipe in catalog {
         let needed: Vec<String> = recipe["params"]
@@ -60,8 +76,8 @@ fn every_recipe_takes_a_limit() {
             .collect();
         let needed: Vec<&str> = needed.iter().map(String::as_str).collect();
         let id = recipe["id"].as_str().unwrap();
-        let all = ask(&root, id, &[&needed[..], &["row_limit=-1"]].concat()).0;
-        let one = ask(&root, id, &[&needed[..], &["row_limit=1"]].concat()).0;
+        let all = ask(root, id, &[&needed[..], &["row_limit=-1"]].concat()).0;
+        let one = ask(root, id, &[&needed[..], &["row_limit=1"]].concat()).0;
         assert_eq!(one.len(), all.len().min(1), "{id}");
     }
 }
