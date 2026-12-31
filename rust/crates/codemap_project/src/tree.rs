@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use codemap_disk::both;
-use codemap_text::{DENO_CONFIGS, is_go_manifest, is_python_manifest, js};
+use codemap_text::{DENO_CONFIGS, VITE_CONFIGS, is_go_manifest, is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
@@ -36,8 +36,8 @@ pub struct GitTree {
     pub closed: Option<Vec<String>>,
     /// The files on which its settings depend, if somebody has asked.
     pub settings: Option<Vec<PathBuf>>,
-    /// Each `package.json`, `tsconfig.json`, `deno.json` and `deno.jsonc` of the
-    /// project.
+    /// Each `package.json`, `tsconfig.json`, `deno.json`, `deno.jsonc` and
+    /// `vite.config.*` of the project.
     pub manifests: Option<Vec<String>>,
 }
 
@@ -262,7 +262,7 @@ fn find_manifests(
         let names = if config.previews.is_any() {
             "**/*"
         } else {
-            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,Cargo.toml}"
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,vite.config.*,Cargo.toml}"
         };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
         found.retain(|path| is_manifest(path, config.previews));
@@ -277,10 +277,13 @@ fn find_manifests(
 }
 
 const RUST_MANIFEST: &str = "Cargo.toml";
-const MANIFESTS: [&str; 4] = ["package.json", "tsconfig.json", DENO_CONFIGS[0], DENO_CONFIGS[1]];
+
+fn manifests() -> impl Iterator<Item = &'static str> {
+    ["package.json", "tsconfig.json"].into_iter().chain(DENO_CONFIGS).chain(VITE_CONFIGS)
+}
 
 fn is_manifest(path: &str, previews: Previews) -> bool {
-    path.rsplit('/').next().is_some_and(|name| MANIFESTS.contains(&name))
+    path.rsplit('/').next().is_some_and(|name| manifests().any(|manifest| manifest == name))
         || is_manifest_of_preview(path, previews)
 }
 
@@ -299,6 +302,6 @@ fn may_be_manifest(path: &str, previews: Previews) -> bool {
     let ends_with = |name: &[u8]| {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)
     };
-    MANIFESTS.iter().any(|name| ends_with(name.as_bytes()))
+    manifests().any(|name| ends_with(name.as_bytes()))
         || previews.rust && ends_with(RUST_MANIFEST.as_bytes())
 }

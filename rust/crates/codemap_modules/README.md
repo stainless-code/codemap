@@ -65,6 +65,21 @@ When Nuxt builds an app, it writes an import of `useCart` into each file that ca
 
 `<LazyCart>` counts as an import that runs at once, although Nuxt loads it later, so a cycle through one is called `static`. elk has 4.
 
+## Aliases of Vite
+
+`resolve.alias` of a `vite.config.*` counts like `paths` of a tsconfig, for a name that no tsconfig leads anywhere (`tsconfig/vite.rs`). The config is the one beside the nearest `package.json`. Nobody runs it: `vite_aliases` of `codemap_js` reads what is written down, in an object or as `[{ find, replacement }]`:
+
+- `path.resolve(__dirname, "src")`, also with `import.meta.dirname`, and `fileURLToPath(new URL("./src", import.meta.url))`
+- `"/src"`, unless the config has a `root`
+
+**Everything else stays open,** and the answers name such imports as before: a variable, a regular expression, a plugin, `mergeConfig`, and a function that returns more than one config. Webpack, Vue CLI, Babel and Jest have aliases too, which nobody reads here.
+
+Of 344 public configs that a search for "resolve alias" on GitHub gave (31 December 2026), 106 name their sources (`@`, `~`, `src`) there and in no tsconfig. These forms cover 99 of them. The others are two variables, three templates around `path.resolve`, one `resolve("src")` and one `path.join`.
+
+**Checked on 31 December 2026** in three projects without a tsconfig, praeco (Vue), Financify and marketplace (React). Each gave the same imports, edges, uses and calls with its `vite.config.js` as with the same aliases in a tsconfig. Without either, 269 edges between files are missing in praeco, 78 in Financify and 25 in marketplace. 866 rounds of random edits, also of the aliases, gave the same rows as a new index. The time and memory of immich, directus and praeco stayed the same.
+
+If an alias changes, the index is made anew, as after a change of `paths`.
+
 ## The fingerprint
 
 Seven hashes with `:` between them. The next run compares them with its own.

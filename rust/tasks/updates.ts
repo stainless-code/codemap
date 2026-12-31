@@ -450,6 +450,10 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
       /(\.d|\.ios|\.native|\.web|\.gen)?\.[^./]+$/,
       ending,
     );
+    // `Card.vue.ts` has the twin `Card.vue/index.ts`, and nothing fits into a file.
+    if (statSync(at(dirname(twin)), { throwIfNoEntry: false })?.isFile()) {
+      return `${twin} (in a file)`;
+    }
     if (existsSync(at(twin))) rmSync(at(twin));
     else write(twin, "export const made0 = 1;\n");
     return twin;
