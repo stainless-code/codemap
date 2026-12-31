@@ -1,9 +1,13 @@
+use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use super::importables::{
+    Importable, find_conditional_imports, find_imports_in_components, find_imports_to_no_file,
+};
 use super::places::name_places;
 use super::{OutsideCaller, StepUse, WalkStep};
 use crate::place::Place;
@@ -56,6 +60,10 @@ pub struct NotChecked {
     pub imports_to_no_file: Vec<Imports>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_imports_to_no_file: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conditional_imports: Vec<ConditionalImports>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_conditional_imports: usize,
 }
 
 /// `.save` on something whose type nobody knows.
@@ -119,6 +127,16 @@ pub struct Imports {
     pub files: usize,
 }
 
+/// Imports that lead to the file only under a condition of a `package.json`.
+#[derive(Clone, Debug, JsonSchema, Serialize)]
+pub struct ConditionalImports {
+    pub name: String,
+    /// Such as `browser`.
+    pub condition: String,
+    pub first_import: String,
+    pub files: usize,
+}
+
 trait Named {
     fn name(&self) -> &str;
 }
@@ -132,7 +150,16 @@ macro_rules! named {
         })+
     };
 }
-named!(SameName, PassedOn, ModulePassedOn, OutsideCaller, Creator, OwnVersion, Imports);
+named!(
+    SameName,
+    PassedOn,
+    ModulePassedOn,
+    OutsideCaller,
+    Creator,
+    OwnVersion,
+    Imports,
+    ConditionalImports
+);
 
 /// Puts together what goes into the answer.
 pub(super) struct List<'a> {
@@ -167,6 +194,7 @@ impl<'a> List<'a> {
             && found.own_versions.is_empty()
             && found.in_components.is_empty()
             && found.imports_to_no_file.is_empty()
+            && found.conditional_imports.is_empty()
     }
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {
@@ -229,14 +257,41 @@ impl<'a> List<'a> {
         Ok(self.first_of(items.collect()))
     }
 
-    pub(super) fn in_components(&mut self, imports: &[StepUse]) {
+    /// Those behind which codemap sees no use. With `with_types`, also those that
+    /// only a type needs.
+    pub(super) fn unread_imports(
+        &mut self,
+        project: Option<&Config>,
+        importables: &[Importable],
+        with_types: bool,
+    ) -> rusqlite::Result<()> {
+        let in_components = find_imports_in_components(self.db, importables)?;
         (self.found.in_components, self.found.more_in_components) =
-            self.first_of(self.imports_by_name(imports));
+            self.first_of(self.imports_by_name(&in_components));
+        let to_no_file = find_imports_to_no_file(self.db, importables, with_types)?;
+        (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
+            self.first_of(self.imports_by_name(&to_no_file));
+        if let Some(project) = project {
+            let imports = find_conditional_imports(self.db, &project.root, importables)?;
+            self.conditional_imports(imports);
+        }
+        Ok(())
     }
 
-    pub(super) fn imports_to_no_file(&mut self, imports: &[StepUse]) {
-        (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
-            self.first_of(self.imports_by_name(imports));
+    fn conditional_imports(&mut self, imports: Vec<(String, StepUse)>) {
+        let mut by_condition: IndexMap<String, Vec<StepUse>> = IndexMap::new();
+        for (condition, import) in imports {
+            by_condition.entry(condition).or_default().push(import);
+        }
+        let mut items = Vec::new();
+        for (condition, imports) in by_condition {
+            items.extend(self.imports_by_name(&imports).into_iter().map(|found| {
+                let Imports { name, first_import, files } = found;
+                ConditionalImports { name, condition: condition.clone(), first_import, files }
+            }));
+        }
+        (self.found.conditional_imports, self.found.more_conditional_imports) =
+            self.first_of(items);
     }
 
     fn first_of<T: Named>(&self, mut items: Vec<T>) -> (Vec<T>, usize) {

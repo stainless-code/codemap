@@ -4,7 +4,7 @@
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
-use codemap_impact::{AskedFor, lost_imports};
+use codemap_impact::{AskedFor, lost_imports, uses_under_conditions};
 use codemap_mentions::{
     LookedFor, Problem, ScriptName, Way, find_configs, find_looked_for, find_name_mentions,
     find_script_names, find_word_mentions,
@@ -42,7 +42,8 @@ pub(super) fn fill(
     add_looked_for(db, config)?;
     add_configs(db, config)?;
     db.execute_batch(include_str!("uncertain_files.sql"))?;
-    add_lost_imports(db, config)?;
+    add_asked_for(db, "other_condition", uses_under_conditions(db, &config.root)?)?;
+    add_asked_for(db, "import_leads_nowhere", lost_imports(db, &codemap_index::modules(config))?)?;
     add_script_names(db, config, files)?;
     if !config.python {
         return Ok(());
@@ -87,12 +88,11 @@ fn add_configs(db: &Connection, config: &Config) -> Result<(), Problem> {
     Ok(())
 }
 
-fn add_lost_imports(db: &Connection, config: &Config) -> rusqlite::Result<()> {
-    let mut insert = db.prepare(
-        "INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
-    )?;
-    for AskedFor { path, name, seen_at } in lost_imports(db, &codemap_index::modules(config))? {
-        insert.execute((path, name, seen_at))?;
+fn add_asked_for(db: &Connection, why: &str, found: Vec<AskedFor>) -> rusqlite::Result<()> {
+    let mut insert =
+        db.prepare("INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', ?, ?)")?;
+    for AskedFor { path, name, seen_at } in found {
+        insert.execute((path, name, why, seen_at))?;
     }
     Ok(())
 }

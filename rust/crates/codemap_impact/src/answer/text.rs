@@ -198,22 +198,7 @@ fn not_checked(open: &NotChecked) -> String {
             one.name, one.place, one.calls, one.first_call
         )
     }));
-    lines.extend(open.in_components.iter().map(|one| {
-        format!(
-            "{}: imported by {} whose calls codemap doesn't read, first in {}",
-            one.name,
-            count(one.files, "file"),
-            one.first_import
-        )
-    }));
-    lines.extend(open.imports_to_no_file.iter().map(|one| {
-        format!(
-            "{}: imported by {} from a path that leads to no file, first in {}",
-            one.name,
-            count(one.files, "file"),
-            one.first_import
-        )
-    }));
+    lines.extend(unread_imports(open));
     let more = open.more_same_name
         + open.more_passed_on
         + open.more_module_passed_on
@@ -223,9 +208,40 @@ fn not_checked(open: &NotChecked) -> String {
         + open.more_creators
         + open.more_own_versions
         + open.more_in_components
-        + open.more_imports_to_no_file;
+        + open.more_imports_to_no_file
+        + open.more_conditional_imports;
     if more > 0 {
         lines.push(format!("and {more} more"));
     }
     lines.join("\n")
+}
+
+/// Imports behind which codemap sees no use.
+fn unread_imports(open: &NotChecked) -> impl Iterator<Item = String> {
+    let in_components = open.in_components.iter().map(|one| {
+        format!(
+            "{}: imported by {} whose calls codemap doesn't read, first in {}",
+            one.name,
+            count(one.files, "file"),
+            one.first_import
+        )
+    });
+    let to_no_file = open.imports_to_no_file.iter().map(|one| {
+        format!(
+            "{}: imported by {} from a path that leads to no file, first in {}",
+            one.name,
+            count(one.files, "file"),
+            one.first_import
+        )
+    });
+    let under_condition = open.conditional_imports.iter().map(|one| {
+        format!(
+            "{}: imported by {} only under the condition `{}`, first in {}",
+            one.name,
+            count(one.files, "file"),
+            one.condition,
+            one.first_import
+        )
+    });
+    in_components.chain(to_no_file).chain(under_condition)
 }

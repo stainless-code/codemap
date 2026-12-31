@@ -3712,6 +3712,17 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "conditional_imports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConditionalImports"
+          }
+        },
+        "more_conditional_imports": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
         }
       },
       "description": "Where a caller could hide, each list with the names of the target first."
@@ -3944,6 +3955,33 @@
         "first_import",
         "files"
       ]
+    },
+    "ConditionalImports": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "condition": {
+          "type": "string",
+          "description": "Such as `browser`."
+        },
+        "first_import": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "condition",
+        "first_import",
+        "files"
+      ],
+      "description": "Imports that lead to the file only under a condition of a `package.json`."
     },
     "StillNamed": {
       "type": "object",

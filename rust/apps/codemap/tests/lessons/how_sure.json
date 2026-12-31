@@ -490,5 +490,74 @@
         "is": ["one/parts/deep/a.tsx"]
       }
     ]
+  },
+  {
+    "name": "an import that leads to another file under a condition uses that one too",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"main\": \"./src/index.js\", \"workspaces\": [\"ui\"], \"imports\": {\"#state\": {\"types\": \"./src/client.js\", \"browser\": \"./src/client.js\", \"default\": \"./src/server.js\"}, \"#parts/*\": {\"browser\": {\"import\": \"./src/browser/*.js\"}, \"default\": \"./src/node/*.js\"}}}",
+      "src/index.js": "import { update } from \"#state\";\nimport { draw } from \"#parts/draw\";\nimport { Button } from \"@app/ui\";\nupdate(draw, Button);\n",
+      "src/client.js": "export { update } from \"./deep.js\";\nexport const other = 1;\n",
+      "src/deep.js": "export function update() {}\nexport function lost() {}\n",
+      "src/server.js": "export function update() {}\n",
+      "src/browser/draw.js": "export function draw() {}\n",
+      "src/browser/lost.js": "export function draw() {}\n",
+      "src/node/draw.js": "export function draw() {}\n",
+      "ui/package.json": "{\"name\": \"@app/ui\", \"private\": true, \"exports\": {\".\": {\"react-native\": \"./native.js\", \"default\": \"./web.js\"}}}",
+      "ui/native.js": "export const Button = 1;\n",
+      "ui/web.js": "export const Button = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why", "seen_at"],
+        "is": [
+          "src/browser/draw.js possibly other_condition src/index.js:2",
+          "src/browser/lost.js no no_use_found null"
+        ]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "name", "used", "why", "seen_at"],
+        "is": [
+          "src/browser/draw.js draw possibly other_condition src/index.js:2",
+          "src/browser/lost.js draw possibly file_not_imported null",
+          "src/client.js other possibly file_not_imported null",
+          "src/client.js update possibly other_condition src/index.js:1",
+          "src/deep.js lost no no_use_found null",
+          "src/deep.js update possibly other_condition src/index.js:1",
+          "ui/native.js Button possibly other_condition src/index.js:3"
+        ]
+      },
+      {
+        "recipe": "exported-functions-without-callers",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "name", "used", "why", "seen_at"],
+        "is": [
+          "src/browser/draw.js draw possibly other_condition src/index.js:2",
+          "src/browser/lost.js draw possibly file_not_imported null",
+          "src/deep.js lost no no_use_found null",
+          "src/deep.js update possibly other_condition src/index.js:1"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Docusaurus runs what is in the fence `mdx-code-block`, and nothing of any other fence",
+    "write": {
+      "package.json": "{\"name\": \"site\", \"private\": true, \"main\": \"index.js\"}",
+      "index.js": "import \"./docs/page.mdx\";\n",
+      "docs/page.mdx": "# Page\n\n```mdx-code-block\nimport { Card } from '../src/Card';\n\n<Card>\n```\n\nText\n\n```jsx\nimport { Shown } from '../src/Shown';\n```\n",
+      "src/Card.jsx": "export const Card = () => null;\n",
+      "src/Shown.jsx": "export const Shown = () => null;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path", "used"],
+        "is": ["src/Shown.jsx no"]
+      }
+    ]
   }
 ]

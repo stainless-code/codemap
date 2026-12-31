@@ -41,7 +41,7 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 25] = [
+const REASONS: [(&str, &str); 26] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that a public package, a framework or a command offers to others"),
     (
@@ -66,6 +66,7 @@ const REASONS: [(&str, &str); 25] = [
         "not_followed",
         "in a language, or behind a component file, whose names codemap doesn't follow",
     ),
+    ("other_condition", "that an import takes only under a condition such as `browser`"),
     ("package_without_start", "in packages of which codemap knows no start"),
     ("passed_on", "that a file passes on to nobody"),
     ("registered_by_base", "that their base class may register"),
