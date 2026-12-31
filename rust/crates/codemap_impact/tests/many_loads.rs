@@ -47,7 +47,6 @@ fn a_module_with_many_imports_is_looked_at_once() {
         files.push(("tools.py".to_owned(), tools));
         steps_in(&files)
     });
-    eprintln!("{few} -> {many}");
     assert!(many < few * 8, "{few} -> {many}");
 }
 
@@ -80,6 +79,6 @@ fn steps_in(files: &[(String, String)]) -> u32 {
         false
     };
     index.db.progress_handler(100, Some(count)).unwrap();
-    assert!(!all_module_object_uses(&index.db).unwrap().is_empty());
+    assert_ne!(all_module_object_uses(&index.db).unwrap(), [], "each project has some");
     steps.load(Ordering::Relaxed)
 }
