@@ -293,6 +293,11 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
 
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
+
 **Updates of packages**
 
 - **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.

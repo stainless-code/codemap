@@ -69,6 +69,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - codemap affected with an `exports` map > uses the source folder of a subpath: Without a build, `"lib"` leads to the source that its own condition names, `src/v3/index.ts`. So a change in `src/v4` doesn't reach the test that imports only `"lib"`.
 - codemap affected agrees with a full index > on imports without the extension of the file: `import "../src/theme"` doesn't lead to `theme.css`, because no tool tries that ending by default. The other three endings of the test are found.
+- codemap affected with an `exports` map > uses the source folder of a subpath: The same two tests. One comes later in the list now, because Rust knows an import that leads there directly.
 - codemap affected with an `exports` map > answers from a partial index that must not change: `affected` makes no index, so there is no partial index to answer from.
 
 ### src/cli/cmd-affected-summary.test.ts
@@ -78,6 +79,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected.test.ts
 
+- codemap affected — own-package name imports > finds the test when a custom condition hides the source entry: The same test, without `package_fallback`. Rust follows every condition of `exports`, so it knows the file and not only the package.
+- codemap affected — test_glob_only > counts the newer suffixes only with test_glob_only on: `a.test.mjs` is a test everywhere. Leaving it out loses a test that `node --test` runs.
 - codemap affected — unindexed repo (scoped indexing) > answers from a scoped index and reports partial coverage: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — --no-auto-index > refuses a partial index that does not cover the plan, without extending it: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — unindexed repo (scoped indexing) > runs affected from a scoped index: `affected` makes no index, so it reports none, or full coverage.

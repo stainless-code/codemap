@@ -3,5 +3,6 @@
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
 mod lessons;
+mod loaded_otherwise;
 mod package_updates;
 mod repository;

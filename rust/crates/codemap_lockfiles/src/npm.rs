@@ -5,7 +5,9 @@ use crate::{Builder, Id, Lock, Package, Ranges, Unreadable, parse_json, source};
 const MODULES: &str = "node_modules/";
 const ASKED: [&str; 4] =
     ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-const NEEDED: [&str; 3] = ["dependencies", "optionalDependencies", "peerDependencies"];
+/// `debug` only names `supports-color` in the last one, and loads it if it is there.
+const NEEDED: [&str; 4] =
+    ["dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta"];
 
 pub(crate) fn read(text: &str) -> Result<Lock, Unreadable> {
     let file = parse_json(text)?;
