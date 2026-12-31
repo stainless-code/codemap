@@ -111,6 +111,7 @@ fn a_list_that_leaves_out_a_use_is_not_called_complete() {
         }
     }
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     let db = open_current(&config, &need, &mut |_| ()).unwrap().db;
