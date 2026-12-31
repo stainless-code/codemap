@@ -18,11 +18,13 @@ struct Args {
     dry_run: bool,
     #[serde(default)]
     yes: bool,
+    #[serde(default)]
+    keep_export: bool,
     commit_message: Option<String>,
 }
 
 pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
-    let Args { from, to, dry_run, yes, commit_message } = read(args)?;
+    let Args { from, to, dry_run, yes, keep_export, commit_message } = read(args)?;
     check_consent(dry_run, yes)
         .map_err(|reason| Failure::new(400, format!("codemap move: {reason}")))?;
     let config = &call.config;
@@ -32,6 +34,7 @@ pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<An
         to: &to,
         mode: if dry_run { Mode::DryRun } else { Mode::Apply },
         commits: commit_message.is_some(),
+        keeps_export: keep_export,
     };
     // The end of the server waits for files that are being written.
     checkout.life.writing(|| {

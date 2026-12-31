@@ -60,7 +60,7 @@ impl Surroundings {
             .collect();
         variables.sort_unstable();
         Self {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: codemap_project::VERSION.to_owned(),
             config: settings_text(config),
             variables_hash: codemap_text::hash(&format!("{variables:?}")),
             git: find_git(),
@@ -178,6 +178,7 @@ fn save_to(unfinished: &Path, config: &Config, moment: &Moment) -> Option<()> {
 mod tests {
     use codemap_db::rusqlite::Connection;
     use codemap_disk::{Clock, noting, symlink_metadata};
+    use codemap_project::config::Overrides;
 
     use super::*;
     use crate::inspect::OfGit;
@@ -219,6 +220,36 @@ mod tests {
             let mut other = whole.clone();
             other[at] ^= 1 << (at % 8);
             assert!(read(&other).is_none(), "changed at {at}");
+        }
+    }
+
+    /// As after an update of the program: the project, the index and the memory of the
+    /// last look are as they were, but this version would make another index.
+    #[test]
+    fn an_index_of_another_version_is_not_taken_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let state_dir = folder.path().join(".codemap");
+        fs::create_dir(&state_dir).unwrap();
+        let settings = Overrides::default();
+        let config = Config::load(folder.path(), &state_dir, None, &settings, &mut |_| ()).unwrap();
+        let db = Connection::open(&config.database).unwrap();
+        codemap_db::create_tables(&db).unwrap();
+        for (version, is_taken) in [(codemap_db::SCHEMA_VERSION, true), ("1", false)] {
+            codemap_db::set_meta(&db, "schema_version", version).unwrap();
+            // What has just changed is never sure.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let clock = Clock::read(&folder.path().join("clock")).unwrap();
+            let (_, notes) = noting(|| symlink_metadata(&state_dir));
+            let places = Remembered::of(notes, clock).unwrap();
+            let seen = UpToDate {
+                index: Index::of(&db).unwrap(),
+                commit: String::new(),
+                churn: false,
+                git: OfGit { closed: Vec::new(), settings: None },
+            };
+            let names = state::names_of_others(&config.root, &config.state_dir);
+            let moment = Moment::new(settings_text(&config), seen, names, places);
+            assert_eq!(moment.open(&config).is_some(), is_taken, "{version}");
         }
     }
 }

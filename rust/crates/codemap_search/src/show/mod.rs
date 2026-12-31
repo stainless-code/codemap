@@ -162,7 +162,8 @@ impl Lookup {
                 .map(|query| Self::Query(query.below(root)))
                 .map_err(Invalid::Query),
             (Some(name), None) => Ok(Self::Name {
-                name,
+                // `#save`: the index has the names of private members without it.
+                name: name.strip_prefix('#').map(str::to_owned).unwrap_or(name),
                 kind: given(kind),
                 in_path: given(in_path).map(|path| below(root, &path)),
             }),

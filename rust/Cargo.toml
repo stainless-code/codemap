@@ -25,6 +25,7 @@ codemap_glob = { path = "crates/codemap_glob" }
 codemap_impact = { path = "crates/codemap_impact" }
 codemap_index = { path = "crates/codemap_index" }
 codemap_js = { path = "crates/codemap_js" }
+codemap_loads = { path = "crates/codemap_loads" }
 codemap_mentions = { path = "crates/codemap_mentions" }
 codemap_lockfiles = { path = "crates/codemap_lockfiles" }
 codemap_modules = { path = "crates/codemap_modules" }
@@ -56,7 +57,11 @@ memchr = "2"
 memory-stats = { version = "1", features = ["always_use_statm"] }
 notify = "9"
 # The version that oxc-parser 0.155.0 on npm is built from. Raise them together.
-oxc = { version = "=0.155.0", features = ["ast_visit", "serialize"] }
+oxc = { version = "=0.155.0", features = [
+  "ast_visit",
+  "semantic",
+  "serialize",
+] }
 oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
 oxc_estree = { version = "=0.155.0", features = ["serialize"] }
 # The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.

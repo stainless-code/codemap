@@ -9,19 +9,21 @@ use crate::strings::strings_in;
 
 /// A text such as `./setup.ts`, below `test`, `setupFiles`.
 #[derive(Debug)]
-pub(super) struct Setting<'a> {
-    pub(super) text: &'a str,
+pub(crate) struct Setting<'a> {
+    pub(crate) text: &'a str,
+    /// Where its quote is, in bytes.
+    pub(crate) start: usize,
     /// The outermost first. A bracket without a name has an empty one.
-    pub(super) keys: Vec<&'a str>,
+    pub(crate) keys: Vec<&'a str>,
 }
 
 impl Setting<'_> {
-    pub(super) fn is_below(&self, names: &[&str]) -> bool {
+    pub(crate) fn is_below(&self, names: &[&str]) -> bool {
         self.keys.iter().any(|key| names.contains(key))
     }
 }
 
-pub(super) fn settings_in(text: &str) -> Vec<Setting<'_>> {
+pub(crate) fn settings_in(text: &str) -> Vec<Setting<'_>> {
     // A comment, a key, or what opens, closes and ends a setting.
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"//[^\n]*|/\*(?s:.*?)\*/|([\w$]+)\s*:|[\[\]{}(),;]").expect("a valid pattern")
@@ -52,7 +54,7 @@ pub(super) fn settings_in(text: &str) -> Vec<Setting<'_>> {
         }
         let mut keys = around.clone();
         keys.push(key);
-        settings.push(Setting { text: found.text, keys });
+        settings.push(Setting { text: found.text, start: found.start, keys });
     }
     settings
 }
