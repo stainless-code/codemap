@@ -19,6 +19,7 @@ codemap_text.workspace = true
 memchr.workspace = true
 oxc.workspace = true
 oxc_data_structures.workspace = true
+oxc-htmlish-parser.workspace = true
 oxc_estree.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
