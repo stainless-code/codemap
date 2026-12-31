@@ -6,6 +6,7 @@ use ra_ap_syntax::TextRange;
 use ra_ap_syntax::ast::{self, AstNode, HasArgList};
 
 use crate::paths::{Name, joined};
+use crate::types::{as_text, from_inside};
 use crate::walk::Walk;
 
 /// `Some(store)` makes a value and runs nothing.
@@ -35,8 +36,13 @@ impl<'a> Walk<'a> {
         let caller = self.caller();
         let (caller, caller_path) = (caller.map(|(symbol, _)| symbol), self.path_of_caller());
         let first = callee.split(['.', ':']).next().unwrap_or_default();
-        let is_variable = !is_method && self.is_variable(first);
-        let own_class = (first == "Self" || first == "self").then(|| self.own_type()).flatten();
+        let is_local = !is_method
+            && if callee.contains("::") {
+                self.is_type_parameter(first)
+            } else {
+                self.local(first).is_some()
+            };
+        let own_class = matches!(first, "Self" | "self").then(|| self.own_type()).flatten();
         self.facts.calls.push(Call {
             caller,
             caller_name: caller.map_or("<module>", |symbol| self.facts.symbols[symbol].name),
@@ -46,7 +52,7 @@ impl<'a> Walk<'a> {
             end,
             args,
             is_method,
-            scope: (!is_variable).then_some(self.innermost().scope),
+            scope: (!is_local).then_some(self.innermost().scope),
             receiver: None,
             callee,
             is_fixture: false,
@@ -99,7 +105,16 @@ impl<'a> Walk<'a> {
         let (Some(object), Some(name)) = (call.receiver(), call.name_ref()) else { return };
         let args = call.arg_list().map(|list| list.args().count());
         let callee = format!("{}.{}", self.object(&object), self.name_of_ref(&name));
+        let receiver = self.value(&object).filter(|_| !self.is_of_pin(call));
+        let receiver = receiver.map(from_inside).filter(|way| !way.is_null());
+        let receiver = receiver.as_ref().and_then(as_text);
         self.add_call(callee, name.syntax().text_range(), args, true);
+        let is_of_pin = self.is_of_pin(call);
+        let call = self.facts.calls.last_mut().expect("it was just added");
+        call.receiver = receiver;
+        if is_of_pin {
+            call.own_class = None;
+        }
     }
 
     /// `self.core` of `self.core.find()`. Of a call only the last name: a long chain

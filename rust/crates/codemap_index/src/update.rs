@@ -9,7 +9,7 @@ use codemap_modules::{
     ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
     can_type_links_change, write_re_export_chains,
 };
-use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
+use codemap_names::{ChangedNames, Changes as NameChanges, Reach, RustBefore};
 use codemap_project::{Config, find_files, git};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -133,6 +133,7 @@ fn write(
     }
     let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
+    let rust = RustBefore::read(db, changes.paths().map(String::as_str))?;
     let Replaced { read, added, deleted, files, links } =
         replace_files(db, config, &changes, &projects, &mut names, session)?;
     let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
@@ -163,6 +164,8 @@ fn write(
     };
     if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+        let rust = (!is_moved).then_some(rust);
+        projects.link_rust_again(db, &modules, rust, &relinked.changed)?;
     }
     if !read.is_empty() || !deleted.is_empty() {
         copies::read_shared(db, config, &projects, &texts)?;

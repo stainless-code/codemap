@@ -133,6 +133,10 @@ impl codemap_python::Modules for SeenFrom<'_> {
     fn brings_module(&self, package: &str, name: &str) -> bool {
         self.project.brings_module(self.path, package, name)
     }
+
+    fn is_test_file(&self) -> bool {
+        self.project.modules.is_test_file(self.path)
+    }
 }
 
 #[cfg(test)]

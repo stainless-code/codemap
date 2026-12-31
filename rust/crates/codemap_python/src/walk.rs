@@ -19,6 +19,7 @@ use crate::imports::Modules;
 use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
 use crate::uses::{Places, names_of_outer_scopes};
+use crate::written::Typed;
 use codemap_facts::{Facts, RuntimeMarker, Scope, Try};
 
 /// The module, a class or a function around the walk.
@@ -44,6 +45,14 @@ pub(crate) struct Around<'a> {
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
     pub(crate) receiver: Option<&'a str>,
+    /// The names in it whose type is known. Those of a class are the attributes that its
+    /// methods give to `self`, and only its own methods use them.
+    pub(crate) typed: Vec<(&'a str, Typed)>,
+    pub(crate) parameters: Vec<&'a str>,
+    /// Names of a module or a class that get only one value.
+    pub(crate) values: Vec<&'a str>,
+    /// `store` and `self.item`, if the function asks `isinstance` about them.
+    pub(crate) checked: Vec<&'a str>,
     /// Parameters of its tests that `parametrize` gives a value.
     pub(crate) given: Vec<&'a str>,
 }
@@ -64,10 +73,10 @@ pub(crate) enum FileKind {
 }
 
 impl FileKind {
-    fn of(path: &str) -> Self {
+    fn of(path: &str, modules: &dyn Modules) -> Self {
         if path.rsplit('/').next().is_some_and(|name| name.starts_with("__init__.")) {
             Self::Package
-        } else if is_test_file(path) {
+        } else if is_test_file(path) || modules.is_test_file() {
             Self::Test
         } else {
             Self::Other
@@ -144,7 +153,7 @@ impl<'a> Walk<'a> {
             lambdas: 0,
             is_quoted: false,
             tests: Tests::default(),
-            file: FileKind::of(path),
+            file: FileKind::of(path, modules),
         };
         walk.push(AroundKind::Module, "module", "", None, (1, lines.count()));
         walk
@@ -154,6 +163,7 @@ impl<'a> Walk<'a> {
         self.tests = Tests::of(body);
         self.docstring_of(body);
         self.here().bound = Bound::of(body);
+        self.note_values(body);
         self.visit_body(body);
         self.add_exports(body, self.file == FileKind::Package);
         self.facts.has_side_effects = has_effects(body);
@@ -196,6 +206,10 @@ impl<'a> Walk<'a> {
             bound_so_far: Vec::new(),
             inner: Vec::new(),
             receiver: None,
+            typed: Vec::new(),
+            parameters: Vec::new(),
+            values: Vec::new(),
+            checked: Vec::new(),
             given: Vec::new(),
         });
     }

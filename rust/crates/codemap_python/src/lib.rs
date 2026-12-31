@@ -1,5 +1,6 @@
 //! Reads Python files: what they declare, call and import. See `README.md`.
 
+mod assigned;
 mod bound;
 mod calls;
 mod complexity;
@@ -9,6 +10,7 @@ mod docs;
 mod effects;
 mod fixtures;
 mod imports;
+mod layout;
 mod names;
 mod offers;
 mod outline;
@@ -19,6 +21,7 @@ mod symbols;
 mod tests;
 mod uses;
 mod walk;
+mod written;
 
 use codemap_db::rows::{Cell, Rows};
 use codemap_facts::{Extracted, Facts, ParseError};
@@ -28,10 +31,13 @@ use ruff_python_ast::token::{Token, TokenKind};
 use ruff_text_size::{Ranged, TextRange};
 
 pub use imports::{Modules, NoModules};
+pub use layout::{Layout, Statement, StatementKind, layout};
 pub use offers::names_of_module;
 pub use outline::outline;
 pub use statements::{ImportStatement, NamePlace, import_statements};
-pub use uses::{Imported, MemberUse, NameUse, Places, When, is_keyword, is_name, places};
+pub use uses::{
+    Imported, MemberUse, NameUse, Places, When, is_keyword, is_name, places, places_with_variables,
+};
 use walk::Walk;
 
 /// In `files.language`.

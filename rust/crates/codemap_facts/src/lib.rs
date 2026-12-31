@@ -4,11 +4,13 @@
 
 mod copied;
 mod rows;
+mod way;
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 pub use copied::TokenList;
+pub use way::Way;
 
 use codemap_text::{CloneTokens, Lines, Marker, Position, Tags, js};
 

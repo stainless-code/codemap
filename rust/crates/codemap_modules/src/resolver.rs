@@ -197,6 +197,11 @@ impl Resolver {
         self.language_of(file).is_some_and(|modules| modules.language().resolves_while_reading)
     }
 
+    /// See [`Language::has_edges_from_names`](crate::Language).
+    pub(crate) fn has_edges_from_names(&self, file: &str) -> bool {
+        self.language_of(file).is_some_and(|modules| modules.language().has_edges_from_names)
+    }
+
     /// Before the first import is resolved. Gives what the sources of each language
     /// say about modules, see [`LanguageModules::learn`].
     pub(crate) fn learn(&self, db: &Connection) -> rusqlite::Result<BTreeMap<&str, String>> {

@@ -313,6 +313,11 @@ impl PythonModules {
         self.roots.sources_around(around(file))
     }
 
+    /// Whether the settings of pytest name the file as one with tests.
+    pub fn is_test_file(&self, file: &str) -> bool {
+        self.roots.is_test_file(file)
+    }
+
     fn child(&self, package: &Found, name: &str) -> Option<Found> {
         match package {
             Found::Module(_) => None,
@@ -462,6 +467,16 @@ impl PythonModules {
         if source.is_some() && !self.is_package(folder) {
             // Of a script that somebody starts where it is.
             add(folder, false);
+        }
+        // `server/server.py` is started, and `server/utils/run.py` imports `utils.engine`.
+        // Nobody starts a file in a package that way, and below `src` a folder without an
+        // `__init__.py` is a package as well.
+        let mut above = if source.is_none() { folder } else { "" };
+        while !above.is_empty() {
+            if !self.is_package(above) {
+                add(above, false);
+            }
+            above = around(above);
         }
         starts
     }

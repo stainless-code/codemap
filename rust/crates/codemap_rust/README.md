@@ -1,6 +1,6 @@
 # codemap_rust
 
-Reads Rust files: what they declare, call and import. This is [level 1](../../../docs/plans/rust.md#levels-of-a-language). Which file a `use` leads to and what a name means in other files comes with level 2.
+Reads Rust files: what they declare, call and import. This is [level 1](../../../docs/plans/rust.md#levels-of-a-language). Which file a `use` leads to and what a name means in other files is the work of [`codemap_crates`](../codemap_crates/README.md).
 
 ```rust
 if is_rust(path) {
@@ -12,7 +12,7 @@ Only `codemap_index` calls this crate, through [`languages.rs`](../codemap_index
 
 **A preview.** Rust files are only read with `"rust": true` in the config. The setting isn't documented until version 1, so a project without it keeps its index as it is.
 
-**Until level 2,** nobody follows the imports and names of these files. `impact`, `affected` and the recipes about imports say so, and the lists of unused things leave Rust out.
+**The lists of unused things leave Rust out,** and say so. `cargo check` knows what a crate doesn't use itself.
 
 **No code of a project runs,** and neither do Cargo, the compiler or a macro.
 

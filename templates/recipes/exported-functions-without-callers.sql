@@ -137,27 +137,44 @@ whole_modules(file_path, name, module) AS MATERIALIZED (
   WHERE is_re_export = 1 AND name != '*'
     AND re_export_imported_name IS NULL AND re_export_resolved_path IS NOT NULL
 ),
+-- Behind `export * as x from "./helpers"`, `taken` knows what somebody takes from `x`.
+-- If nobody can tell that, it can be all that is in there.
+taken_whole(module, name, why, place) AS MATERIALIZED (
+  SELECT DISTINCT ifnull(c.to_file, t.module), iif(c.to_file IS NULL, t.name, '*'),
+    iif(c.to_file IS NOT NULL AND t.why = 'file_not_imported', 'passed_on', t.why), t.place
+  FROM taken t
+  CROSS JOIN (SELECT 0 AS behind UNION ALL SELECT 1) w
+  LEFT JOIN re_export_chains c ON w.behind = 1 AND t.why IS NOT NULL AND c.to_name = '*'
+    AND c.from_file = t.module AND t.name IN (c.from_name, '*')
+  WHERE w.behind = 0 OR c.to_file IS NOT NULL
+),
 taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why,
     iif(t.why = 'file_not_imported', NULL, t.place)
-  FROM taken t
+  FROM taken_whole t
   CROSS JOIN exports e ON e.file_path = t.module AND t.name IN (e.name, '*')
   UNION
   SELECT c.to_file, c.to_name, iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
-  FROM taken t
+  FROM taken_whole t
   CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
   UNION
-  SELECT o.file_path, COALESCE(o.re_export_imported_name, o.name),
+  SELECT o.file_path, o.name,
     iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
   FROM (
-    SELECT module, name, why, place FROM taken
+    SELECT module, name, why, place FROM taken_whole
     UNION
     SELECT c.to_file, c.to_name, t.why, t.place
-    FROM taken t
+    FROM taken_whole t
     CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
   ) t
   CROSS JOIN whole_modules w ON w.file_path = t.module AND t.name IN (w.name, '*')
-  CROSS JOIN exports o ON o.file_path = w.module
+  -- What the module has, and what it passes on.
+  CROSS JOIN (
+    SELECT file_path AS module, file_path, COALESCE(re_export_imported_name, name) AS name
+    FROM exports
+    UNION ALL
+    SELECT from_file, to_file, to_name FROM re_export_chains
+  ) o ON o.module = w.module
   WHERE t.why IS NOT NULL
 ),
 -- `import(path)`, and nobody knows the path. It can lead to files of its package.
@@ -186,10 +203,10 @@ asked_for AS MATERIALIZED (
 ),
 -- A call of a name that leads nowhere.
 open_calls AS MATERIALIZED (
-  SELECT callee_name AS name, MIN(file_path || ':' || line_start) AS place
+  SELECT callee_name AS name, file_path GLOB '*.go' AS is_go, MIN(file_path || ':' || line_start) AS place
   FROM calls
   WHERE callee_resolution_kind = 'unresolved' AND provenance IS NOT 'creates'
-  GROUP BY callee_name
+  GROUP BY callee_name, is_go
 ),
 -- Files that name a function without a call: they import it, or pass it on.
 named(module, name, place) AS MATERIALIZED (
@@ -253,7 +270,7 @@ uncalled AS MATERIALIZED (
   FROM symbols s
   CROSS JOIN params p
   LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
-  LEFT JOIN open_calls o ON o.name = s.name AND s.file_path NOT GLOB '*.go'
+  LEFT JOIN open_calls o ON o.name = s.name AND o.is_go = (s.file_path GLOB '*.go')
   LEFT JOIN coverage c
     ON  c.file_path  = s.file_path
     AND c.name       = s.name
@@ -276,6 +293,8 @@ uncalled AS MATERIALIZED (
       AND (s.name GLOB 'Test*' OR s.name GLOB 'Benchmark*' OR s.name GLOB 'Fuzz*' OR s.name GLOB 'Example*'))
     AND (s.file_path, s.name) NOT IN (SELECT file_path, name FROM twins_in_use)
     AND s.file_path NOT GLOB '*.pyi'
+    -- Nobody has compared the list with another judge yet.
+    AND s.file_path NOT GLOB '*.rs'
     AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
     AND p.file_path IN ('', s.file_path)

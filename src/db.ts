@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 72;
+export const SCHEMA_VERSION = 77;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -312,7 +312,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod', 'given')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -356,7 +356,8 @@ export function createTables(db: CodemapDatabase) {
       -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
       -- resolved literal import(). Composite PK keeps one row per pair and
       -- static edges insert first, so they win collisions (INSERT OR IGNORE).
-      -- 'package' for two files of one package in Go, which need no import.
+      -- 'package' for two files that need no import: of one package in Go, or in Rust
+      -- a type and an impl of it in another file.
       kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic', 'package')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;
@@ -516,7 +517,7 @@ export function createTables(db: CodemapDatabase) {
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -1173,10 +1174,14 @@ built_in(path) AS (
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
 
+    -- A file that was read as a whole has a symbol for the component it is.
     CREATE VIEW IF NOT EXISTS import_only_files AS
-    SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
+    SELECT path FROM files f WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()})
+      AND NOT EXISTS (
+        SELECT 1 FROM symbols s WHERE s.file_path = f.path AND s.kind = 'component'
+      );
 
     CREATE VIEW IF NOT EXISTS unlinked_files AS
     WITH RECURSIVE linked(path) AS (
@@ -1189,7 +1194,8 @@ built_in(path) AS (
       SELECT file_path FROM package_entries
       WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in NOT GLOB '*/*')
       UNION
-      SELECT path FROM import_only_files
+      -- Frameworks and plugins find components by their folder.
+      SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()})
       UNION
       -- TypeScript reads declarations, and pages load public files by URL.
       SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
@@ -1298,6 +1304,8 @@ export function createBaseIndexes(db: CodemapDatabase) {
     -- Every update reads all of them, and hardly any symbol is one.
     CREATE INDEX IF NOT EXISTS idx_symbols_namespaces ON symbols(scope_local_id, file_path) WHERE kind = 'namespace';
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+    -- Says which component files were read as a whole. Empty in most projects.
+    CREATE INDEX IF NOT EXISTS idx_symbols_components ON symbols(kind, file_path) WHERE kind = 'component';
 
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;
@@ -1309,9 +1317,13 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_imports_source ON imports(source, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_resolved ON imports(resolved_path, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
+    -- Every update reads them. Empty without Nuxt.
+    CREATE INDEX IF NOT EXISTS idx_imports_given ON imports(kind, file_path) WHERE kind = 'given';
 
     CREATE INDEX IF NOT EXISTS idx_exports_name ON exports(name, file_path, kind, is_default);
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);
+    CREATE INDEX IF NOT EXISTS idx_exports_local_line ON exports(file_path, local_line)
+      WHERE local_line <> line_start;
     CREATE INDEX IF NOT EXISTS idx_exports_re_export ON exports(is_re_export, file_path);
 
     CREATE INDEX IF NOT EXISTS idx_components_file ON components(file_path, name);
@@ -1373,6 +1385,8 @@ export function createBaseIndexes(db: CodemapDatabase) {
 
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported ON import_specifiers(imported_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_file ON import_specifiers(file_path, line);
+    CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported_line ON import_specifiers(file_path, imported_line)
+      WHERE imported_line <> line;
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_import ON import_specifiers(import_id) WHERE import_id IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_name, file_path);

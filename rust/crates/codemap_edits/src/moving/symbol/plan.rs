@@ -3,7 +3,7 @@
 use codemap_modules::split_ending;
 use codemap_project::{Config, git, paths};
 
-use super::super::plan::refuse;
+use super::super::plan::{check_language, refuse};
 use crate::Problem;
 use crate::ask::Ask;
 use crate::target::Root;
@@ -73,7 +73,8 @@ impl Plan {
                 ));
             }
         }
-        check_language(&from, &to)?;
+        check_language(ask, &from)?;
+        check_same_language(&from, &to)?;
         for name in symbols {
             check_no_member(ask, &from, name)?;
         }
@@ -126,7 +127,16 @@ fn language_of(path: &str) -> Option<Language> {
     })
 }
 
-fn check_language(from: &str, to: &str) -> Result<(), Problem> {
+fn check_same_language(from: &str, to: &str) -> Result<(), Problem> {
+    let is_python = |path: &str| path.rsplit_once('.').is_some_and(|(_, ending)| ending == "py");
+    if is_python(from) && is_python(to) {
+        return Ok(());
+    }
+    if is_python(from) || is_python(to) {
+        return refuse(format!(
+            "{from} and {to} aren't in the same language, so a symbol can't move between them."
+        ));
+    }
     let (Some(old), Some(new)) = (language_of(from), language_of(to)) else {
         let file = if language_of(from).is_some() { to } else { from };
         return refuse(format!(

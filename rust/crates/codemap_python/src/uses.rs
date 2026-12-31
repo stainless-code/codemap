@@ -4,7 +4,9 @@ use std::ops::Range;
 
 use codemap_text::Lines;
 use ruff_python_ast::token::TokenKind;
-use ruff_python_ast::{Alias, Expr, ExprAttribute, Identifier, Pattern, PySourceType, Stmt};
+use ruff_python_ast::{
+    Alias, Expr, ExprAttribute, Identifier, Parameters, Pattern, PySourceType, Stmt,
+};
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::bound::How;
@@ -27,6 +29,8 @@ pub struct Places {
     pub texts: Vec<Range<usize>>,
     /// Calls that ask for a name of the file that they put together.
     pub computed: Vec<Range<usize>>,
+    /// Also names that only a function knows.
+    has_variables: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,17 +82,23 @@ pub struct Imported {
 
 /// Nothing for a file with a syntax error.
 pub fn places(source: &str, path: &str) -> Option<Places> {
-    depth::with_stack(source, || read(source, path)).flatten()
+    depth::with_stack(source, || read(source, path, false)).flatten()
 }
 
-fn read(source: &str, path: &str) -> Option<Places> {
+/// The same with parameters and variables of functions, but not those of a lambda or a
+/// comprehension.
+pub fn places_with_variables(source: &str, path: &str) -> Option<Places> {
+    depth::with_stack(source, || read(source, path, true)).flatten()
+}
+
+fn read(source: &str, path: &str, has_variables: bool) -> Option<Places> {
     let parsed = ruff_python_parser::parse_unchecked_source(source, PySourceType::Python);
     if !parsed.errors().is_empty() {
         return None;
     }
     let lines = Lines::of(source);
     let mut walk = Walk::new(source, path, &lines, &NoModules);
-    walk.places = Some(Places::default());
+    walk.places = Some(Places { has_variables, ..Places::default() });
     walk.module(parsed.suite());
     for token in parsed.tokens().iter().filter(|token| token.kind() == TokenKind::Comment) {
         walk.note_type_comment(range(token.range()));
@@ -157,12 +167,27 @@ pub(crate) fn range(range: TextRange) -> Range<usize> {
 
 impl Walk<'_> {
     pub(crate) fn note_name(&mut self, name: &str, place: TextRange, is_bound: bool) {
-        if self.places.is_none() || self.search(name) == Search::Variable {
+        let Some(places) = &self.places else { return };
+        let is_left_out = if places.has_variables {
+            self.is_of_inner(name)
+        } else {
+            self.search(name) == Search::Variable
+        };
+        if is_left_out {
             return;
         }
         let (scope, when) = (self.scope_of(name, is_bound), self.when());
         if let Some(places) = &mut self.places {
             places.names.push(NameUse { place: range(place), scope, is_bound, when });
+        }
+    }
+
+    /// The function is the innermost thing around.
+    pub(crate) fn note_parameters(&mut self, parameters: &Parameters) {
+        if self.places.as_ref().is_some_and(|places| places.has_variables) {
+            for parameter in parameters {
+                self.note_declared(parameter.name());
+            }
         }
     }
 
@@ -444,6 +469,17 @@ mod tests {
             let when: Vec<String> = names.map(|name| format!("{:?}", name.when)).collect();
             assert_eq!(when.join(" "), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn variables_have_the_scope_of_their_function() {
+        let source = "def f(save, x=save):\n  save = save\n  [save for save in x]\n  def g(): save\n  lambda save: save\nsave\n";
+        let places = places_with_variables(source, "a.py").unwrap();
+        let names = places.names.iter().filter(|name| &source[name.place.clone()] == "save");
+        let shown: Vec<String> = names
+            .map(|name| format!("{}:{:?}", name.place.start, name.scope.unwrap_or(9)))
+            .collect();
+        assert_eq!(shown, ["6:1", "14:9", "23:1", "30:1", "69:1", "94:9"]);
     }
 
     #[test]

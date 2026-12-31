@@ -515,7 +515,11 @@ impl Signatures<'_> {
             };
             (self.index.go.package_of(target)?, import.name)
         } else {
-            (self.index.go.package_of(file)?, written)
+            let behind = self.index.go.dot_imported(file, written).iter();
+            let mut behind = behind.filter_map(|import| self.index.go.package_of(import.target?));
+            let own = self.index.go.package_of(file)?;
+            let is_own = self.types.by_name.contains_key(&(own, written));
+            (if is_own { own } else { behind.next().unwrap_or(own) }, written)
         };
         let types = self.types;
         let Some(&place) = types.by_name.get(&(package, name)).and_then(|all| all.first()) else {

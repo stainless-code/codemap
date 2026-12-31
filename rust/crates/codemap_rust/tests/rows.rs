@@ -1,19 +1,10 @@
 //! What a small file becomes. Whole projects are in `scripts/known-answers/rust`.
 
-use codemap_db::rows::{Read, Rows, Table};
-use codemap_rust::{extract, outline};
+mod reading;
 
-/// The values of each row, with `-` for none.
-fn rows<const N: usize>(source: &str, table: Table, columns: [&str; N]) -> Vec<String> {
-    let mut rows = Rows::default();
-    let place = rows.text("src/a.rs");
-    extract(source, &mut rows, place, false);
-    let shown = |value: Read| {
-        let text = value.text().map(ToOwned::to_owned);
-        text.or_else(|| value.number().map(|one| one.to_string())).unwrap_or_else(|| "-".to_owned())
-    };
-    rows.read(table, columns).map(|row| row.map(shown).join(" ")).collect()
-}
+use codemap_db::rows::{Rows, Table};
+use codemap_rust::{extract, outline};
+use reading::rows;
 
 /// The code in a function, and what its calls look like.
 fn calls_in(body: &str) -> Vec<String> {
@@ -235,6 +226,7 @@ use serde;
 use Trait as _;
 extern crate alloc as heap;
 mod store;
+#[macro_use]
 #[path = 'linux.rs']
 pub mod os;
 mod inner {
@@ -258,10 +250,10 @@ mod inner {
         "Trait import [\"Trait as _\"] 8",
         "alloc import [\"alloc as heap\"] 9",
         "mod store mod [] 10",
-        "#[path = \"linux.rs\"] mod os mod [] 12",
-        "self::Point import [\"Point\"] 14",
-        "super::up import [\"up\"] 15",
-        "mod inner::deep mod [] 16",
+        "#[macro_use] #[path = \"linux.rs\"] mod os mod [] 13",
+        "self::Point import [\"Point\"] 15",
+        "super::up import [\"up\"] 16",
+        "mod inner::deep mod [] 17",
     ];
     assert_eq!(rows(&source, Table::Imports, columns), expected);
     let names = ["imported_name", "local_name", "kind", "column_start"];
@@ -292,8 +284,8 @@ fn a_path_names_a_module_too() {
 #[test]
 fn names_of_the_module_are_noted_and_variables_are_not() {
     let source = r"
-impl Store {
-    fn put<T: Clone>(&mut self, given: crate::Item<T>, at: u8) -> Vec<Self> {
+impl<K> Store<K> {
+    fn put<T: Clone>(&mut self, given: crate::Item<T>, at: K) -> Vec<Self> {
         let local = given;
         self.last = local.get(KEY);
         other.first = helper(at);
@@ -386,6 +378,8 @@ fn a_variable_hides_what_has_its_name() {
     }
     for seen in [
         "helper()",
+        // A variable is no part of a path.
+        "let one = given; one::helper(one); helper()",
         // Its own value is read before the name is there.
         "let helper = helper();",
         "if let Some(helper) = given {} helper()",
@@ -395,6 +389,15 @@ fn a_variable_hides_what_has_its_name() {
     ] {
         assert_eq!(scope_of(seen).as_deref(), Some("1"), "{seen}");
     }
+}
+
+/// `Pin` has some methods of its own.
+#[test]
+fn the_class_of_self_is_known_where_it_is_the_object() {
+    let source = "impl A {\n    fn a(&self) { self.b(); Self::c(); self.d.e(); }\n    fn b(self: Pin<&mut Self>) { self.get_mut(); self.b(); }\n    fn c() { a.b() }\n}\n";
+    let found = rows(source, Table::Calls, ["callee_name", "this_class_scope_id"]);
+    let expected = ["self.b 1", "Self::c 1", "self.d.e 1", "self.get_mut -", "self.b 1", "a.b -"];
+    assert_eq!(found, expected);
 }
 
 /// Only the macro knows what becomes of it, but most take code.

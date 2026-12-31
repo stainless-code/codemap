@@ -1,11 +1,13 @@
 //! Goes through a file once and writes down what it finds.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use codemap_facts::{Facts, RuntimeMarker, Scope};
 use codemap_text::{Lines, Position, count};
 use ra_ap_syntax::{SyntaxKind, SyntaxNode, TextRange, ast, ast::AstNode};
 use rustc_hash::{FxHashMap, FxHashSet};
+use serde_json::Value;
 
 use crate::complexity::Complexity;
 use crate::docs::is_comment;
@@ -24,12 +26,12 @@ pub(crate) struct Around<'a> {
     pub(crate) reach: Option<Reach>,
 }
 
-/// What a name in a function means.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What a name in a function means, and what is known about it: see `types.rs`.
+#[derive(Clone)]
 pub(crate) enum Local {
-    Variable,
-    /// `T` of `fn save<T>()`
-    TypeParameter,
+    Variable(Option<Rc<Value>>),
+    /// `T` of `fn save<T: Matcher>()`
+    TypeParameter(Option<Rc<Value>>),
 }
 
 pub(crate) struct Walk<'a> {
@@ -40,6 +42,9 @@ pub(crate) struct Walk<'a> {
     pub(crate) around: Vec<Around<'a>>,
     /// The names of all functions and blocks that are open, the innermost last.
     pub(crate) locals: Vec<(&'a str, Local)>,
+    /// The first name of the path that brings a type: `std` for `use std::sync::Mutex`,
+    /// and `crate` for one of the file.
+    pub(crate) origins: FxHashMap<&'a str, &'a str>,
     /// `mod tests { … }`: the modules of the file that are open.
     pub(crate) modules: Vec<&'a str>,
     /// Where the text of the current tree begins in the file. What stands in a macro
@@ -51,6 +56,8 @@ pub(crate) struct Walk<'a> {
     pub(crate) named_paths: FxHashSet<String>,
     /// Left of a `=`
     pub(crate) is_write: bool,
+    /// In a function with `self: Pin<&mut Self>`.
+    pub(crate) is_pinned: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -61,17 +68,20 @@ impl<'a> Walk<'a> {
             facts: Facts::default(),
             around: Vec::new(),
             locals: Vec::new(),
+            origins: FxHashMap::default(),
             modules: Vec::new(),
             start: 0,
             macros: 0,
             named_paths: FxHashSet::default(),
             is_write: false,
+            is_pinned: false,
         };
         walk.push("module", None, None, (1, lines.count()));
         walk
     }
 
     pub(crate) fn file(mut self, root: &SyntaxNode) -> Facts<'a> {
+        self.find_origins(root);
         self.children(root);
         self.find_types();
         self.facts
@@ -184,8 +194,8 @@ impl<'a> Walk<'a> {
     }
 
     /// Nothing for a name that isn't one of the function.
-    pub(crate) fn local(&self, name: &str) -> Option<Local> {
-        self.locals.iter().rev().find(|(local, _)| *local == name).map(|&(_, local)| local)
+    pub(crate) fn local(&self, name: &str) -> Option<&Local> {
+        self.locals.iter().rev().find(|(local, _)| *local == name).map(|(_, local)| local)
     }
 
     /// The names that `read` binds end with it.
@@ -236,7 +246,9 @@ impl<'a> Walk<'a> {
                 }
                 // The words of an attribute belong to its item, and the rest names nothing.
                 SyntaxKind::ATTR | SyntaxKind::VISIBILITY => {}
-                kind if ast::Pat::can_cast(kind) => self.pattern(node),
+                kind if ast::Pat::can_cast(kind) => {
+                    self.pattern(&ast::Pat::cast(node.clone()).expect("asked for its kind"), None);
+                }
                 _ => self.children(node),
             }
         }

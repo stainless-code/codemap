@@ -185,9 +185,15 @@ impl Go {
             let file = row.file(0, texts)?;
             let local = row.text(1)?;
             let target = row.optional_file(3, texts)?;
-            let package = local.split('.').next().unwrap_or(local);
-            let package = texts.name(package);
-            *self.imported_packages.entry((file, package)).or_default() |= target.is_some();
+            // `Help` of `import . "x"` has no package in front.
+            let package = match local.split_once('.') {
+                Some((package, _)) => Some(package),
+                None => (row.text(2)? == "*").then_some(local),
+            };
+            if let Some(package) = package {
+                let package = texts.name(package);
+                *self.imported_packages.entry((file, package)).or_default() |= target.is_some();
+            }
             let import = Import { target, name: row.name(2, texts)?, source: row.name(4, texts)? };
             self.imports.entry((file, row.name(1, texts)?)).or_default().push(import);
         }
@@ -250,6 +256,23 @@ impl Go {
         self.imports.get(&(file, written)).map(Vec::as_slice)
     }
 
+    /// What a name without a package in front can be, if the file has an `import . "x"`.
+    pub(crate) fn dot_imported(&self, file: File, name: Name) -> &[Import] {
+        let imports = self.imported(file, name).unwrap_or_default();
+        // `store` of an `import "x/store"` that the file doesn't use has the same shape.
+        if imports.iter().any(|import| import.name != name) { &[] } else { imports }
+    }
+
+    /// The declarations that a name without a package in front can mean: those of the own
+    /// package, or of one behind an `import . "x"`.
+    pub(crate) fn meant(&self, file: File, name: Name) -> Vec<&Declared> {
+        let own = self.declared(file, name);
+        if !own.is_empty() {
+            return own;
+        }
+        self.dot_imported(file, name).iter().flat_map(|&one| self.behind(file, one)).collect()
+    }
+
     /// The declarations behind an import. Only the tests beside a package also see what
     /// its own tests declare: `export_test.go` of `store` for those of `store_test`.
     pub(crate) fn behind(&self, file: File, import: Import) -> Vec<&Declared> {
@@ -279,10 +302,13 @@ impl Go {
     }
 
     /// The types that it has without a name.
-    pub(crate) fn embedded(&self, typ: (File, Name)) -> &[Embedded] {
-        let Some(package) = self.package_of(typ.0) else { return &[] };
+    pub(crate) fn embedded(&self, typ: (File, Name)) -> Vec<Embedded> {
+        let Some(package) = self.package_of(typ.0) else { return Vec::new() };
         self.look(package);
-        self.embedded.get(&(package, typ.1)).map_or(&[], Vec::as_slice)
+        let mut all = self.embedded.get(&(package, typ.1)).cloned().unwrap_or_default();
+        // An update may have loaded a later file first.
+        all.sort_by_key(|(file, _)| *file);
+        all
     }
 }
 
@@ -301,11 +327,14 @@ impl Index {
                 None => Binding::Outside,
             };
         }
-        if let Some(declared) = self.go.declared(file, name).first() {
+        if let Some(declared) = self.go.meant(file, name).first() {
             return match self.symbol_of(declared, name) {
                 Some(symbol) if declared.file == file => Binding::SameFile(symbol),
                 symbol => Binding::Imported(symbol),
             };
+        }
+        if !self.go.dot_imported(file, name).is_empty() {
+            return Binding::Outside;
         }
         match self.go.imported_package(file, name) {
             Some(true) => Binding::Imported(None),

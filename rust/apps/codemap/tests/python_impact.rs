@@ -110,3 +110,27 @@ fn something_that_a_list_does_not_call_unused() {
     let files: Vec<_> = files.into_iter().chain([published]).collect();
     check(&files, &[("lost", Some("others can install the package that pyproject.toml builds"))]);
 }
+
+/// The link leads to the method of the type that is written, and another one runs.
+#[test]
+fn a_value_of_a_class_below_the_written_type() {
+    let files = [
+        (
+            "stores.py",
+            "class Store:\n    def save(self): pass\nclass Fast(Store):\n    def save(self): pass\n",
+        ),
+        (
+            "app.py",
+            "from stores import Fast, Store\ndef run():\n    store: Store = Fast()\n    store.save()\n",
+        ),
+    ];
+    let expected = "1 caller calls an interface or a base class of it and may run another class";
+    check(&files, &[("Store.save", None), ("Fast.save", None)]);
+    let (_folder, root) = project::make(true);
+    for (path, text) in files.iter().chain(&[(".codemap/config.json", r#"{"python":true}"#)]) {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), text).unwrap();
+    }
+    let answer = codemap(&root, &["impact", "Fast.save", "--direction", "up"]).out;
+    assert!(answer.contains(expected) && answer.contains("4 run"), "{answer}");
+}

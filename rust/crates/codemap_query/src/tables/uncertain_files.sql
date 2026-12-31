@@ -37,6 +37,18 @@ FROM exports e CROSS JOIN files f ON f.path = e.file_path
 WHERE e.name IN ('setup', 'teardown', 'globalSetup', 'globalTeardown')
   AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');
 
+-- Kysely, Knex and Umzug run them from each file of such a folder. If nobody imports the
+-- file, that says enough, but a test can import one of the two.
+INSERT OR IGNORE INTO temp.uncertain_uses
+SELECT e.file_path, e.name, 'possibly', 'loaded_by_computed_name', NULL
+FROM exports e CROSS JOIN files f ON f.path = e.file_path
+WHERE e.name IN ('up', 'down') AND '/' || e.file_path GLOB '*[/_-]migrations/*'
+  AND EXISTS (
+    SELECT 1 FROM dependencies d CROSS JOIN test_files t ON t.path = d.from_path
+    WHERE d.to_path = e.file_path
+  )
+  AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');
+
 -- A package that others install begins in a file that nothing in the project is. So
 -- nobody can tell which of its exports it offers, nor which of its files (`*`) it
 -- needs. For its other entries that doesn't matter as much: nobody imports the source

@@ -262,7 +262,7 @@ fn find_manifests(
         let names = if config.previews.is_any() {
             "**/*"
         } else {
-            "**/{package.json,tsconfig.json,deno.json,deno.jsonc}"
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,Cargo.toml}"
         };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
         found.retain(|path| is_manifest(path, config.previews));
@@ -276,6 +276,7 @@ fn find_manifests(
     manifests
 }
 
+const RUST_MANIFEST: &str = "Cargo.toml";
 const MANIFESTS: [&str; 4] = ["package.json", "tsconfig.json", DENO_CONFIGS[0], DENO_CONFIGS[1]];
 
 fn is_manifest(path: &str, previews: Previews) -> bool {
@@ -284,7 +285,9 @@ fn is_manifest(path: &str, previews: Previews) -> bool {
 }
 
 fn is_manifest_of_preview(path: &str, previews: Previews) -> bool {
-    previews.python && is_python_manifest(path) || previews.go && is_go_manifest(path)
+    previews.python && is_python_manifest(path)
+        || previews.go && is_go_manifest(path)
+        || previews.rust && path.rsplit('/').next() == Some(RUST_MANIFEST)
 }
 
 /// Git may spell the name differently than the disk.
@@ -297,4 +300,5 @@ fn may_be_manifest(path: &str, previews: Previews) -> bool {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)
     };
     MANIFESTS.iter().any(|name| ends_with(name.as_bytes()))
+        || previews.rust && ends_with(RUST_MANIFEST.as_bytes())
 }

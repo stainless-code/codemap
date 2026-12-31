@@ -199,10 +199,10 @@ const LESSONS: &[Lesson] = &[
     Lesson { number: 12, files: &[
         ("models.py", "class Thing:\n    def visible(self): pass\n"),
         ("a.py", "from models import Thing as ThingModel\ndef f(row: ThingModel):\n    row.visible()\n"),
-    ], asks: &[(CALLS, &["f row.visible -> ?"])] },
+    ], asks: &[(CALLS, &["f row.visible -> models.py Thing.visible"])] },
     Lesson { number: 22, files: &[
         ("a.py", "class Base:\n    def step(self): ...\nclass A(Base):\n    def step(self): ...\ndef run(s: Base):\n    s.step()\n"),
-    ], asks: &[(CALLS, &["run s.step -> ?"])] },
+    ], asks: &[(CALLS, &["run s.step -> a.py Base.step"])] },
     Lesson { number: 33, files: &[
         ("tool.py", "print(1)\n"),
         ("lost.py", "def lost(): pass\n"), ("near.py", ""),
@@ -285,6 +285,22 @@ fn an_edited_test_is_affected() {
     let (_folder, root) = project(&[("tests/test_x.py", "def test_x():\n    assert False\n")]);
     let affected = codemap(&root, &["affected", "tests/test_x.py", "--json"]).out;
     assert_eq!(affected, "[{\"test_path\":\"tests/test_x.py\",\"impact_depth\":0}]\n");
+}
+
+/// <https://docs.pytest.org/en/stable/reference/reference.html#confval-python_files>
+#[test]
+fn the_settings_of_pytest_say_what_a_test_is() {
+    let (_folder, root) = project(&[
+        ("setup.cfg", "[tool:pytest]\npython_files = check_*.py\n    *_checks.py\n"),
+        ("check_a.py", "import shop\ndef test_a(): shop.sell()\n"),
+        ("more_checks.py", "import shop\ndef test_b(): shop.sell()\n"),
+        ("other.py", "import shop\ndef test_c(): shop.sell()\n"),
+        ("shop.py", "def sell(): pass\n"),
+    ]);
+    let affected = || codemap(&root, &["affected", "shop.py"]).out;
+    assert_eq!(affected(), "check_a.py\t(depth 1)\nmore_checks.py\t(depth 1)\n");
+    write(&root, "setup.cfg", "[tool:pytest]\npython_files = other.py\n");
+    assert_eq!(affected(), "other.py\t(depth 1)\n");
 }
 
 #[test]

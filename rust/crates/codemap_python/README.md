@@ -26,7 +26,7 @@ if is_python(path, first_line) {
 - **What the file starts or changes:** `runtime_markers` has the `kind` `main` for `if __name__ == "__main__":`, `sys-path` for a folder that it adds to `sys.path`, `kept-import` for an import that is there on purpose (in a `with pytest.raises(…)`, with `# noqa: F401`, or as `import a as a`), and `own-names` where it asks for its own names by one that it puts together, `globals()[name]` or `eval(text)`. `files.has_side_effects` is 1 if a file calls something at its top level, gives a function to a decorator that may keep it, or changes a value of something else.
 - **Names in texts:** `globals()["save"]`, `getattr(sys.modules[__name__], "save")` and the names in `exec("save()")` are uses like any other.
 - **Files loaded by their place:** `spec_from_file_location`, `SourceFileLoader` and `runpy.run_path` are in `dynamic_imports` with the path from the root, `/tools/run.py`, if it is a plain one or starts at `__file__`. What the code takes from a module that it loads this way, or with `import_module`, isn't followed: `mod.plug()` is no caller of `plug`, and the lists of unused things say `handed_on`.
-- **Tests:** functions and classes of pytest, and classes of unittest, which are those with a base that ends in `TestCase`. `@skip` counts as skipped, `@skipIf` and `@skipUnless…` as conditional.
+- **Tests:** functions and classes of pytest, and classes of unittest, which are those with a base that ends in `TestCase`. Files with tests are `test_*.py`, `*_test.py`, `tests.py`, everything in a folder `tests`, and what `python_files` and `testpaths` in the settings of pytest name. `@skip` counts as skipped, `@skipIf` and `@skipUnless…` as conditional.
 - **Notes** such as `TODO:` count in comments and docstrings, not in other strings.
 - **Complexity** follows the rules for JavaScript. `elif`, `except`, each `for` and `if` of a comprehension, each `case` but `case _`, and each `and` and `or` are one more way. Cognitive complexity counts `elif` and `else` once, however deep they are. A function in another one counts for itself.
 - **Copied code:** names, words and values are tokens. Brackets, commas and line ends are in the list, but don't count towards `minTokens`. Docstrings are left out. Two functions have the same `body_hash` if only names, values, annotations and docstrings differ.
@@ -37,6 +37,7 @@ Codemap runs no Python and reads no environment. It looks where Python would loo
 
 1. A relative import counts from its own package.
 2. A full name: first the folder where the importing file would be started, which is the one above its outermost package, then the folders that the manifests name, `src/`, and the root. Manifests are `pyproject.toml` (setuptools, Hatch, Poetry, PDM, uv, pytest), `setup.cfg`, `setup.py`, `pytest.ini` and `tox.ini`.
+   Last come the folders above the file, the innermost first, but none with an `__init__.py`, and none if the file is below a folder of sources such as `src/`. So `server/utils/run.py` finds `utils.engine` in `server/`, although nothing says that somebody starts `server/server.py`.
 3. In each folder a package goes before a module, and a module before a folder without an `__init__.py`. Folders of one name in several places are one package.
 4. The standard library goes before a folder without code, and before an own module of the same name unless Python starts beside it. Nothing hides what is built into Python, such as `sys`.
 5. A name that the project doesn't have is a package that is installed. A relative one, or one below a package of the project, is missing.
@@ -54,7 +55,7 @@ These rules were tried out with Python 3.13. Names that a `.py` makes only when 
 
 ## Which test gets which fixture
 
-As pytest looks for it: the class, the file, each `conftest.py` from the inside out, plugins of the project that `pytest_plugins` names. One that nobody in the project has is of an installed plugin. A fixture that asks for its own name means the next one outside. `affected` follows that, and a changed `conftest.py` or `__init__.py` also reaches everything that Python or pytest loads after it. The answer says how many of the chosen tests come only from there.
+As pytest looks for it: the class, the file, each `conftest.py` from the inside out, plugins of the project that `pytest_plugins` names, and those that such a plugin names in turn. One that nobody in the project has is of an installed plugin. A fixture that asks for its own name means the next one outside. `affected` follows that, and a changed `conftest.py` or `__init__.py` also reaches everything that Python or pytest loads after it. The answer says how many of the chosen tests come only from there.
 
 ## What nobody uses
 
@@ -62,7 +63,7 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 
 - **Its own file uses it:** then the name is only counted, because in Python every name at the top of a module can be imported, and that alone says nothing. With one exception: if it is in `__all__`, that entry can go, and `why` says `only_in_all`.
 - **A decorator** may keep what it gets, except those that are known to give it back, such as `@cache`.
-- **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word counts behind a module in the same call, `get_class("checkout.forms", "Address")`, and there the end of the module's name is enough. Alone, it counts if it can hardly mean something else, such as `"ParentApp"` or `"page_size"`, but not `"remove"`, and for a module outside of a package that nobody imports: `extensions = ["mydocs"]`. Whoever loads a module by its name reads its settings too, also those that it takes with `import *`. `settings.PAGE_SIZE` may mean any `PAGE_SIZE`.
+- **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word counts behind a module in the same call, `get_class("checkout.forms", "Address")`, and there the end of the module's name is enough. So it is as the only thing that a call gets, `load("core.tools")`, and behind a dot, `__import__(package + ".core.tools")`. In a text with code, for `python -c`, `from app.tools import clean` names `clean`. Alone, it counts if it can hardly mean something else, such as `"ParentApp"` or `"page_size"`, but not `"remove"`, and for a module outside of a package that nobody imports: `extensions = ["mydocs"]`. Whoever loads a module by its name reads its settings too, also those that it takes with `import *`. `settings.PAGE_SIZE` may mean any `PAGE_SIZE`.
 - **From outside:** `[project.scripts]` and other entry points, a script that the build runs, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `includeme` of Pyramid, `application` in a `wsgi.py`, the settings of Sphinx, `setup(app)` of an extension that `extensions` names, with the packages around it, and the benchmarks in the `benchmark_dir` of an `asv.conf.json`.
 - **A library:** others can use every name of a package that they install, so all of them are `unknown`, apart from those with a `_` in the path and from tests. Every new application can be built like a package too, so [other signs](../../../templates/recipes/unimported-exports.md#is-it-a-public-package) decide: [`published.rs`](../codemap_query/src/tables/published.rs).
 - **`_name`:** nobody outside of the project should use it, and unlike a public name it is in no list if its own file does.
@@ -93,9 +94,9 @@ Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes
 | `public-api`, `deprecated-symbols`                                                                                                                 | Yes, with `__all__`, `@deprecated("…")` and `.. deprecated::`                                                                                              |
 | `show`, `search`, `find-references`, `find-symbol-references`, `find-by-param-type`, `find-decorator-usage`, `env-var-audit`, sizes, copies, tests | Yes                                                                                                                                                        |
 | `changes`                                                                                                                                          | **No.** It says how many Python files it didn't compare                                                                                                    |
-| `rename`                                                                                                                                           | Yes, for functions, classes and variables of a module. Members of classes and fixtures are refused                                                         |
+| `rename`                                                                                                                                           | Yes, for functions, classes and variables of a module, and for fixtures of pytest. Members of classes are refused                                          |
 | `apply`, `migrate-deprecated`, `migrate-import-source`, `rename-preview`                                                                           | **No.** They don't edit Python yet, and say so                                                                                                             |
-| `move`                                                                                                                                             | Yes. It corrects the imports, and lists names of modules in texts, such as `"app.tasks.clean"`.                                                            |
+| `move`                                                                                                                                             | Yes. It corrects the imports, and lists names of modules in texts, such as `"app.tasks.clean"`. `move app/a.py#save app/b.py` moves a declaration          |
 | `package-usage`, `package-mismatches`                                                                                                              | **No.** They are about packages of npm, and say so                                                                                                         |
 | `find-jsx-usages`, `migrate-jsx-prop`, `visibility-tags`                                                                                           | They are about things that Python doesn't have                                                                                                             |
 
@@ -103,27 +104,60 @@ Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes
 
 **A module that no path leads to.** `import util` stays open if codemap can't tell which folder a file adds to `sys.path`, and then neither `impact` nor `affected` names the file `util.py`. A rule by the name alone would be wrong more often than right: in ten projects, 23 files add a folder, and of their imports that lead nowhere, those that fit a file by name were `django`, `pytest`, `types` and `pandas`.
 
-**What stays open without types.** `x.save()` on a parameter, or on a variable of a function, leads to no method. `impact` names such places as possible callers. An annotation that names one class would be enough for many of them. That is level 3.
+**What stays open without types.** `x.save()` leads to its method if the code says what `x` is: an annotation, `x = Store()`, `isinstance(x, Store)`, or a call whose result has a written type. For all other objects, `impact` names such places as possible callers.
 
 ## What it costs
 
-Django, 2,900 files in Python, on a busy Mac Studio in December 2026. Level 1 only reads the files, level 2 also links them. Medians of 5 runs of each, by turns, with the lowest and the highest.
+On a busy Mac Studio, 31 December 2026. Django has 2,900 files in Python: medians of 5 runs, with the lowest and the highest.
 
-|                        |          Level 1 |          Level 2 |
-| ---------------------- | ---------------: | ---------------: |
-| New index, computing   |  3.6 s (2.8–3.9) |  6.4 s (4.6–7.2) |
-| New index, most memory | 171 MB (168–173) | 247 MB (228–271) |
-| After an edit          | 0.28 s (0.2–0.3) | 0.34 s (0.3–0.4) |
+|                        |             Django |
+| ---------------------- | -----------------: |
+| New index, computing   |    5.8 s (4.3–6.2) |
+| New index, most memory |   420 MB (408–441) |
+| After an edit          | 0.33 s (0.29–0.39) |
+| Size of the index      |             165 MB |
 
-A project without the setting pays nothing: in six projects in TypeScript with 5 million rows, every row is the same, and so are the times.
+A project without Python pays nothing: in six projects in TypeScript with 5 million rows, every row is the same with and without the setting, and so are the times.
+
+In mixed projects, without Python and with it, one run each:
+
+| Project       | JavaScript and TypeScript | Python |    Computing |        Memory |         Index |
+| ------------- | ------------------------: | -----: | -----------: | ------------: | ------------: |
+| wger          |                         3 |    795 | 0.1 to 0.6 s |  30 to 115 MB |    1 to 25 MB |
+| netbox        |                        61 |  1,310 | 0.1 to 2.0 s |  50 to 343 MB |   2 to 106 MB |
+| warehouse     |                        86 |    949 | 0.1 to 1.0 s |  44 to 212 MB |    3 to 52 MB |
+| openlibrary   |                       459 |    845 | 0.7 to 1.8 s | 133 to 287 MB |   28 to 88 MB |
+| paperless-ngx |                       475 |    449 | 0.6 to 1.3 s | 156 to 261 MB |   32 to 73 MB |
+| dispatch      |                       588 |    717 | 0.2 to 0.7 s |  56 to 129 MB |    8 to 33 MB |
+| mealie        |                       602 |    734 | 0.3 to 0.9 s |  73 to 164 MB |   13 to 50 MB |
+| frappe        |                     2,393 |  2,271 | 2.3 to 4.8 s | 363 to 519 MB | 117 to 245 MB |
+
+## On by default
+
+A proposal, as of 31 December 2026. Python is behind the setting `python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
+
+| The bar                                    | Measured                                                                                                                         | Holds             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `impact`: 98 % right                       | A judge who didn't build it compared 336 uses: none was missing without a word. 100 new names are next                           | So far            |
+| `affected`: no test missing without a word | 1,519 of 1,519 tests                                                                                                             | Yes               |
+| Lists of unused code: 95 % right           | 10 projects that no rule was made for: 673 of 673 unused imports, but only 303 of 361 other rows. The causes of all 58 are fixed | **Not yet shown** |
+| How much the lists miss                    | Of the names that are written nowhere else, `unimported-exports` showed 189 and kept back about 250 as `possibly` or `unknown`   | Known             |
+| An update is a new index                   | 282 random steps with written types in six projects, and 608 before, half of them updates: no difference                         | Yes               |
+| It costs nothing where it isn't used       | See above                                                                                                                        | Yes               |
+
+**What doesn't hold yet.** The lists were 84 % right in the last round. Whether the fixes are enough, only ten new projects can say.
+
+**What would change for people:**
+
+- **Gates can turn red** without a change of the code. In dispatch, `unimported-exports` goes from 0 to 135 rows and `circular-imports` from 0 to 45, in frappe the cycles go from 69 to 526. Whoever has a baseline needs a new one. So it belongs in the notes of the release, with the setting that turns Python off.
+- **The answers for JavaScript stay the same,** apart from a few rows that get more exact: `"desk/desktop_layout.py"` in a text no longer counts as a use of the `desktop_layout.js` beside it.
+- **The first index takes longer,** and the index gets larger, as the table shows.
 
 ## What is next
 
-As of 31 December 2026, measured against [when a language is done](../../../docs/plans/rust.md#when-a-language-is-done):
-
-1. **What the lists hide.** A name that is written nowhere else is `no`, also if a text names its module, as long as other code than tests imports the module and the name is no class with a base. In 23 projects that adds 17 rows, all of them right when read by hand. Four of these are from a project that wasn't read before the rule was made, so this says little yet about others. A module that is handed on still hides everything in it.
-2. **On without a setting.** In ten mixed projects a new index takes 0.2 to 2.4 s more computing and up to 200 MB more memory.
-3. **Written types:** `s.repo.save()` with `repo: Repo` leads to one method. The design is on the branch `rust/written-types`.
+1. The outside judge's 100 names for `impact`, and ten new projects for the lists.
+2. **What the lists hide.** The largest groups: 81 names in scripts that nobody imports, and 77 whose module a text names, 58 of them by one line in the settings of mypy. They are `possibly`, which is true, only less useful. A script can be read by a tool that asks for a name, so a rule for them has to be compared with new projects first. A module that is handed on (`setattr(server, …)`) hides everything in it, too.
+3. **`changes`, `apply` and the migrations** don't read Python yet, and say so.
 
 ## The parser
 
