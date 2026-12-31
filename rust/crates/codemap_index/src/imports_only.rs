@@ -16,9 +16,10 @@ use crate::languages::{SourceFile, language_of};
 use crate::pool::{Finished, Pool, Work};
 use crate::python::PythonProject;
 use crate::read::{first_line, read_text, time_limit};
+use crate::rows::add_loads;
 
 /// An index in memory of these files of the project, with nothing but the files,
-/// their imports, `dependencies` and `test_suites`. Files that can't be read are
+/// their imports, `dependencies`, `file_loads` and `test_suites`. Files that can't be read are
 /// left out.
 pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, Problem> {
     Ok(read_imports_until(config, paths, &|| false)?.expect("nothing ends it"))
@@ -92,6 +93,7 @@ impl Work for Files {
             };
             language.add_imports_and_tests(&file, &mut rows, place);
         }
+        add_loads(&mut rows, path, &source);
         Some(rows)
     }
 }

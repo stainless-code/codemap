@@ -2,24 +2,26 @@
 //! compare times. See "A question to a server" in `README.md`.
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_disk::{Clock, Notes, Remembered, noting};
+use codemap_disk::{Clock, Folders, Notes, Remembered, noting};
 use codemap_project::{Config, git, paths, state};
 use serde::{Deserialize, Serialize};
 
 use crate::Problem;
 use crate::hand_over::HandOver;
+use crate::inspect::OfGit;
+use crate::on_disk;
 use crate::open::{Need, open};
 use crate::read::modified;
 
 /// To measure it there.
 const ALSO_ON_WINDOWS: &str = "CODEMAP_REMEMBER";
 
-/// Nothing is written: after a restart, the first question looks.
+/// The first question goes by what lies on the disk, see `on_disk.rs`.
 ///
 /// Only one question at a time looks or compares. Those that come meanwhile share the
 /// next one, because the one that goes on may have missed an edit from before them.
@@ -32,6 +34,8 @@ pub struct Memory {
 
 #[derive(Debug, Default)]
 struct Last {
+    /// Whether somebody has looked for one on the disk.
+    has_loaded: bool,
     moment: Option<Arc<Moment>>,
     found: Option<Found>,
 }
@@ -60,17 +64,13 @@ impl Found {
 
 /// A moment in which the index was up to date.
 #[derive(Debug)]
-struct Moment {
-    /// All settings, as a text.
-    config: String,
-    /// Whether that includes the churn.
-    churn: bool,
-    /// `""` without one.
-    commit: String,
-    index: Index,
-    names_in_state_dir: Vec<String>,
+pub(crate) struct Moment {
+    /// See [`settings_text`].
+    pub(crate) config: String,
+    pub(crate) seen: UpToDate,
+    pub(crate) names_in_state_dir: Vec<String>,
     /// Everything else that the look depended on.
-    places: Remembered,
+    pub(crate) places: Remembered,
     /// What Git lists, once somebody has asked. Nothing without a repository.
     files: OnceLock<Option<Vec<String>>>,
 }
@@ -98,25 +98,19 @@ impl KnownFiles {
     }
 }
 
-/// What tells one state of the index from another. Every run changes some of it.
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub(crate) struct Index {
-    meta: Vec<(String, String)>,
-    files: (i64, Option<i64>),
-}
+/// What tells one state of the index from another: each run changes `run`, and whoever
+/// stores something else changes its own.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct Index(Vec<(String, String)>);
 
 impl Index {
     pub(crate) fn of(db: &Connection) -> rusqlite::Result<Self> {
         // This one is long, and never the only one that changes.
-        let meta = "SELECT key, value FROM meta WHERE key <> 'import_folders' ORDER BY key";
-        let files = "SELECT count(*), max(indexed_at) FROM files";
-        Ok(Self {
-            meta: db
-                .prepare_cached(meta)?
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<Result<_, _>>()?,
-            files: db.query_row(files, [], |row| Ok((row.get(0)?, row.get(1)?)))?,
-        })
+        let sql = "SELECT key, value FROM meta WHERE key <> 'import_folders' ORDER BY key";
+        let mut meta = db.prepare_cached(sql)?;
+        meta.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 }
 
@@ -129,12 +123,19 @@ pub(crate) struct Before {
 }
 
 /// An index for which a look has found nothing to do.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct UpToDate {
     pub(crate) index: Index,
+    /// `""` without one.
     pub(crate) commit: String,
     /// Whether that includes the churn.
     pub(crate) churn: bool,
+    pub(crate) git: OfGit,
+}
+
+/// All settings, but not when somebody has read them.
+pub(crate) fn settings_text(config: &Config) -> String {
+    format!("{:?}", Config { loaded_at: 0, ..config.clone() })
 }
 
 impl Before {
@@ -146,22 +147,17 @@ impl Before {
     }
 
     /// Nothing if anything that the look depended on may have changed since.
-    fn remember(self, mut notes: Notes, seen: UpToDate, config: &Config) -> Option<Moment> {
+    pub(crate) fn remember(
+        self,
+        mut notes: Notes,
+        seen: UpToDate,
+        config: &Config,
+    ) -> Option<Moment> {
         let Self { names_in_state_dir, clock } = self;
         notes.forget(&config.state_dir);
         let places = Remembered::of(notes, clock?)?;
-        let UpToDate { index, commit, churn } = seen;
-        (names_in_state_dir == state::names_of_others(&config.root, &config.state_dir)).then(|| {
-            Moment {
-                config: format!("{config:?}"),
-                churn,
-                commit,
-                index,
-                names_in_state_dir,
-                places,
-                files: OnceLock::new(),
-            }
-        })
+        let is_same = names_in_state_dir == state::names_of_others(&config.root, &config.state_dir);
+        is_same.then(|| Moment::new(settings_text(config), seen, names_in_state_dir, places))
     }
 }
 
@@ -177,15 +173,19 @@ impl Memory {
         &self,
         config: &Config,
         need: &Need,
-        look: impl FnOnce() -> Result<Option<(Connection, String)>, Problem>,
+        look: impl FnOnce(Option<&Moment>) -> Result<Option<Seen>, Problem>,
     ) -> Result<Option<Current>, Problem> {
-        let current = |(db, commit), moment| Current { db, commit, files: KnownFiles(moment) };
+        let current = |db, commit, moment| Current { db, commit, files: KnownFiles(moment) };
         if !is_possible_here() {
-            return Ok(look()?.map(|seen| current(seen, None)));
+            return Ok(look(None)?.map(|seen| current(seen.db, seen.commit, None)));
         }
-        let settings = format!("{config:?}");
+        let settings = settings_text(config);
         let arrived = self.begun.load(Ordering::SeqCst);
         let mut last = self.last();
+        if !last.has_loaded {
+            last.has_loaded = true;
+            last.moment = on_disk::load(config).map(Arc::new);
+        }
         let known = last.moment.clone();
         if let Some(found) = &last.found
             && found.counts_for(arrived, &settings, need.churn)
@@ -196,21 +196,21 @@ impl Memory {
             if let Some(moment) = &known
                 && let Some(db) = moment.open(config)
             {
-                return Ok(Some(current((db, moment.commit.clone()), known)));
+                return Ok(Some(current(db, moment.seen.commit.clone(), known)));
             }
         }
         let number = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
         let found =
             |churn, is_current| Some(Found { number, config: settings.clone(), churn, is_current });
-        if let Some(moment) = known
+        if let Some(moment) = &known
             && moment.config == settings
-            && (moment.churn || !need.churn)
+            && (moment.seen.churn || !need.churn)
             && let Some(db) = moment.open(config)
         {
             let changed = moment.places.changed();
             if changed.is_empty() {
-                last.found = found(moment.churn, true);
-                return Ok(Some(current((db, moment.commit.clone()), Some(moment))));
+                last.found = found(moment.seen.churn, true);
+                return Ok(Some(current(db, moment.seen.commit.clone(), known)));
             }
             // The run that follows looks for itself.
             if has_another_time(&db, config, &changed).unwrap_or(false) {
@@ -219,22 +219,25 @@ impl Memory {
             }
         }
         let before = Before::now(config);
-        let (seen, notes) = noting(look);
-        let Some((db, commit)) = seen? else {
+        let (seen, notes) = noting(|| look(known.as_deref()));
+        let Some(Seen { db, commit, git }) = seen? else {
             last.found = found(need.churn, false);
             return Ok(None);
         };
         // A damaged index is for whoever reads it to notice.
         let moment = Index::of(&db).ok().and_then(|index| {
-            let seen = UpToDate { index, commit: commit.clone(), churn: need.churn };
+            let seen = UpToDate { index, commit: commit.clone(), churn: need.churn, git };
             before.remember(notes, seen, config).map(Arc::new)
         });
-        if moment.is_some() {
+        if let Some(moment) = &moment {
             last.found = found(need.churn, true);
-            last.moment.clone_from(&moment);
+            last.moment = Some(Arc::clone(moment));
         }
         drop(last);
-        Ok(Some(current((db, commit), moment)))
+        if let Some(moment) = &moment {
+            on_disk::save(config, moment);
+        }
+        Ok(Some(current(db, commit, moment)))
     }
 
     fn last(&self) -> MutexGuard<'_, Last> {
@@ -248,23 +251,61 @@ impl Memory {
         if let Some((before, notes, seen)) = HandOver::read(handed)
             && let Some(moment) = before.remember(notes, seen, config)
         {
-            *self.last() = Last { moment: Some(Arc::new(moment)), found: None };
+            let mut last = self.last();
+            (last.moment, last.found) = (Some(Arc::new(moment)), None);
         }
     }
 
     /// A run had nothing to do, although a file has another time: somebody wrote it as
     /// it was. The next question has to look, or it would start such a run again.
     pub fn forget(&self) {
-        *self.last() = Last::default();
+        let mut last = self.last();
+        (last.moment, last.found) = (None, None);
     }
 }
 
+/// What a look has found, if there is nothing to do.
+pub(crate) struct Seen {
+    pub(crate) db: Connection,
+    pub(crate) commit: String,
+    pub(crate) git: OfGit,
+}
+
 impl Moment {
+    pub(crate) const fn new(
+        config: String,
+        seen: UpToDate,
+        names_in_state_dir: Vec<String>,
+        places: Remembered,
+    ) -> Self {
+        Self { config, seen, names_in_state_dir, places, files: OnceLock::new() }
+    }
+
+    /// The index, if a look would find nothing to do now either.
+    pub(crate) fn recall(&self, config: &Config, need: &Need) -> Option<Connection> {
+        let db = if self.seen.churn || !need.churn { self.open(config) } else { None }?;
+        self.places.is_same().then_some(db)
+    }
+
+    /// Those that a look with these settings can go by. If Git lists nothing in other
+    /// folders now, one that nobody has read may count.
+    pub(crate) fn folders(&self, config: &Config, closed: &[String]) -> Option<Folders<'_>> {
+        let is_usable = !self.places.has_left_out()
+            && self.seen.git.closed == closed
+            && self.config == settings_text(config);
+        is_usable.then(|| self.places.folders())
+    }
+
+    /// The files that Git would name for its settings now, too.
+    pub(crate) fn settings_of_git(&self) -> Option<&[PathBuf]> {
+        self.seen.git.settings.as_deref().filter(|files| self.places.are_same(files))
+    }
+
     /// The index, if it is as it was. Whether the files are, `places` says.
     fn open(&self, config: &Config) -> Option<Connection> {
         // From here on, the index stays as it is for this connection.
         let db = open(&config.database).ok()?;
-        let is_same = Index::of(&db).ok()? == self.index
+        let is_same = Index::of(&db).ok()? == self.seen.index
             && state::names_of_others(&config.root, &config.state_dir) == self.names_in_state_dir;
         is_same.then_some(db)
     }

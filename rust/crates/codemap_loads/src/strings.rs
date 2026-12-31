@@ -3,15 +3,29 @@
 
 /// A text in quotes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Quoted<'a> {
+pub struct Quoted<'a> {
     /// Where the quote is, in bytes.
-    pub(crate) start: usize,
-    pub(crate) text: &'a str,
+    pub start: usize,
+    pub text: &'a str,
+}
+
+impl Quoted<'_> {
+    /// So far a call and its brackets can begin before a text.
+    pub(crate) const BEFORE: usize = 200;
+
+    /// What stands before it, as far as somebody has to look.
+    pub fn before<'a>(&self, source: &'a str) -> &'a str {
+        let mut from = self.start.saturating_sub(Self::BEFORE);
+        while !source.is_char_boundary(from) {
+            from += 1;
+        }
+        &source[from..self.start]
+    }
 }
 
 /// Those that stand in no comment, on one line. In a template, `${…}` is part of
 /// the text.
-pub(crate) fn strings_in(source: &str) -> impl Iterator<Item = Quoted<'_>> {
+pub fn strings_in(source: &str) -> impl Iterator<Item = Quoted<'_>> {
     let bytes = source.as_bytes();
     let mut at = 0;
     std::iter::from_fn(move || {

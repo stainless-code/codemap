@@ -1,6 +1,6 @@
 //! What Git knows about a project at one moment.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use codemap_disk::both;
@@ -34,6 +34,8 @@ pub struct GitTree {
     /// Folders in which Git lists nothing: those that it ignores, and other
     /// repositories. Nothing if it didn't say which.
     pub closed: Option<Vec<String>>,
+    /// The files on which its settings depend, if somebody has asked.
+    pub settings: Option<Vec<PathBuf>>,
     /// Each `package.json`, `tsconfig.json`, `deno.json` and `deno.jsonc` of the
     /// project.
     pub manifests: Option<Vec<String>>,
@@ -150,6 +152,7 @@ impl GitTree {
             dirty,
             unwatched: Some(unwatched),
             closed: Some(closed_folders),
+            settings: None,
             manifests: Some(manifests),
         })
     }
@@ -165,6 +168,7 @@ impl GitTree {
             dirty,
             unwatched: None,
             closed: None,
+            settings: None,
             manifests: None,
         })
     }

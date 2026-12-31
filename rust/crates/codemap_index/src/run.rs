@@ -200,6 +200,9 @@ fn end(
         report_coverage(&indexed.coverage, &mut session);
     }
     session.report_phases();
+    if indexed.mode == Mode::Full {
+        open::look_for_next_command(config);
+    }
     if indexed.files > 0 || indexed.deleted > 0 || indexed.mode == Mode::Full {
         let db = codemap_db::open_read_only(&config.database)?;
         report_end(&db, indexed, started.elapsed(), &mut session)?;

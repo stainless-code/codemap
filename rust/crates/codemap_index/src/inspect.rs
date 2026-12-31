@@ -1,14 +1,20 @@
 //! Whether the index still says what the files say.
 
+use std::path::PathBuf;
+
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_disk::noting;
 use codemap_modules::{Fingerprint, ResolverInputs};
 use codemap_project::{
-    Config, GitTree, git, look_at_files_of_git, look_at_folders, look_at_settings_of_git,
+    Config, GitTree, git, look_at_files_of_git, look_at_folders, look_at_known_settings,
+    look_at_settings_of_git,
 };
 use rustc_hash::FxHashSet;
+use serde::{Deserialize, Serialize};
 
 use crate::changes::{self, Changes, Look};
+use crate::memory::Moment;
 use crate::{fingerprint, now, settings};
 
 #[derive(Debug)]
@@ -92,29 +98,45 @@ pub(crate) fn inspect(
     config: &Config,
     needs_churn: bool,
 ) -> rusqlite::Result<State> {
-    inspect_with(db, config, needs_churn, None).map(|(state, _)| state)
+    inspect_with(db, config, needs_churn, None, None).map(|(state, _)| state)
 }
 
-/// `known` is what Git has just said, if nothing has changed since. Then somebody else
-/// notes the folders. Gives what Git said.
+/// `known_tree` is what Git has just said, if nothing has changed since. Then somebody else
+/// notes the folders. `earlier` is a look from before. Gives what Git said.
 pub(crate) fn inspect_with(
     db: &Connection,
     config: &Config,
     needs_churn: bool,
-    known: Option<GitTree>,
+    known_tree: Option<GitTree>,
+    earlier: Option<&Moment>,
 ) -> rusqlite::Result<(State, Option<GitTree>)> {
-    let has_noted = known.is_some();
-    let (Ok(snapshot), tree) = look_with(db, config, known)? else {
-        return Ok((State::Unusable, None));
+    let has_noted = known_tree.is_some();
+    // Git works for a while, and names the same folders as before nearly always.
+    let guess = earlier.filter(|_| codemap_disk::is_noting() && !has_noted);
+    let guess = guess.and_then(|earlier| {
+        let closed = &earlier.seen.git.closed;
+        Some((closed, earlier.folders(config, closed)?))
+    });
+    let (folders, looked) = match &guess {
+        Some((closed, known)) => codemap_disk::both(
+            || Some(noting(|| look_at_folders(config, closed, Some(known))).1),
+            || look_with(db, config, known_tree, earlier),
+        ),
+        None => (None, look_with(db, config, known_tree, earlier)),
     };
+    let (Ok(snapshot), tree) = looked? else { return Ok((State::Unusable, None)) };
     let stored = snapshot.stored.as_ref();
     let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
-        if !has_noted {
-            note_the_folders(config, tree.as_ref());
+        match (folders, &guess) {
+            _ if has_noted => {}
+            (Some(notes), Some((closed, _))) if closed_in(tree.as_ref()) == Some(closed) => {
+                codemap_disk::add(notes);
+            }
+            _ => note_the_folders(config, tree.as_ref()),
         }
         Ok((State::Current { commit: snapshot.commit }, tree))
     }
@@ -126,11 +148,33 @@ fn note_the_folders(config: &Config, tree: Option<&GitTree>) {
     if !codemap_disk::is_noting() {
         return;
     }
-    match tree {
-        Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
-        Some(_) => codemap_disk::doubt(),
-        None => look_at_folders(config, &[]),
+    match closed_in(tree) {
+        Some(closed) => look_at_folders(config, closed, None),
+        None => codemap_disk::doubt(),
     }
+}
+
+/// What a later look can go by.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct OfGit {
+    /// Folders in which it lists nothing
+    pub(crate) closed: Vec<String>,
+    /// The files on which its settings depend. Nothing if nobody knows.
+    pub(crate) settings: Option<Vec<PathBuf>>,
+}
+
+impl OfGit {
+    pub(crate) fn from(tree: Option<&GitTree>) -> Self {
+        Self {
+            closed: closed_in(tree).unwrap_or_default().to_vec(),
+            settings: tree.and_then(|tree| tree.settings.clone()),
+        }
+    }
+}
+
+/// The folders in which Git lists nothing. Nothing if it didn't say which.
+fn closed_in(tree: Option<&GitTree>) -> Option<&[String]> {
+    tree.map_or(Some(&[]), |tree| tree.closed.as_deref())
 }
 
 /// Whether the index knows the files and imports as they are now. Settings that
@@ -155,13 +199,14 @@ pub(crate) fn look_with_tree(
     db: &Connection,
     config: &Config,
 ) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
-    look_with(db, config, None)
+    look_with(db, config, None, None)
 }
 
 fn look_with(
     db: &Connection,
     config: &Config,
     known: Option<GitTree>,
+    earlier: Option<&Moment>,
 ) -> rusqlite::Result<(Result<Snapshot, Unusable>, Option<GitTree>)> {
     let unusable = |reason| Ok((Err(reason), None));
     if codemap_db::is_outdated(db)? {
@@ -182,13 +227,14 @@ fn look_with(
     let (tree, seen) = if known.is_some() {
         (known, Look::at(db, config))
     } else {
-        noting_the_rules_of_git(config, || {
+        let (settings, (tree, seen)) = noting_the_rules_of_git(config, earlier, || {
             if last_commit.is_empty() {
                 (None, Look::at(db, config))
             } else {
                 GitTree::read_beside(config, || Look::at(db, config))
             }
-        })
+        });
+        (tree.map(|tree| GitTree { settings, ..tree }), seen)
     };
     let seen = seen?;
     let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
@@ -223,15 +269,29 @@ fn look_with(
 
 /// Git looks at the disk by itself. If somebody notes what this look depends on,
 /// that belongs to it.
-fn noting_the_rules_of_git<T>(config: &Config, look: impl FnOnce() -> T) -> T {
+///
+/// Gives the files on which the settings of Git depend, too.
+fn noting_the_rules_of_git<T>(
+    config: &Config,
+    earlier: Option<&Moment>,
+    look: impl FnOnce() -> T,
+) -> (Option<Vec<PathBuf>>, T) {
     if !codemap_disk::is_noting() {
-        return look();
+        return (None, look());
     }
     let root = &config.root;
     look_at_files_of_git(root);
-    let ((), seen) = codemap_disk::both(|| look_at_settings_of_git(root), look);
+    let (settings, seen) = if let Some(known) = earlier.and_then(Moment::settings_of_git) {
+        look_at_known_settings(known);
+        let seen = look();
+        // Git has read them meanwhile.
+        look_at_known_settings(known);
+        (Some(known.to_vec()), seen)
+    } else {
+        codemap_disk::both(|| look_at_settings_of_git(root), look)
+    };
     look_at_files_of_git(root);
-    seen
+    (settings, seen)
 }
 
 /// Without Git, those that it named last count.

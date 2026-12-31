@@ -1,4 +1,3 @@
-use codemap_project::Config;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
@@ -261,7 +260,6 @@ impl<'a> List<'a> {
     /// only a type needs.
     pub(super) fn unread_imports(
         &mut self,
-        project: Option<&Config>,
         importables: &[Importable],
         with_types: bool,
     ) -> rusqlite::Result<()> {
@@ -271,10 +269,7 @@ impl<'a> List<'a> {
         let to_no_file = find_imports_to_no_file(self.db, importables, with_types)?;
         (self.found.imports_to_no_file, self.found.more_imports_to_no_file) =
             self.first_of(self.imports_by_name(&to_no_file));
-        if let Some(project) = project {
-            let imports = find_conditional_imports(self.db, &project.root, importables)?;
-            self.conditional_imports(imports);
-        }
+        self.conditional_imports(find_conditional_imports(self.db, importables)?);
         Ok(())
     }
 

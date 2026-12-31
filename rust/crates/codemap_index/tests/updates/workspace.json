@@ -269,5 +269,14 @@
     "import { b } from \"./b\";\nexport type B = typeof b;\nexport const a = 1;",
     "import { b } from \"./b\";\nexport type B = typeof b;\nexport const a = b;"
   ],
-  "app/ring/b.ts": ["import { a } from \"./a\";\nexport const b = a + 1;"]
+  "app/ring/b.ts": ["import { a } from \"./a\";\nexport const b = a + 1;"],
+  "worker.ts": [
+    "import { fork } from \"node:child_process\";\nfork(\"./a.ts\");\nnew Worker(new URL(\"./b.ts\", import.meta.url));\nexport const args = \"run src/a.ts\";\n",
+    "fork(\"./c.ts\");\nexport const args = \"run src/a.ts\";\n",
+    "export const none = 1;\n"
+  ],
+  "vitest.config.ts": [
+    "export default { test: { setupFiles: [\"./a.ts\"], alias: { \"@\": \"./src\" } } };\n",
+    "export default { test: { setupFiles: find() } };\n"
+  ]
 }
