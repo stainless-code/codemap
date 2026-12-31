@@ -34,26 +34,33 @@ impl Planned {
         planned.gone.extend(files.iter().map(|(from, _)| from.clone()));
         planned.gone.extend(emptied.iter().cloned());
         for (from, to) in files {
-            let (mut from, mut to) = (from.as_path(), to.as_path());
-            loop {
-                if planned.today.insert(to.to_owned(), from.to_owned()).is_some() {
-                    break;
-                }
-                let (Some(folder), Some(name)) = (to.parent(), to.file_name()) else { break };
-                planned.new_names.entry(folder.to_owned()).or_default().push(name.to_owned());
-                // A folder that only changes its case is there already, but as
-                // the old one.
-                let is_there = dunce::canonicalize(folder)
-                    .is_ok_and(|real| real == folder || !planned.gone.contains(&real));
-                if is_there && !planned.gone.contains(folder) {
-                    break;
-                }
-                // Any folder stands for a new one.
-                from = from.parent().unwrap_or(from);
-                to = folder;
-            }
+            planned.put(from, to);
         }
         planned
+    }
+
+    /// With one more file at `new`, for which the file `like` stands.
+    pub fn with_file(like: &Path, new: &Path) -> Self {
+        let mut planned = Self::default();
+        planned.put(like, new);
+        planned
+    }
+
+    fn put(&mut self, mut from: &Path, mut to: &Path) {
+        while self.today.insert(to.to_owned(), from.to_owned()).is_none() {
+            let (Some(folder), Some(name)) = (to.parent(), to.file_name()) else { break };
+            self.new_names.entry(folder.to_owned()).or_default().push(name.to_owned());
+            // A folder that only changes its case is there already, but as the old
+            // one.
+            let is_there = dunce::canonicalize(folder)
+                .is_ok_and(|real| real == folder || !self.gone.contains(&real));
+            if is_there && !self.gone.contains(folder) {
+                break;
+            }
+            // Any folder stands for a new one.
+            from = from.parent().unwrap_or(from);
+            to = folder;
+        }
     }
 
     /// Everything that `look` asks for on this thread is as after the move.
@@ -243,6 +250,16 @@ mod tests {
             assert!(!exists(&place("old")) && !exists(&place("old/in")));
             assert_eq!(names_in(&root), ["new"]);
             assert_eq!(names_in(&place("new")), ["a.ts", "in"]);
+        });
+    }
+
+    #[test]
+    fn a_new_file_leaves_the_others_where_they_are() {
+        let (_folder, root) = project(&["src/a.ts"]);
+        let (old, new) = (root.join("src/a.ts"), root.join("lib/b.ts"));
+        Arc::new(Planned::with_file(&old, &new)).look(|| {
+            assert!(is_file(&old) && is_file(&new));
+            assert_eq!(names_in(&root), ["lib", "src"]);
         });
     }
 
