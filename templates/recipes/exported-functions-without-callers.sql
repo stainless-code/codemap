@@ -247,25 +247,23 @@ uncalled AS MATERIALIZED (
     u.why AS uncertain_why,
     u.seen_at AS uncertain_at,
     c.coverage_pct,
-    iif(s.parent_name IS NULL, (
-      -- With `IN` for the two names, SQLite would read all of the file for each function.
-      SELECT MIN(reason) FROM (
-        SELECT t.reason FROM reasons t WHERE t.file_path = s.file_path AND t.name = s.name
+    (
+      -- Two names in an `IN` would make SQLite read all of the file for each function.
+      SELECT MIN(t.reason)
+      FROM (
+        SELECT s.name AS name, 1 AS is_own WHERE s.parent_name IS NULL
         UNION ALL
-        SELECT t.reason FROM reasons t
-        WHERE t.file_path = s.file_path AND t.name = 'default' AND s.is_default_export = 1
-      )
-    ), (
-      -- Whoever offers a namespace offers its functions. Whoever takes it may
-      -- use others.
-      SELECT MIN(t.reason) FROM reasons t
-      WHERE t.file_path = s.file_path AND t.is_use = 0
-        AND t.name IN (
-          SELECT n.name FROM symbols n
-          WHERE n.file_path = s.file_path AND n.parent_name IS NULL
-            AND s.line_start BETWEEN n.line_start AND n.line_end
-        )
-    )) AS outside,
+        SELECT 'default', 1 WHERE s.parent_name IS NULL AND s.is_default_export = 1
+        UNION ALL
+        -- Whoever offers a namespace offers its functions. Whoever takes it may
+        -- use others.
+        SELECT n.name, 0 FROM symbols n
+        WHERE s.parent_name IS NOT NULL AND n.file_path = s.file_path AND n.parent_name IS NULL
+          AND s.line_start BETWEEN n.line_start AND n.line_end
+      ) asked
+      CROSS JOIN reasons t ON t.file_path = s.file_path AND t.name = asked.name
+      WHERE asked.is_own = 1 OR t.is_use = 0
+    ) AS outside,
     iif(s.parent_name IS NULL, o.place, (
       -- `Shapes.draw()` for `namespace Shapes { export function draw() {} }`
       SELECT MIN(r.file_path || ':' || r.line_start) FROM "references" r
