@@ -8,6 +8,12 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **`affected` without an index** is behind half of them. It reads the imports of all files into memory and makes no index. So it reports `Auto-indexed (imports)` and full coverage, and leaves no partial index for a later question. A server makes the whole index instead, as for its other questions, because more of them follow.
 
+**The texts of the tools and of the start** are written in Rust now, shorter and with a sentence for each argument. `src/serve-cases.test.ts` compares everything else about the tools.
+
+### src/application/circular-imports.test.ts
+
+- circular-imports > lists a file with its strongest cycle: `d.ts` only uses its import of `c.ts` in `typeof` in a type. TypeScript writes no such import, so the way has `d.ts -type-> c.ts`.
+
 ### src/application/entry-files.test.ts
 
 - the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
@@ -50,6 +56,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/module-object-uses.test.ts
 
+- a module object through two barrels > export * behind export * as: impact names the uses: The call behind `export * as` leads to its function now, so it is a caller and no longer a possible one.
+- a module object through two barrels > export { ns } from behind export * as: impact names the uses: The same.
 - the message about modules that are handed on > counts the exports that nothing takes by name: `query` says how many rows are left out and why, for every reason and in one form (`@codemap/left-out`). `include_uncertain=1` lists the rows, and `seen_at` names each place. `rust/apps/codemap/tests/how_sure.rs` holds the new answer.
 - the message about modules that are handed on > asks for the same rows as the list: The same.
 - the message about modules that are handed on > names the exports of one file, however many they are: The same.
@@ -125,6 +133,17 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - a call through a constant > leads to the function, also with the constant of another file: A block has a scope of its own. The `OTHER` in the `if` ends there, so `bell[OTHER]()` below certainly calls `ring`.
 - a call through a constant > is a place to look at on an object of unknown class: The same, so this call is no longer a place to look at.
+
+### src/cli/cmd-impact-open-ends.test.ts
+
+- impact says in another word what it could not check > counts a method that a pattern takes, also under a new name: The answer also has the `places` of these uses, so nobody has to search for them.
+- impact says that nothing is left out > for an object that only a call gets, not what it returns: `create({ skip() {} })` hands the function over, and `create` may call it. So the answer names the object.
+
+### src/cli/cmd-impact-possible-calls.test.ts
+
+- impact: calls that may lead to a function of the walk > comes first in the terminal and over MCP: One more place counts: another call in a function that is in the list already.
+- impact: calls that may lead to a function of the walk > names no place whose caller is in the list already: The function in the list has a second call, which may lead to the target as well. Only a place that is listed itself is left out.
+- impact: calls that may lead to a function of the walk > names the places in files that import the class or its file, for each step: The same. Such places come last.
 
 ### src/cli/cmd-index-files.test.ts
 

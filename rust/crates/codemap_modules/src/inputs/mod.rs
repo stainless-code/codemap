@@ -17,7 +17,7 @@ use crate::disk_state::{hash, hash_of_file};
 use crate::json;
 use crate::moved::Moved;
 use crate::packages::LOCKFILES;
-use crate::paths::{folder_of, inside, name_of, real_path, text};
+use crate::paths::{folder_of, inside, name_of, real_path, text, with_slashes};
 use crate::python::what_counts;
 use crate::tsconfig::{Tsconfig, Tsconfigs};
 use crate::workspaces::pnpm_patterns;
@@ -174,7 +174,7 @@ impl ResolverInputs {
     }
 
     fn hashes_below(&self, top: &Path) -> FxHashMap<String, &Option<String>> {
-        let top = format!("{}/", with_slashes(top));
+        let top = format!("{}/", with_slashes(&text(top)));
         let below_top = |(path, hash): (&String, _)| {
             if !Path::new(path).is_absolute() {
                 return Some((path.clone(), hash));
@@ -229,11 +229,7 @@ fn tsconfig_inputs(setting: &Tsconfig, nearest: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 fn key_of(root: &Path, path: &Path) -> String {
-    inside(root, path).unwrap_or_else(|| with_slashes(path))
-}
-
-fn with_slashes(path: &Path) -> String {
-    text(path).replace(std::path::MAIN_SEPARATOR, "/")
+    inside(root, path).unwrap_or_else(|| with_slashes(&text(path)))
 }
 
 fn hash_of_all(texts: impl Iterator<Item = String>) -> String {

@@ -6,7 +6,7 @@ mod file;
 mod inclusion;
 
 use std::cell::OnceCell;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexSet;
@@ -18,7 +18,7 @@ use crate::door::Resolver;
 use crate::json::text_list;
 use crate::memo::Memo;
 use crate::moved::{Moved, follow};
-use crate::paths::{ends_with_one, inside, real_path, resolve, text};
+use crate::paths::{ends_with_one, inside, real_path, resolve, text, with_slashes};
 use crate::specifier::is_relative;
 use file::{FileLists, Options, PathMap, TsconfigFile};
 use inclusion::Inclusion;
@@ -543,7 +543,6 @@ impl Mapping {
     /// pattern.
     pub(crate) fn names_of(&self, path: &str) -> Vec<(&str, String)> {
         let mut names = Vec::new();
-        // On Windows, a path can have both kinds of slashes.
         let path = with_slashes(path);
         for (pattern, targets) in &self.paths {
             let Some((before, after)) = pattern.split_once('*') else { continue };
@@ -587,10 +586,6 @@ impl Mapping {
         }
         best
     }
-}
-
-fn with_slashes(path: &str) -> String {
-    if MAIN_SEPARATOR == '/' { path.to_owned() } else { path.replace(MAIN_SEPARATOR, "/") }
 }
 
 fn folder(path: &Path) -> &Path {

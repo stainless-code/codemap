@@ -24,7 +24,7 @@ freshness.iter().flat_map(Freshness::notes).for_each(note);
 
 ### A question to a server
 
-A look starts Git four times and compares the times of all files: 300 ms and more than a second of the processor with 38,000 files. A server remembers what its last look depended on (`Memory`), if that look found nothing to do. The next question only compares times, see [`codemap_disk`](../codemap_disk/README.md). If everything is the same, the look would find the same, so it is left out. If anything differs, the look runs as always. Nobody tries to be clever with only the changed file.
+A look starts Git four times and compares the times of all files: 300 ms and more than a second of the processor with 38,000 files. A server remembers what its last look depended on (`Memory`), if that look found nothing to do. The next question only compares times, see [`codemap_disk`](../codemap_disk/README.md). If everything is the same, the look would find the same, so it is left out. If a file of the index has another time, it takes a run, which looks for itself: the server doesn't look before it. If anything else differs, the look runs as always. Nobody tries to be clever with only the changed file.
 
 What belongs to it:
 
@@ -35,9 +35,11 @@ What belongs to it:
 
 If nobody can say what an answer depends on, nothing is remembered, and each question asks Git as before: with a repository that only `GIT_DIR` names, or if a variable such as `GIT_CONFIG_GLOBAL` has a relative path. A program that writes into `index.db` itself isn't noticed.
 
-It lives only in the memory of the server. Several questions compare side by side, and none waits for another.
+It lives only in the memory of the server. One question at a time looks or compares. Those that come meanwhile share the next one, and never the one that goes on: that may have missed an edit from before them.
 
-The question that has an index updated remembers nothing, so the next one looks. After a run in the background the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
+A look that is remembered opens every folder once more after Git, because Git doesn't name them. So that comes last, and only if there was nothing to do.
+
+The question that has an index updated remembers nothing, so the next one looks. After a change the watcher of the server looks by itself, if somebody has asked in the last ten minutes. So a second after an edit, a question only compares times.
 
 With the same state it also remembers which files Git lists (`KnownFiles`), once somebody has asked. `show` needs them for a name that no symbol has, to say which lines of code have it. If Git lists files in too many folders that codemap leaves out, such as a `vendor` that nobody ignores, nobody would notice a new one there. Then Git is asked each time.
 

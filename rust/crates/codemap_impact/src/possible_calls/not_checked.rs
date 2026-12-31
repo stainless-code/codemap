@@ -152,8 +152,12 @@ impl<'a> List<'a> {
     }
 
     pub(super) fn finish(self) -> Option<NotChecked> {
-        let found = self.found;
-        let is_empty = found.same_name.is_empty()
+        (!self.is_empty()).then_some(self.found)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        let found = &self.found;
+        found.same_name.is_empty()
             && found.passed_on.is_empty()
             && found.module_passed_on.is_empty()
             && found.in_unnamed_objects.is_empty()
@@ -162,8 +166,7 @@ impl<'a> List<'a> {
             && found.creators.is_empty()
             && found.own_versions.is_empty()
             && found.in_components.is_empty()
-            && found.imports_to_no_file.is_empty();
-        (!is_empty).then_some(found)
+            && found.imports_to_no_file.is_empty()
     }
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {

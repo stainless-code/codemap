@@ -3812,13 +3812,37 @@
       "description": "Who may call a function from outside of the project."
     },
     "Outsider": {
-      "type": "string",
-      "enum": [
-        "language",
-        "decorator",
-        "class_decorator",
-        "extends",
-        "implements"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "language",
+            "decorator",
+            "class_decorator",
+            "extends",
+            "implements"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "decorated_type",
+          "description": "It gets the class as the type of a parameter or a property."
+        },
+        {
+          "type": "string",
+          "const": "package",
+          "description": "A published package offers it."
+        },
+        {
+          "type": "string",
+          "const": "entry_file",
+          "description": "A framework or a tool finds its file by the name, or a person starts it."
+        },
+        {
+          "type": "string",
+          "const": "file_not_imported",
+          "description": "Nothing in the index imports its file, so something else may load it."
+        }
       ]
     },
     "Creator": {
