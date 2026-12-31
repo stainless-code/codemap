@@ -88,3 +88,27 @@ fn a_moved_function_is_the_same_one() {
     let found = kinds(&facts(&project));
     assert!(found.contains(&"moved old".to_owned()), "{found:?}");
 }
+
+#[test]
+fn a_function_that_its_own_file_still_calls_is_named() {
+    let files = |mail: &str| {
+        format!(
+            "from base import Outside\n\n\n{mail}def use():\n    return gone()\n\n\nclass Box:\n    def fill(self):\n        return self.left() + self.stays()\n\n    def stays(self):\n        return 1\n"
+        )
+    };
+    let gone = "def gone():\n    return 1\n\n\n";
+    let left = "\n    def left(self):\n        return 1\n";
+    let project = Project::new(&[
+        (".codemap/config.json", "{ \"python\": true }"),
+        ("mail.py", &format!("{}{left}", files(gone))),
+    ]);
+    project.write(&[("mail.py", &files(""))]);
+    let text = project.codemap(&["changes", "--base", "HEAD"]).out;
+    for expected in [
+        "- `gone` is removed, but still called in `mail.py:5`",
+        "- `Box.left` is removed, but still called in `mail.py:10`",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    assert!(!text.contains("`Box.stays`"), "{text}");
+}
