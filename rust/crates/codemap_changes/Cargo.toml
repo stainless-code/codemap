@@ -23,6 +23,7 @@ codemap_js.workspace = true
 codemap_lockfiles.workspace = true
 codemap_modules.workspace = true
 codemap_project.workspace = true
+codemap_python.workspace = true
 codemap_query.workspace = true
 codemap_recipes.workspace = true
 codemap_search.workspace = true

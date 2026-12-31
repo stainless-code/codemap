@@ -1,0 +1,90 @@
+//! What `changes` says about Python.
+
+use serde_json::Value;
+
+use crate::repository::Project;
+
+const MODULE: &str = "\"\"\"Mail.\"\"\"\n\nRETRIES = 3\n\n\ndef send(to):\n    \"\"\"Sends it.\"\"\"\n    return to\n\n\ndef old(to):\n    return to\n\n\nclass Box:\n    def __init__(self, size):\n        self.size = size\n\n    def fill(self, what):\n        return what\n";
+const MAIN: &str = "from app.mail import RETRIES, Box, old, send\n\n\ndef main():\n    send(RETRIES)\n    old(1)\n    return Box(1).fill(2)\n";
+
+fn project() -> Project {
+    Project::new(&[
+        (".codemap/config.json", "{ \"python\": true }"),
+        ("app/__init__.py", ""),
+        ("app/mail.py", MODULE),
+        ("app/main.py", MAIN),
+        (
+            "tests/test_mail.py",
+            "from app.mail import send\n\n\ndef test_send():\n    assert send(1)\n",
+        ),
+    ])
+}
+
+fn facts(project: &Project) -> Value {
+    serde_json::from_str(&project.codemap(&["changes", "--base", "HEAD", "--json"]).out).unwrap()
+}
+
+/// `changed send`, in the order of the answer.
+fn kinds(facts: &Value) -> Vec<String> {
+    let changes = facts["list"].as_array().unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    changes.iter().map(|one| format!("{} {}", text(&one["change"]), text(&one["name"]))).collect()
+}
+
+#[test]
+fn only_what_changes_the_code_is_a_change() {
+    let project = project();
+    let same = MODULE.replace("return what", "return what  # all").replace("Sends it.", "Sends.");
+    project.write(&[("app/mail.py", &format!("import os\n\n{same}"))]);
+    let found = project.codemap(&["changes", "--base", "HEAD"]).out;
+    assert!(found.contains("1 file: 1 compared"), "{found}");
+    assert_eq!(kinds(&facts(&project)), [""; 0], "{found}");
+}
+
+#[test]
+fn functions_methods_and_constants_of_python_are_compared() {
+    let project = project();
+    let now = MODULE
+        .replace("RETRIES = 3", "RETRIES = 4")
+        .replace("def send(to):", "def send(to, soon=False):")
+        .replace("return what", "return [what]")
+        .replace("def old(to):\n    return to\n", "def fresh():\n    return 1\n");
+    project.write(&[("app/mail.py", &now)]);
+    let mut found = kinds(&facts(&project));
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        ["added fresh", "changed Box.fill", "changed RETRIES", "changed send", "removed old"]
+    );
+    let text = project.codemap(&["changes", "--base", "HEAD"]).out;
+    for expected in [
+        "**`send`** function `app/mail.py:6`: changed, other signature; used in 1 unchanged file: `app/main.py:5`",
+        "used in 1 test file: `tests/test_mail.py`",
+        "**`old`** function `app/mail.py:11`: removed; was used in 1 unchanged file: `app/main.py:6`",
+        "`old` is no longer exported by `app/mail.py`, but still imported by `app/main.py`",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+}
+
+#[test]
+fn a_function_that_loses_its_last_use_is_named() {
+    let project = project();
+    project.write(&[("app/main.py", &MAIN.replace("    old(1)\n", "").replace("old, ", ""))]);
+    let text = project.codemap(&["changes", "--base", "HEAD"]).out;
+    assert!(text.contains("Lost the last use"), "{text}");
+    assert!(text.contains("`old`"), "{text}");
+}
+
+#[test]
+fn a_moved_function_is_the_same_one() {
+    let project = project();
+    let moved = "def old(to):\n    return to\n";
+    project.write(&[
+        ("app/mail.py", &MODULE.replace(moved, "")),
+        ("app/post.py", moved),
+        ("app/main.py", &MAIN.replace("Box, old, send", "Box, send\nfrom app.post import old")),
+    ]);
+    let found = kinds(&facts(&project));
+    assert!(found.contains(&"moved old".to_owned()), "{found:?}");
+}
