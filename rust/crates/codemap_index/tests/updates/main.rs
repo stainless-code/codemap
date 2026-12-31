@@ -2,6 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
+mod go;
 mod new_names;
 mod rows;
 mod worktrees;
