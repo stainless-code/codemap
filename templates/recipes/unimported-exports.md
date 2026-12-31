@@ -89,7 +89,7 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                                                          |
 | `unknown`  | `not_followed`             | It is in a language, or taken by a part of a file, whose names codemap doesn't follow, such as the template of a `.vue` file            |
 
-`loaded_by_computed_name` is `possibly` if the path is not known at all, as in `import(path)`. Then it counts only for names that three or more files of the same name export, such as `serve` in each `serve.ts`.
+`loaded_by_computed_name` is `possibly` if the path is not known at all, as in `import(path)`. Then it counts only for a name that the file with this `import()` takes from some object, as in `loaded.serve`, or that three or more files of the same name export, such as `serve` in each `serve.ts`.
 
 The recipes `exported-functions-without-callers` and `unreached-files` have the same three columns, but never `only_in_own_file`: a function that its own file calls is used.
 
