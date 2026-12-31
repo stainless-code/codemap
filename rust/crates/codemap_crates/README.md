@@ -23,13 +23,18 @@ crates.file_of("src/a.rs", "codemap_db::Rows");             // for `imports.reso
 
 **Members** have the order of the compiler (`members.rs`): those of the type, then those in its `impl Trait for Type`, then those that the trait writes for all, with the traits above it.
 
+**The object of a method** (`codemap_names/src/rust/values.rs`): `codemap_rust` writes down what the code itself says about it, `[{"type":"Self"},".repo"]` for `self.repo.save()`, in the columns and the format that all languages share. The walk goes from there over fields, results, aliases, `Deref`, type parameters and the few types that everybody has: `Vec`, a map, `Option`, `Result`, `Mutex`, `RefCell`. A method of an own trait counts where the file has brought the trait, if the type has none of that name.
+
 ## What is certain and what isn't
 
-- **Two items with one name in one file** are for two systems, under `#[cfg(…)]`. The first one stands for both.
+- **Two items with one name in one file** are for two systems, under `#[cfg(…)]`. A call leads to the first one, and `impact` treats them as one function.
+- **A trait as the type,** `dyn Matcher` or `T: Matcher`: the call leads to the method in the trait. Who implements it is found from there.
+- **A method that the type doesn't have,** `store.clone()`, comes from a derive or another package, unless a trait of the project has the name.
 - **Two items in two files,** as in `#[cfg(unix)] use a::Lock; #[cfg(windows)] use b::Lock;`: nobody knows which one a call means, so it stays possible.
 - **A name that a module should have, and hasn't,** may come from a macro, `table! { users { … } }`. The import leads to that file, but the name stays open.
 - **Two `impl From<…>` for one type** both have `from`, so `Kind::from(x)` stays possible.
-- **Not followed yet:** the object of a method, `store.find()`, needs the written types. `T::new()` of a type parameter, `Default::default()`, `Deref` and associated types stay possible.
+- **Not followed yet:** what a closure gets from a function of the project, `store.each(|row| row.add())`, what a macro such as `ready!(…)` gives, `T::new()` of a type parameter, and associated types. These calls stay possible.
+- **An idea for later:** a list of `pub` functions that nobody calls. It has to know which crates others can install.
 
 ## Checks
 
@@ -42,20 +47,20 @@ bun crates/codemap_crates/judge/compare.ts target/fast/codemap <folder> <folder>
 
 `compare.ts` takes each name and each call of a project and compares its target with that of rust-analyzer. rust-analyzer sees one system and no macros of other packages, so what only codemap has is counted, and not judged. On 31 December 2026, with rust-analyzer 0.3.3170:
 
-|                                    | ripgrep |  tokio | crates.io | codemap |
-| ---------------------------------- | ------: | -----: | --------: | ------: |
-| Calls that lead to the right item  |   5,150 | 10,190 |     5,692 |  12,508 |
-| to another one                     |       3 |    262 |         0 |       1 |
-| to none                            |      13 |    318 |         7 |       5 |
-| Other names, right                 |  13,446 | 25,054 |    15,004 |  35,098 |
-| to another item                    |       3 |    433 |        47 |       6 |
-| to none                            |      47 |    575 |         9 |     690 |
-| Methods on an object, right        |     595 |    750 |       200 |   2,646 |
-| to another one                     |       1 |      9 |         0 |       3 |
-| to none, so they are only possible |   7,031 |  9,124 |     6,151 |   5,934 |
+|                                    | ripgrep |  tokio | crates.io | codemap |  axum |   bat |
+| ---------------------------------- | ------: | -----: | --------: | ------: | ----: | ----: |
+| Calls that lead to the right item  |   5,150 | 10,190 |     5,692 |  12,508 | 2,046 | 1,085 |
+| to another one                     |       3 |    262 |         0 |       1 |     1 |     1 |
+| to none                            |      13 |    318 |         7 |       5 |   466 |     0 |
+| Other names, right                 |  13,446 | 25,054 |    15,004 |  35,098 | 7,328 | 3,108 |
+| to another item                    |       3 |    433 |        47 |       6 |    59 |     1 |
+| to none                            |      47 |    575 |         9 |     690 |   531 |     0 |
+| Methods on an object, right        |   7,247 |  8,005 |     6,199 |   8,168 | 1,495 |   257 |
+| to another one                     |       5 |    163 |         6 |       1 |     0 |     0 |
+| to none, so they are only possible |     379 |  1,705 |       134 |     414 |   208 |     7 |
 
-- **"Another one" is nearly always the twin for another system.** tokio has most things twice in one file, and codemap takes the first. The rest are associated types, where rust-analyzer names the trait and codemap the `impl`.
-- **"To none"** in codemap's own code are mostly variants of enums that a macro writes.
-- **Methods on an object** wait for the written types. Until then nothing is guessed from the name.
+- **"Another one" is nearly always the twin for another system.** tokio has most things twice in one file, and codemap takes the first. In 99 of its 163 methods, the judge mixes up `registration()` with the field `registration`. The rest are associated types, where rust-analyzer names the trait and codemap the `impl`.
+- **`axum` and `bat` came last,** when nothing was changed any more, to see whether the rules hold elsewhere. In `axum`, a macro writes the functions `get` and `post`, `top_level_handler_fn!(get, GET)`. Codemap doesn't know what it writes, so their calls stay open. The import still leads to the file.
+- **"To none"** in codemap's own code are mostly variants of enums that a macro writes. Of the methods, most are called on what a closure gets.
 
-**Updates:** `bun rust/tasks/updates.ts small-rust <seed> <seconds>` makes random edits and compares each update with a new index.
+**Updates:** `bun rust/tasks/updates.ts small-rust <seed> <seconds>` makes random edits and compares each update with a new index: moved modules and `impl` blocks, other types, names that are passed on, another `Cargo.toml`. With the last version, 434 updates of a small project, 48 in ripgrep and 26 in `bat` gave the same rows. crates.io and this repository were edited 61 times shortly before.

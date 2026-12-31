@@ -12,6 +12,7 @@ mod macros;
 mod parse;
 mod paths;
 mod patterns;
+mod types;
 mod uses;
 mod walk;
 

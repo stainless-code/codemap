@@ -20,8 +20,8 @@
       "wrong": 0
     },
     "rg-callers-clear": {
-      "right": 0,
-      "warned": 1,
+      "right": 1,
+      "warned": 0,
       "silent": 0,
       "wrong": 0
     },
@@ -56,8 +56,8 @@
       "wrong": 0
     },
     "rg-callers-of-a-trait-method": {
-      "right": 0,
-      "warned": 4,
+      "right": 4,
+      "warned": 0,
       "silent": 0,
       "wrong": 0
     },
@@ -74,8 +74,8 @@
       "wrong": 0
     },
     "rg-callers-replace-all": {
-      "right": 0,
-      "warned": 2,
+      "right": 2,
+      "warned": 0,
       "silent": 0,
       "wrong": 0
     },
@@ -248,9 +248,9 @@
       "wrong": 0
     },
     "tokio-callers-num-alive-tasks": {
-      "right": 0,
-      "warned": 1,
-      "silent": 1,
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
       "wrong": 0
     },
     "tokio-callers-poll-write-buf": {
@@ -266,8 +266,8 @@
       "wrong": 0
     },
     "tokio-callers-wheel-insert": {
-      "right": 0,
-      "warned": 1,
+      "right": 1,
+      "warned": 0,
       "silent": 0,
       "wrong": 0
     },
