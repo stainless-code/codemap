@@ -70,7 +70,7 @@ When Nuxt builds an app, it writes an import of `useCart` into each file that ca
 
 **Everything else stays open,** and the answers name such imports as before: a variable, a regular expression, a plugin, `mergeConfig`, and a function that returns more than one config. Webpack, Vue CLI, Babel and Jest have aliases too, which nobody reads here.
 
-Of 344 public configs on GitHub that have an alias (31 December 2026), 106 name `@` there and in no tsconfig. These forms cover 99 of them. The others are two variables, three templates around `path.resolve`, one `resolve("src")` and one `path.join`.
+Of 344 public configs that a search for "resolve alias" on GitHub gave (31 December 2026), 106 name their sources (`@`, `~`, `src`) there and in no tsconfig. These forms cover 99 of them. The others are two variables, three templates around `path.resolve`, one `resolve("src")` and one `path.join`.
 
 If an alias changes, the index is made anew, as after a change of `paths`.
 
