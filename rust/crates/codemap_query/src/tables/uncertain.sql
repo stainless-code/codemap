@@ -371,8 +371,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM tested t CROSS JOIN symbols s ON s.id = t.id
   UNION ALL
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
-  FROM module m
-  CROSS JOIN decorators d ON d.file_path = m.path
+  FROM decorators d
+  CROSS JOIN module m ON m.path = d.file_path
     AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
     AND replace(d.args_text, ' ', '') GLOB '*autouse=*'
     AND replace(d.args_text, ' ', '') NOT GLOB '*autouse=False*'
@@ -380,8 +380,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   UNION ALL
   -- A plugin can ask for a fixture by its name, and then this one takes its place.
   SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', NULL
-  FROM module m
-  CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
+  FROM decorators d
+  CROSS JOIN module m ON m.path = d.file_path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
   -- `folder = pytest.fixture(lambda tmp_path: tmp_path)`, `np = pytest.importorskip("numpy")`
@@ -411,8 +411,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line
-  FROM module m
-  CROSS JOIN decorators d ON d.file_path = m.path
+  FROM decorators d
+  CROSS JOIN module m ON m.path = d.file_path
     AND replace(d.name, rtrim(d.name, replace(d.name, '.', '')), '') NOT IN (
       SELECT name FROM temp.plain_decorators
     )
@@ -489,15 +489,19 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND NOT EXISTS (SELECT 1 FROM used_at_home u WHERE u.id = x.id)
   UNION ALL
   -- `from old.place.tools import save`, and there is another `tools.py`.
-  SELECT 4, e.file_path, e.name, 'possibly', 'import_leads_nowhere',
-    i.file_path || ':' || i.line_number
-  FROM module importer
-  CROSS JOIN imports i ON i.file_path = importer.path AND i.resolved_path IS NULL
-  CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind = 'named'
-  CROSS JOIN exports e ON e.name = p.imported_name AND e.is_re_export = 0
+  SELECT 4, e.file_path, e.name, 'possibly', 'import_leads_nowhere', lost.seen_at
+  FROM (
+    -- Many files have the same `from typing import Any`.
+    SELECT replace(i.source, rtrim(i.source, replace(i.source, '.', '')), '') AS module,
+      p.imported_name AS name, MIN(i.file_path || ':' || i.line_number) AS seen_at
+    FROM module importer
+    CROSS JOIN imports i ON i.file_path = importer.path AND i.resolved_path IS NULL
+    CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind = 'named'
+    GROUP BY 1, 2
+  ) lost
+  CROSS JOIN exports e ON e.name = lost.name AND e.is_re_export = 0
   CROSS JOIN module m ON m.path = e.file_path AND (
-    m.place GLOB '*/' || replace(i.source, rtrim(i.source, replace(i.source, '.', '')), '') || '.py'
-    OR m.place GLOB '*/' || replace(i.source, rtrim(i.source, replace(i.source, '.', '')), '') || '/__init__.py'
+    m.place GLOB '*/' || lost.module || '.py' OR m.place GLOB '*/' || lost.module || '/__init__.py'
   )
 )
 SELECT file_path, name, used, why, seen_at

@@ -5,6 +5,7 @@
 mod go;
 mod lessons;
 mod loaded_otherwise;
+mod may_be_used;
 mod only_types;
 mod open_aliases;
 mod open_importers;

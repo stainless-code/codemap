@@ -751,6 +751,13 @@
             "$ref": "#/$defs/RemovedDeclaration"
           }
         },
+        "removed_but_may_be_used": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MayBeUsed"
+          },
+          "description": "No use of these is known either, but something speaks against it."
+        },
         "unknown": {
           "$ref": "#/$defs/UnknownFacts"
         }
@@ -1541,6 +1548,102 @@
       "required": [
         "name",
         "file_path"
+      ]
+    },
+    "MayBeUsed": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "$ref": "#/$defs/MayBeUsedReason"
+        },
+        "why": {
+          "type": "string",
+          "description": "The words of `unimported-exports`, if the reason is `lists`."
+        },
+        "who": {
+          "type": "string",
+          "description": "The decorator or the class."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first places."
+        },
+        "more_places": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "is_cut": {
+          "type": "boolean",
+          "description": "There are even more, and nobody counted them."
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "reason"
+      ],
+      "description": "The first reason that there is."
+    },
+    "MayBeUsedReason": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "decorator",
+            "class_decorator"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "used",
+          "description": "Code reads it from an object of its class."
+        },
+        {
+          "type": "string",
+          "const": "name_fits",
+          "description": "`client.options`, and nobody knows what `client` is."
+        },
+        {
+          "type": "string",
+          "const": "asked_by_name",
+          "description": "`getattr(part, \"save\")`"
+        },
+        {
+          "type": "string",
+          "const": "language",
+          "description": "Python calls it, such as `__len__`."
+        },
+        {
+          "type": "string",
+          "const": "convention",
+          "description": "A package may ask for a name such as `__rich_repr__`."
+        },
+        {
+          "type": "string",
+          "const": "base_class",
+          "description": "A class above it isn't in the project."
+        },
+        {
+          "type": "string",
+          "const": "lists",
+          "description": "The lists of unused code don't call it unused."
+        }
       ]
     },
     "UnknownFacts": {
@@ -3826,6 +3929,13 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "asked_by_name": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          },
+          "description": "Lines with a text that may be the name of the target, as in `getattr(part, \"save\")`\nor `f\"on_{event}\"`. Only in Python."
         },
         "outside_callers": {
           "type": "array",

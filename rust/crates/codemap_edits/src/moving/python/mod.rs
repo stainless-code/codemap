@@ -3,6 +3,7 @@
 
 mod code;
 mod loading;
+mod through_packages;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -143,6 +144,8 @@ impl<'a> Python<'a> {
             all.left_alone.extend(found.left_alone);
             all.texts.extend(found.texts);
         }
+        let through_packages = self.through_packages(ask, &all.left_alone);
+        all.left_alone.extend(through_packages);
         all.lost = self.lost_names();
         let moved = self.files.keys().filter(|path| self.plan.moves(path));
         let loading = Loading {

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use codemap_project::Config;
+use codemap_text::is_distinctive;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -134,16 +135,6 @@ fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()>
 fn is_native(path: &str) -> bool {
     let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
     matches!(ending, "rs" | "c" | "cc" | "cpp" | "cxx" | "h" | "hpp" | "pyx" | "pxd" | "pxi")
-}
-
-/// `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
-pub(crate) fn is_distinctive(name: &str) -> bool {
-    let inner = name.trim_matches('_');
-    if name.starts_with('_') && !name.starts_with("__") && inner.len() > 1 {
-        return true;
-    }
-    let has_upper_inside = inner.chars().skip(1).any(char::is_uppercase);
-    inner.contains('_') || has_upper_inside && inner.contains(char::is_lowercase)
 }
 
 #[derive(Debug, PartialEq, Eq)]
