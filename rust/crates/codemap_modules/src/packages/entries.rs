@@ -10,6 +10,28 @@ use crate::paths::{folder_of, join, normalize};
 const EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 const BUILD_FOLDERS: [&str; 6] = ["dist/", "build/", "lib/", "out/", "esm/", "cjs/"];
 
+/// No build of a package begins in one of these.
+const NOT_FOR_USERS: [&str; 18] = [
+    "__fixtures__",
+    "__mocks__",
+    "__tests__",
+    "benchmark",
+    "benchmarks",
+    "demo",
+    "demos",
+    "doc",
+    "docs",
+    "e2e",
+    "example",
+    "examples",
+    "fixtures",
+    "playground",
+    "scripts",
+    "spec",
+    "test",
+    "tests",
+];
+
 /// One row for the package, and one for each file behind an entry.
 pub(super) fn write_entries(
     db: &Connection,
@@ -140,7 +162,8 @@ fn sources_of<'a>(
 
 /// A build can take its files from any folder: `dist/router.mjs` from
 /// `source/router.ts` or `source/router/index.ts`. Only the one nearest to the top of
-/// the package.
+/// the package. In vant, whose tool writes the entry, the nearest `index.ts` is that of
+/// the tests.
 fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Option<&'a str> {
     let is_built = BUILD_FOLDERS.iter().any(|build| target.starts_with(build));
     let (_, name) = without_extension(target).rsplit_once('/').filter(|_| is_built)?;
@@ -154,7 +177,8 @@ fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Op
             let is_code = source.len() < file.len();
             let source =
                 source.strip_suffix("/index").filter(|_| name != "index").unwrap_or(source);
-            file.starts_with(&start) && is_code && source.rsplit('/').next() == Some(name)
+            let is_named = is_code && source.rsplit('/').next() == Some(name);
+            is_named && file.strip_prefix(&start).is_some_and(is_for_users)
         })
         .collect();
     found.sort_by_key(|file| depth(file));
@@ -163,6 +187,10 @@ fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Op
         [first, second, ..] if depth(first) < depth(second) => Some(first),
         _ => None,
     }
+}
+
+fn is_for_users(path: &str) -> bool {
+    folder_of(path).split('/').all(|folder| !NOT_FOR_USERS.contains(&folder))
 }
 
 /// `.d.ts` counts as one extension.

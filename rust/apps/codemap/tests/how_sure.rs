@@ -687,6 +687,36 @@ export const quiet = () => 1;
 }
 
 #[test]
+fn a_class_that_wrangler_names_is_used() {
+    for (config, text) in [
+        (
+            "worker/wrangler.toml",
+            "[[durable_objects.bindings]]\nclass_name = \"Room\"\n# class_name = \"Old\"\n",
+        ),
+        (
+            "worker/wrangler.jsonc",
+            "{\n  \"bindings\": [{ \"class_name\": \"Room\" }],\n  // \"class_name\": \"Old\"\n}\n",
+        ),
+    ] {
+        let (_folder, root) = project(&json!({
+            "package.json": r#"{"name":"shop","private":true}"#,
+            config: text,
+            "worker/index.ts": "export class Room {}\nexport class Old {}\n",
+            "other/index.ts": "export class Room {}\n",
+            "a.test.ts": "import { test } from \"vitest\";\nimport \"./worker\";\nimport \"./other\";\ntest(\"a\", () => {});\n",
+        }));
+        assert_eq!(
+            list(&root, "unimported-exports", "include_uncertain=1", &WORDS),
+            [
+                "other/index.ts Room no no_use_found -".to_owned(),
+                "worker/index.ts Old no no_use_found -".to_owned(),
+                format!("worker/index.ts Room possibly named_in_text {config}:2"),
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_file_that_is_imported_as_text_is_used_as_a_whole() {
     let (_folder, root) = project(&json!({
         "package.json": r#"{"name":"shop","private":true}"#,
@@ -701,6 +731,27 @@ fn a_file_that_is_imported_as_text_is_used_as_a_whole() {
             "src/part.ts other no no_use_found -",
             "src/script.ts Shape no no_use_found -",
             "src/script.ts start unknown handed_on a.test.ts:2",
+        ]
+    );
+}
+
+/// The tool of the package writes `lib/index.js` with `export * from` each folder. The
+/// nearest `index.ts` is that of the tests, and it isn't what others get.
+#[test]
+fn an_entry_that_only_a_build_writes_does_not_begin_in_a_test() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop-ui","main":"lib/index.js","types":"lib/index.d.ts","files":["lib"]}"#,
+        "test/index.ts": "export const mount = () => 1;\n",
+        "src/button/index.ts": "export const buttonProps = {};\n",
+        "src/card/index.ts": "export const cardProps = {};\n",
+        "src/a.test.ts": "import { test } from \"vitest\";\nimport \"./button\";\nimport \"./card\";\nimport { mount } from \"../test\";\ntest(\"a\", mount);\n",
+    }));
+    assert_eq!(list(&root, "unimported-exports", "", &WORDS[..4]), [""; 0]);
+    assert_eq!(
+        list(&root, "unimported-exports", "include_uncertain=1", &WORDS),
+        [
+            "src/button/index.ts buttonProps unknown called_from_outside package.json",
+            "src/card/index.ts cardProps unknown called_from_outside package.json",
         ]
     );
 }
