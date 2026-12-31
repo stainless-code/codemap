@@ -44,28 +44,28 @@ impl Jsx {
         cx.rows.jsx_elements[id as usize].is_fragment = true;
     }
 
-    /// An element of a template.
+    /// An element of a template. `name` is what the script calls the component.
     pub(crate) fn enter_tag<'a>(
         &mut self,
         cx: &mut Context<'a>,
         element: &Element<'a>,
-        name: &'a str,
-        is_html: bool,
+        name: Option<&'a str>,
     ) {
+        let namespace_prefix = element.written.rsplit_once('.').map(|(prefix, _)| prefix);
         let local_id = count(cx.rows.jsx_elements.len());
         let (line_start, line_end) = cx.line_range(element.span);
         let (start, column_end) = columns(&cx.lines, element.name_span);
         cx.rows.jsx_elements.push(JsxElementRow {
-            component_name: name,
+            component_name: name.unwrap_or(element.written),
             line_start,
             line_end,
             column_start: start.column,
             column_end,
             is_self_closing: element.end_name_span.is_none(),
             is_fragment: false,
-            namespace_prefix: None,
+            namespace_prefix,
             children_count: element.children,
-            is_lowercase: is_html,
+            is_lowercase: name.is_none() && namespace_prefix.is_none(),
             local_id,
             parent_local_id: self.open.last().copied(),
         });

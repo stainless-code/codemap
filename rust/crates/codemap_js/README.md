@@ -50,7 +50,7 @@ Raise `oxc` only together with `oxc-parser` in `package.json`.
 
 What the names in a template mean:
 
-- **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component.
+- **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component. `<Form.Item>` is code: the member `Item` of `Form`.
 - **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
 - **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one.
 
@@ -75,6 +75,8 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 - 50 of the 51 props are on a tag that the script declares itself: 35 with `defineAsyncComponent(() => import(…))`, 15 out of a composable. Codemap leads such a tag to that constant. The last one is `@dblclick` for a prop called `onDblclick`.
 - What only codemap has is right: `aria-label` for a prop called `ariaLabel`, and two props on an imported component.
 - elk hardly imports anything, because Nuxt gives its names to every file. Codemap doesn't know those yet.
+
+**TSX in a Vue file** is read like a `.tsx` file: the scripts of the ten such files in element-plus gave the same 1,201 rows there. Only the rows that say who creates an object are more, because the component around it is a function.
 
 **Before and after.** The lists of unused exports, imports, files, functions and enum members lost no row in the four projects. 15 exported types came in that nobody uses outside their Vue file, and three imports in koel that nobody uses. A cycle in directus is gone, because one of its imports only takes a type. `affected` names the same tests for 25 files of each project.
 
