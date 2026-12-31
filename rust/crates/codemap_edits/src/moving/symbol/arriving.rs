@@ -318,7 +318,7 @@ impl Arriving {
         remove_own_exports(leaving, target, &mut edits);
         let without_note = |one: &Wanted| Wanted { note: String::new(), ..one.clone() };
         let named: Vec<Wanted> = wanted.iter().map(without_note).collect();
-        let added = style.statements(&named);
+        let added = style.on_one_line().statements(&named);
         let mut links = Vec::new();
         for (link, mut gone) in target.links.iter().zip(arriving) {
             gone.extend(

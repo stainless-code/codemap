@@ -56,7 +56,7 @@ pub(super) fn stay<'a>(
             let names: Vec<Wanted> =
                 gone.iter().map(|at| link.wanted(&link.names[*at], &link.module)).collect();
             let style = Style::of(code, &leaving.links).unwrap_or_else(|| Style::of_text(text));
-            let before = style.statements(&names).join(" ");
+            let before = style.on_one_line().statements(&names).join(" ");
             changes.push((link.place.start, before, String::new()));
             link.remove(&gone, text, &mut edits);
         }
@@ -70,7 +70,7 @@ pub(super) fn stay<'a>(
     });
     if !wanted.is_empty() {
         let style = Style::of(code, &leaving.links).unwrap_or_else(|| Style::of_text(text));
-        let added = style.statements(&wanted);
+        let added = style.on_one_line().statements(&wanted);
         let leads_there =
             |open: &&Open| names.led_by(&plan.from, open.link).as_ref() == Some(&plan.to);
         let there: Vec<Open> = open.iter().filter(leads_there).cloned().collect();

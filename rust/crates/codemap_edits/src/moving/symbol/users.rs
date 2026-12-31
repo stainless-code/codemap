@@ -287,7 +287,7 @@ impl Users<'_> {
                 })
                 .collect();
             let place = link.place.start;
-            let added = style.statements(&wanted).into_iter();
+            let added = style.on_one_line().statements(&wanted).into_iter();
             found.changed.changes.extend(added.map(|text| (place, String::new(), text)));
             let left = extend(new, wanted, text, edits);
             if !left.is_empty() {
@@ -299,8 +299,9 @@ impl Users<'_> {
             gone.iter().map(|at| link.wanted(&link.names[*at], module)).collect()
         };
         let wanted = all(&module);
-        let after = style.statements(&wanted).join(" ");
-        let before = style.statements(&all(&link.module)).join(" ");
+        let in_answer = style.on_one_line();
+        let after = in_answer.statements(&wanted).join(" ");
+        let before = in_answer.statements(&all(&link.module)).join(" ");
         found.changed.changes.push((link.place.start, before, after));
         let is_whole = gone.len() == link.names.len();
         if is_whole && !new.iter().any(|open| wanted.iter().any(|one| open.takes(one))) {

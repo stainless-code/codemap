@@ -94,7 +94,14 @@ pub(super) struct Style {
     has_semicolon: bool,
     has_spaces: bool,
     pub(super) line_end: &'static str,
+    /// A tab, or how many spaces.
+    indent: (char, usize),
+    /// A longer list of names gets a line for each.
+    width: usize,
 }
+
+/// What most formatters allow, unless the file has longer lines itself.
+const USUAL_WIDTH: usize = 80;
 
 pub(super) fn links_of(arena: &Allocator, code: &Code) -> Vec<Link> {
     let body = code.program().body.iter().enumerate();
@@ -381,6 +388,13 @@ impl Style {
             has_semicolon: text[link.place.clone()].ends_with(';'),
             has_spaces: braces.is_none_or(|(_, inner)| inner.starts_with(js::is_space)),
             line_end: line_end_of(text),
+            indent: indent_of(text),
+            width: links
+                .iter()
+                .map(|link| &text[link.place.clone()])
+                .filter(|statement| !statement.contains('\n'))
+                .map(|statement| js::utf16_len(statement) as usize)
+                .fold(USUAL_WIDTH, usize::max),
         })
     }
 
@@ -392,11 +406,18 @@ impl Style {
             has_semicolon: text.is_empty() || lines().any(|line| line.ends_with(';')),
             has_spaces: true,
             line_end: line_end_of(text),
+            indent: indent_of(text),
+            width: USUAL_WIDTH,
         }
     }
 
     pub(super) const fn with_line_end(self, line_end: &'static str) -> Self {
         Self { line_end, ..self }
+    }
+
+    /// For an answer.
+    pub(super) const fn on_one_line(self) -> Self {
+        Self { width: usize::MAX, ..self }
     }
 
     /// One statement for `wanted`, which are all of one way and one module.
@@ -412,17 +433,25 @@ impl Style {
             .iter()
             .copied()
             .partition(|wanted: &&Wanted| matches!(wanted.taken, Taken::Name(_)));
-        let mut names: Vec<String> = others.iter().map(|wanted| wanted.text(is_type)).collect();
-        if !named.is_empty() {
-            let named: Vec<String> = named.iter().map(|wanted| wanted.text(is_type)).collect();
-            let space = if self.has_spaces { " " } else { "" };
-            names.push(format!("{{{space}{}{space}}}", named.join(", ")));
-        }
-        let (names, quote, end) =
-            (names.join(", "), self.quote, if self.has_semicolon { ";" } else { "" });
+        let others: Vec<String> = others.iter().map(|wanted| wanted.text(is_type)).collect();
+        let named: Vec<String> = named.iter().map(|wanted| wanted.text(is_type)).collect();
+        let (quote, end) = (self.quote, if self.has_semicolon { ";" } else { "" });
         let Wanted { module, attributes, note, .. } = first;
         let note = if note.is_empty() { String::new() } else { format!("{note}{}", self.line_end) };
-        format!("{note}{word}{kind} {names} from {quote}{module}{quote}{attributes}{end}")
+        let with_list = |list: String| {
+            let names =
+                [&others[..], &[list][..usize::from(!named.is_empty())]].concat().join(", ");
+            format!("{word}{kind} {names} from {quote}{module}{quote}{attributes}{end}")
+        };
+        let space = if self.has_spaces { " " } else { "" };
+        let line = with_list(format!("{{{space}{}{space}}}", named.join(", ")));
+        if named.len() < 2 || js::utf16_len(&line) as usize <= self.width {
+            return format!("{note}{line}");
+        }
+        let (c, times) = self.indent;
+        let (indent, line_end) = (c.to_string().repeat(times), self.line_end);
+        let lines: String = named.iter().flat_map(|name| [&*indent, name, ",", line_end]).collect();
+        format!("{note}{}", with_list(format!("{{{line_end}{lines}}}")))
     }
 
     /// `export { a as b };`
@@ -508,6 +537,20 @@ pub(super) fn insert_behind(link: &Link, statements: &[String], text: &str, edit
     let between = format!("{line_end}{indent}");
     let added = statements.join(line_end).replace(line_end, &between);
     edits.insert(end, format!("{between}{added}"));
+}
+
+/// Of the first line that has one.
+fn indent_of(text: &str) -> (char, usize) {
+    let mut lines = text.split('\n').filter(|line| !is_blank(line));
+    let first =
+        lines.find(|line| line.starts_with([' ', '\t']) && !js::trim(line).starts_with('*'));
+    first.map_or((' ', 2), |line| {
+        if line.starts_with('\t') {
+            ('\t', 1)
+        } else {
+            (' ', line.len() - line.trim_start_matches(' ').len())
+        }
+    })
 }
 
 pub(super) fn line_end_of(text: &str) -> &'static str {

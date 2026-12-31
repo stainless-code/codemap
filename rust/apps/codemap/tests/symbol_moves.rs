@@ -344,6 +344,19 @@ fn whoever_imports_it_follows() {
 }
 
 #[test]
+fn a_long_list_of_names_gets_a_line_for_each() {
+    let names = ["firstLongName", "secondLongName", "thirdLongName", "fourthLongName"];
+    let list = names.map(|name| format!("    {name},\n")).concat();
+    let declared = names.map(|name| format!("export const {name} = 1;\n")).concat();
+    let import = format!("import {{\n{list}}} from \"./names\";\n");
+    let code = format!("export const all = () => [{}];\n", names.join(", "));
+    let old = format!("{import}\n{code}");
+    let files = [("src/names.ts", &*declared), ("src/a.ts", &*old)];
+    let project = project(&files).check_symbol(&["src/a.ts#all", "src/new.ts"]).project;
+    assert_eq!(project.read("src/new.ts"), old);
+}
+
+#[test]
 fn an_import_of_the_same_name_is_not_always_the_same_thing() {
     let files = [
         ("src/a.ts", "export const one = 1;\n"),

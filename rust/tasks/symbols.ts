@@ -97,11 +97,19 @@ const errorsIn = (paths: readonly string[]): Map<string, string[]> =>
  * types in another order.
  */
 function kindOf(error: string): string {
-  const [, code, ...text] = error.split(" ");
-  const isInOtherWords = /^TS(?:1479|2305|2307|2835|5097|7016)$/.test(code!);
-  const isLong = text.join(" ").length > 300;
-  return isInOtherWords || isLong ? code! : [code, ...text].join(" ");
+  const [, code, ...words] = error.split(" ");
+  if (/^TS(?:1479|2305|2307|2835|5097|7016)$/.test(code!)) return code!;
+  // Whether it says "Did you mean", too, depends on the names around.
+  if (/^TS(?:2304|2552)$/.test(code!)) return `name ${words[3]}`;
+  return [
+    code,
+    ...words
+      .join(" ")
+      .match(/[\w$]+/g)!
+      .toSorted(),
+  ].join(" ");
 }
+
 const placeOf = (error: string): string =>
   error.split(" ").slice(0, 2).join(" ");
 const LOST = / TS(?:1479|2307) /;
