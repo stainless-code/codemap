@@ -62,8 +62,7 @@ impl Texts<'_> {
             .iter()
             .map(|&(column, table)| (column.to_owned(), table.to_owned()))
             .collect();
-        let keys =
-            "SELECT \"from\", \"table\" FROM pragma_foreign_key_list(?) WHERE \"table\" <> 'files'";
+        let keys = "SELECT \"from\", \"table\" FROM pragma_foreign_key_list(?, 'main') WHERE \"table\" <> 'files'";
         links.extend(
             self.db
                 .prepare(keys)

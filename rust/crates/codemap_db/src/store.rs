@@ -127,9 +127,9 @@ impl<'db> Replacing<'db> {
     fn new(db: &'db Connection) -> rusqlite::Result<Self> {
         let clear = db
             .prepare(&format!(
-                "SELECT DISTINCT format('DELETE FROM \"%w\" WHERE \"%w\" = %s', t.name, k.\"from\",
+                "SELECT DISTINCT format('DELETE FROM main.\"%w\" WHERE \"%w\" = %s', t.name, k.\"from\",
                    iif(k.\"table\" = 'files', '?', '(SELECT id FROM file_numbers WHERE path = ?)'))
-                 FROM sqlite_schema t, pragma_foreign_key_list(t.name) k
+                 FROM sqlite_schema t, pragma_foreign_key_list(t.name, 'main') k
                  WHERE t.type = 'table' AND k.\"table\" IN ('files', 'file_numbers')
                    AND k.on_delete = 'CASCADE' AND t.name NOT IN ({OTHER_TABLES})"
             ))?
@@ -273,7 +273,7 @@ mod tests {
 
         assert_eq!(calls(), "c.ts c, b.ts new, a.ts other");
         assert_eq!(numbers(), "1a.ts 2c.ts 3b.ts");
-        let of_nobody = "SELECT count(*) FROM call_rows
+        let of_nobody = "SELECT count(*) FROM main.calls
                          WHERE file NOT IN (SELECT id FROM file_numbers)";
         assert_eq!(db.query_row(of_nobody, [], |row| row.get::<_, i64>(0)).unwrap(), 0);
     }

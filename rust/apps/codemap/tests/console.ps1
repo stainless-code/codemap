@@ -16,6 +16,7 @@ public static class Native {
   delegate bool Visit(IntPtr window, IntPtr unused);
   [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr unused);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);
   [DllImport("kernel32.dll", SetLastError = true)] static extern uint GetConsoleProcessList(uint[] ids, uint length);
@@ -23,10 +24,16 @@ public static class Native {
   public static string[] VisibleWindows() {
     var windows = new List<string>();
     EnumWindows((window, unused) => {
-      if (IsWindowVisible(window)) windows.Add(window.ToString());
+      if (IsWindowVisible(window)) windows.Add(window + " of process " + ProcessOf(window));
       return true;
     }, IntPtr.Zero);
     return windows.ToArray();
+  }
+
+  static uint ProcessOf(IntPtr window) {
+    uint id;
+    GetWindowThreadProcessId(window, out id);
+    return id;
   }
 
   public static uint[] InOurConsole() {
@@ -53,7 +60,10 @@ function Get-Shown($Ids) {
 }
 
 if ($Task -eq 'windows') {
-  foreach ($window in [Native]::VisibleWindows()) { Say "window $window" }
+  foreach ($window in [Native]::VisibleWindows()) {
+    $id = ($window -split ' ')[-1]
+    Say "window $window ($((Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName))"
+  }
   exit 0
 }
 

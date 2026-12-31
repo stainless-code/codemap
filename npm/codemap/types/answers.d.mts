@@ -1073,7 +1073,7 @@ interface OutsideCaller {
   more?: number;
 }
 
-type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements";
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements" | "decorated_type" | "package" | "entry_file" | "file_not_imported";
 
 /** A function that makes the function. */
 interface Creator {

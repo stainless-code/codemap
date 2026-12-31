@@ -42,6 +42,7 @@ pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_wit
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
 
+/// A file with such a name is a test, whatever is in it.
 const TEST_ENDINGS: [&str; 22] = [
     ".test.ts",
     ".test.tsx",
@@ -801,6 +802,7 @@ mod tests {
         let filter = TestFilter::default();
         assert!(filter.takes("a.test.ts", || Ok(false)).unwrap());
         assert!(filter.takes("a.test.mts", || Ok(false)).unwrap());
+        assert!(!filter.takes("a.ts", || Ok(false)).unwrap());
         assert!(filter.takes("a.ts", has_suite).unwrap());
         let filter = TestFilter { glob: None, is_glob_only: true };
         assert!(filter.takes("a.test.mts", has_suite).unwrap());

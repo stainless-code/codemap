@@ -244,6 +244,10 @@ pub(crate) fn unknown(uri: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::Tool;
+
+    /// Words of the start text that stand in answers, not in questions.
+    const IN_ANSWERS: [&str; 5] = ["is_entry_file", "null", "signal_id", "truncation", "warning"];
 
     /// Written by `src/serve-cases.test.ts`.
     const CASES: &str = include_str!("../tests/resources.json");
@@ -268,6 +272,48 @@ mod tests {
             templates()["resourceTemplates"].to_string(),
             cases["resourceTemplates"].to_string()
         );
+    }
+
+    /// An agent does what these texts say, and gets an error for a wrong name.
+    #[test]
+    fn the_texts_for_agents_name_only_what_there_is() {
+        let recipes = Catalog::default().all();
+        let tools = Tool::all();
+        let mut words = IN_ANSWERS.map(str::to_owned).to_vec();
+        for tool in tools {
+            words.push(tool.name().to_owned());
+            words.extend(tool.schema()["properties"].as_object().unwrap().keys().cloned());
+        }
+        words.extend(
+            recipes
+                .iter()
+                .flat_map(|recipe| recipe.params.iter().flatten())
+                .map(|param| param.name.clone()),
+        );
+
+        let about_tools =
+            tools.iter().map(|tool| tool.definition()["description"].as_str().unwrap());
+        for text in about_tools.chain([MCP_INSTRUCTIONS]) {
+            // The shortest cut that a client documents:
+            // https://code.claude.com/docs/en/mcp#for-mcp-server-authors
+            assert!(text.chars().count() <= 2048, "{text}");
+            for code in text.split('`').skip(1).step_by(2) {
+                let is_made_of =
+                    |more: char| code.chars().all(|c| c.is_ascii_lowercase() || c == more);
+                if let Some(path) = code.strip_prefix(START) {
+                    assert!(fixed().iter().any(|entry| entry.path == path), "{code}");
+                } else if code.contains('-') && is_made_of('-') {
+                    let recipe = recipes.iter().find(|recipe| recipe.id == code);
+                    let params = recipe.expect(code).params.iter().flatten();
+                    for limit in params.filter(|param| param.name == "row_limit") {
+                        let everything = limit.no_limit.as_ref().and_then(Value::as_f64);
+                        assert_eq!(everything, Some(-1.0), "{code}");
+                    }
+                } else if text == MCP_INSTRUCTIONS && is_made_of('_') {
+                    assert!(words.iter().any(|word| word == code), "{code}");
+                }
+            }
+        }
     }
 
     #[test]

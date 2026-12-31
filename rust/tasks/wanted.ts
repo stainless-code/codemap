@@ -192,6 +192,9 @@ const namespaceNames = new Set<string>();
 /** What stands in a function, a class or a block. */
 const innerNames = new Set<string>();
 
+const isExportedNow: Column = (before, after) =>
+  !Number(before ?? 0) && Number(after) === 1;
+
 /** By the file with the call, where `import { all } from "./barrel"` leads. */
 const filesOfCalledModules = new Set<string>();
 
@@ -746,6 +749,23 @@ export const WANTED: readonly Wanted[] = [
     ),
   },
   {
+    name: "A value is not the type of the same name",
+    added: {
+      exports: ({ kind, local_line }) =>
+        kind === "value" && local_line !== null,
+    },
+    gone: {
+      exports: ({ is_re_export, is_type_only, re_export_imported_name }) =>
+        Boolean(is_re_export) &&
+        Boolean(is_type_only) &&
+        re_export_imported_name !== null,
+    },
+    columns: {
+      "symbols.is_default_export": isExportedNow,
+      "symbols.is_exported": isExportedNow,
+    },
+  },
+  {
     name: "What a default value may replace is known",
     columns: {
       "symbols.value_type": (before, after) =>
@@ -869,6 +889,15 @@ export const WANTED: readonly Wanted[] = [
     added: { dynamic_imports: ({ source_kind }) => source_kind === "pattern" },
   },
   {
+    name: "A package of a private workspace that nobody can install counts as private",
+    columns: {
+      "package_entries.is_private": (before, after, { file_path }) =>
+        before === 0 &&
+        after === 1 &&
+        /\.[cm]?tsx?$|^null$/.test(String(file_path)),
+    },
+  },
+  {
     name: "The hash of a body sees values and operators",
     columns: { "symbols.body_hash": separatesMore },
   },
@@ -887,6 +916,7 @@ export const KEYS: Record<string, readonly string[]> = {
   imports: ["file_path", "source", "kind", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
+  package_entries: ["declared_in", "kind", "subpath"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
   runtime_markers: ["file_path", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],

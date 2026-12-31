@@ -376,7 +376,7 @@ function shapeOf(i: number): string {
 function largeProject(): Files {
   const files: Files = {
     "package.json": "{}",
-    "src/main.ts": 'import "./index";',
+    "src/main.ts": 'import "./index";\nimport "./states";',
     "src/index.ts": unusedExports(501),
     "src/states.ts": `export enum State { ${numbers(60)
       .map((i) => `State${i}`)

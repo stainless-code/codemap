@@ -49,7 +49,7 @@ impl Notices {
     /// For an answer that has no place for numbers.
     pub fn in_words(self) -> Vec<String> {
         let left_out = self.left_out.as_ref().map(LeftOut::in_words);
-        self.messages.into_iter().chain(left_out).collect()
+        left_out.into_iter().chain(self.messages).collect()
     }
 }
 
