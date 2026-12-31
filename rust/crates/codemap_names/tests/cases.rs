@@ -7,7 +7,6 @@
 use std::path::Path;
 use std::{env, fs};
 
-use codemap_db::rows_of;
 use codemap_db::rusqlite::types::Value as SqlValue;
 use codemap_db::rusqlite::{self, Connection, params_from_iter};
 use serde_json::{Value, json};
@@ -39,7 +38,7 @@ fn insert(
     columns: Vec<&str>,
     rows: &[Value],
 ) -> rusqlite::Result<()> {
-    let has_numbers = rows_of(table) != table;
+    let has_numbers = ["calls", "references"].contains(&table);
     if has_numbers {
         let place = columns.iter().position(|name| *name == "file_path").expect("a path");
         for row in rows {
@@ -49,10 +48,10 @@ fn insert(
     }
     let required: Vec<(String, String)> = db
         .prepare(
-            "SELECT name, type FROM pragma_table_info(?)
+            "SELECT name, type FROM pragma_table_info(?, 'main')
              WHERE \"notnull\" = 1 AND dflt_value IS NULL AND pk = 0",
         )?
-        .query_map([rows_of(table)], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let unread: Vec<_> = required
         .iter()
@@ -67,7 +66,7 @@ fn insert(
         marks[place] = "(SELECT id FROM file_numbers WHERE path = ?)";
     }
     let (names, marks) = (names.join(", "), marks.join(", "));
-    let sql = format!("INSERT INTO \"{}\" ({names}) VALUES ({marks})", rows_of(table));
+    let sql = format!("INSERT INTO main.\"{table}\" ({names}) VALUES ({marks})");
     let mut insert = db.prepare(&sql)?;
     for row in rows {
         let unread = unread.iter().map(|(_, column_type)| match column_type.as_str() {

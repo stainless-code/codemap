@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { NUMBERED, SCHEMA, withNumbers } from "../rust/tasks/file-numbers";
 import {
   createBaseIndexes,
   createResolutionIndexes,
@@ -15,13 +16,6 @@ import {
 } from "./db";
 import type { CodemapDatabase } from "./db";
 
-const SCHEMA = join(import.meta.dir, "../rust/crates/codemap_db/src/schema");
-
-const TABLE_WITH_FILE_NUMBERS_OF_VIEW = {
-  references: "reference_rows",
-  calls: "call_rows",
-};
-
 function sqlOf(create: (db: CodemapDatabase) => void): string {
   const statements: string[] = [];
   create({
@@ -30,33 +24,14 @@ function sqlOf(create: (db: CodemapDatabase) => void): string {
   return `${statements.join("\n").trim()}\n`;
 }
 
-function withNumbers(sql: string): string {
-  let numbered = sql;
-  for (const [name, rows] of Object.entries(TABLE_WITH_FILE_NUMBERS_OF_VIEW)) {
-    numbered = numbered
-      .replace(
-        new RegExp(
-          `(CREATE TABLE IF NOT EXISTS) "?${name}"? (\\([^;]*?)file_path TEXT NOT NULL REFERENCES files\\(path\\)`,
-        ),
-        `$1 ${rows} $2file INTEGER NOT NULL REFERENCES file_numbers(id)`,
-      )
-      .replaceAll(new RegExp(` ON "?${name}"?\\([^)]*\\)`, "g"), (on) =>
-        on
-          .replace(new RegExp(`"?${name}"?`), rows)
-          .replace("file_path", "file"),
-      )
-      .replaceAll(
-        new RegExp(`REFERENCES "?${name}"?\\(`, "g"),
-        () => `REFERENCES ${rows}(`,
-      );
-  }
-  return numbered;
-}
+/** Without `main`, SQLite would find the view. */
+const withIndexesInMain = (sql: string): string =>
+  sql.replaceAll(/EXISTS (?=\w+ ON "?(?:calls|references)"?\()/g, "$&main.");
 
 test.each([
   ["tables.sql", withNumbers(sqlOf(createTables))],
-  ["indexes.sql", withNumbers(sqlOf(createBaseIndexes))],
-  ["link_indexes.sql", withNumbers(sqlOf(createResolutionIndexes))],
+  ["indexes.sql", withIndexesInMain(withNumbers(sqlOf(createBaseIndexes)))],
+  ["link_indexes.sql", withIndexesInMain(withNumbers(sqlOf(createResolutionIndexes)))],
   ["version.txt", `${SCHEMA_VERSION}`],
   ["query/hits.sql", HITS_DDL],
   ["query/file_mentions.sql", FILE_MENTIONS_DDL],
@@ -71,7 +46,7 @@ test.each([
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-test.each(Object.keys(TABLE_WITH_FILE_NUMBERS_OF_VIEW))(
+test.each(NUMBERED)(
   "the Rust version shows `%s` with the same columns",
   (name) => {
     const columnsIn = (sql: string) => {
@@ -80,8 +55,10 @@ test.each(Object.keys(TABLE_WITH_FILE_NUMBERS_OF_VIEW))(
       return db.query("SELECT name, type FROM pragma_table_info(?)").all(name);
     };
     const read = (file: string) => readFileSync(join(SCHEMA, file), "utf8");
-    expect(columnsIn(read("tables.sql") + read("views.sql"))).toEqual(
-      columnsIn(sqlOf(createTables)),
-    );
+    expect(
+      columnsIn(
+        ["tables.sql", "file_numbers.sql", "views.sql"].map(read).join("\n"),
+      ),
+    ).toEqual(columnsIn(sqlOf(createTables)));
   },
 );

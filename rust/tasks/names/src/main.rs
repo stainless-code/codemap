@@ -22,6 +22,8 @@ const MAKE_ROOM: &str = "
     DROP INDEX idx_calls_position;
     DROP INDEX idx_references_name;
     DROP INDEX idx_references_file;
+    DROP VIEW IF EXISTS temp.calls;
+    DROP VIEW IF EXISTS temp.\"references\";
     ALTER TABLE calls RENAME TO plain_calls;
     ALTER TABLE \"references\" RENAME TO plain_references;";
 const WITH_NUMBERS: &str = include_str!("with_numbers.sql");
@@ -47,7 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         db.execute_batch(MAKE_ROOM)?;
         codemap_db::create_tables(db)?;
         db.execute_batch(WITH_NUMBERS)?;
-        db.execute_batch(&CLEAR.replace("UPDATE calls", "UPDATE call_rows"))?;
+        db.execute_batch(&CLEAR.replace("UPDATE calls", "UPDATE main.calls"))?;
         codemap_db::create_indexes(db)
     })?;
     let started = Instant::now();

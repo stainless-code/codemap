@@ -10,7 +10,7 @@ use crate::graph::{
     NAMED, around_calls, around_types, declared_in, files_naming, neighbours,
     sources_of_member_calls,
 };
-use crate::index::{from_disk, has_column, open};
+use crate::index::{from_disk, open};
 use crate::mentions::{can_be_found, files_with};
 use crate::name_checks::are_names_compared_exactly;
 use crate::{NeedsAll, Plan, Problem, Unusable};
@@ -47,7 +47,7 @@ impl Plan<'_> {
                 return self.files_of_names_on_disk(config, &names);
             }
         };
-        if scope == Scope::Calls && !has_column(&db, "calls", Some("provenance"))? {
+        if scope == Scope::Calls && !db.column_exists(Some("main"), "calls", "provenance")? {
             self.unusable = Some(Unusable::Legacy);
             return Ok(Err(NeedsAll::CallsWithoutProvenance));
         }

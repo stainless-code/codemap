@@ -21,8 +21,15 @@ codemap query --recipe large-functions --position --params row_limit=1 --json
 ```
 
 ```json
-[{ "name": "main", "file_path": "src/cli/main.ts", "body_line_count": 760,
-   "position_pct": 99.9, "compared_with": "3223 functions outside tests" }]
+[
+  {
+    "name": "main",
+    "file_path": "src/cli/main.ts",
+    "body_line_count": 760,
+    "position_pct": 99.9,
+    "compared_with": "3223 functions outside tests"
+  }
+]
 ```
 
 Our longest function has 760 lines and is longer than 99.9 % of the 3223 functions outside tests. Codemap doesn't say whether that is too long. You or your agent can, because you know what the function is for.

@@ -18,7 +18,7 @@ pub struct Insert<'db> {
 impl<'db> Insert<'db> {
     /// `columns` as in SQL, with commas between them.
     pub fn new(db: &'db Connection, table: &str, columns: &str) -> rusqlite::Result<Self> {
-        let head = format!("INSERT INTO \"{table}\" ({columns}) VALUES ");
+        let head = format!("INSERT INTO main.\"{table}\" ({columns}) VALUES ");
         let columns = columns.split(',').count();
         let row = format!("({})", vec!["?"; columns].join(","));
         let last_id = db
