@@ -39,6 +39,8 @@ export class Claims {
   readonly #texts = new Map<string, string>();
   readonly #files: Set<string>;
   readonly #functions: { name: string; file: string }[];
+  /** Constants, types, enums and the like. */
+  readonly #values: { name: string; file: string }[];
   readonly #nowhere: { file: string; source: string }[];
   /** `<file> <name>` of all that the index itself links to an import. */
   readonly #linked: Map<string, string>;
@@ -60,6 +62,14 @@ export class Claims {
       .query<{ name: string; file: string }, []>(
         `SELECT name, file_path AS file FROM symbols
          WHERE kind = 'function' AND parent_name IS NULL AND is_exported = 1
+         GROUP BY name HAVING COUNT(*) = 1 ORDER BY file_path, name`,
+      )
+      .all();
+    this.#values = db
+      .query<{ name: string; file: string }, []>(
+        `SELECT name, file_path AS file FROM symbols
+         WHERE kind IN ('const', 'let', 'var', 'type', 'interface', 'enum')
+           AND parent_name IS NULL AND is_exported = 1
          GROUP BY name HAVING COUNT(*) = 1 ORDER BY file_path, name`,
       )
       .all();
@@ -104,6 +114,7 @@ export class Claims {
       ...this.#isUnreached(),
       ...this.#isUnused(),
       ...this.#hasNoCaller(),
+      ...this.#hasNoUse(),
       ...this.#hasNoImporter(),
       ...this.#hasNoTest(),
       ...this.#isInNoCycle(),
@@ -243,6 +254,20 @@ export class Claims {
         ? []
         : [`impact ${name} knows of no caller, and ${found} seems to have one`];
     });
+  }
+
+  #hasNoUse(): string[] {
+    const taken = this.#values.flatMap(({ name, file }) => {
+      const found = this.#importersOf(file).find(
+        (one) => !one.isPassedOn && one.names.includes(name),
+      );
+      return found === undefined ? [] : [{ name, from: found.from }];
+    });
+    return this.#some(taken).flatMap(({ name, from }) =>
+      this.#sureAnswer(name)?.includes("no use")
+        ? [`impact ${name} knows of no use, and ${from} takes it`]
+        : [],
+    );
   }
 
   #hasNoImporter(): string[] {
