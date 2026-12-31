@@ -93,10 +93,23 @@ impl Plan {
         } else {
             plan.check_is_free(&real)?;
         }
+        plan.check_languages(ask)?;
         plan.check_ignored(&real)?;
         let places = plan.files.iter().map(|file| (file.from.clone(), file.to.clone()));
         plan.new_places = places.collect();
         Ok(plan)
+    }
+
+    /// "Nothing is left to check" would be wrong for a file whose users nobody corrects.
+    fn check_languages(&self, ask: &Ask) -> Result<(), Problem> {
+        for MovedFile { from, .. } in &self.files {
+            if let Some(language) = ask.unmoved_language(from) {
+                return refuse(format!(
+                    "{from}: codemap can't say yet what else has to change when a {language} file moves."
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Nobody would find a file there again. One that Git tracks although a rule
