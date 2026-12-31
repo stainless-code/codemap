@@ -1,6 +1,6 @@
 {
   "kind": "unused exports",
-  "question": "Which public names of the B3 propagator does nobody use, tests left out? Its pyproject.toml offers two of the three classes as entry points.",
+  "question": "Which public names of the B3 propagator are unused for certain, tests left out? Others install the package, and its pyproject.toml offers two of the three classes as entry points.",
   "project": "opentelemetry",
   "ask": {
     "codemap": [
@@ -13,6 +13,9 @@
     ]
   },
   "unit": "names",
-  "answer": ["B3Format"],
-  "found": "git grep -w and pyproject.toml: only a benchmark uses `B3Format`"
+  "answer": [],
+  "found": "git grep -w and pyproject.toml: only a benchmark uses `B3Format`. The package is public, so others can use that class",
+  "changed": [
+    "Since 2026-12-31, names that only their own file uses, and names of a package that others can install, are only counted by default. It asked for names that nobody in the project uses, and the answer was B3Format."
+  ]
 }

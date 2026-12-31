@@ -364,7 +364,14 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     ]);
     expected.sort_unstable();
     assert_eq!(unused(&root, "unimported-exports", all), expected);
-    assert_eq!(unused(&root, "unimported-exports", "path_prefix=app/tools.py"), certain);
+    // The first one is used, so by default it's only counted.
+    assert_eq!(unused(&root, "unimported-exports", "path_prefix=app/tools.py"), certain[1..]);
+    let list = ["query", "--recipe", "unimported-exports", "--params", "path_prefix=app/tools.py"];
+    let said = codemap(&root, &list).err;
+    let words =
+        "Nobody seems to import 3 exports. 5 more may be used in a way that codemap can't follow:";
+    let own = " 1 more is used, but only in its own file. `include_uncertain=1` lists them.";
+    assert!(said.contains(words) && said.contains(own), "{said}");
     let of =
         |file: &str| unused(&root, "unimported-exports", &format!("{file},include_uncertain=1"));
     assert_eq!(
@@ -375,13 +382,13 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     assert_eq!(of("path_prefix=app/more/"), ["urlpatterns unknown called_from_outside -"]);
     assert_eq!(
         of("path_prefix=app/management/"),
-        ["Command unknown called_from_outside -", "Other no no_use_found -"]
+        ["Command unknown called_from_outside -", "Other possibly file_not_imported -"]
     );
     assert_eq!(
         of("path_prefix=conftest.py"),
         [
             "clean unknown called_by_test_tool -",
-            "nobody no no_use_found -",
+            "nobody possibly called_by_test_tool -",
             "pytest_configure unknown called_by_test_tool -",
         ]
     );
@@ -420,11 +427,20 @@ fn functions_files_and_imports_that_nobody_uses() {
         ["alone no no_use_found -", "page unknown has_decorator app/tools.py:2"]
     );
     what_is_left_out_is_said_in_every_form(&root);
-    let files = ask(&root, "query --json --recipe unreached-files");
-    let shown = |row: &Value| format!("{} {}", row["file_path"], row["named_in"]).replace('"', "");
+    let files = ask(&root, "query --json --recipe unreached-files --params include_uncertain=1");
+    let shown = |row: &Value| {
+        format!("{} {} {}", row["file_path"], row["used"], row["named_in"]).replace('"', "")
+    };
     let mut files: Vec<String> = files.as_array().unwrap().iter().map(shown).collect();
     files.sort_unstable();
-    assert_eq!(files, ["app/dead.py app/doc.py:1", "app/deader.py README.md:1", "app/doc.py null"]);
+    assert_eq!(
+        files,
+        [
+            "app/dead.py possibly app/doc.py:1",
+            "app/deader.py possibly README.md:1",
+            "app/doc.py no null"
+        ]
+    );
     let imports = ask(&root, "query --json --recipe unused-imports --params in_file=tests");
     let shown =
         |row: &Value| format!("{} {}", row["line_start"], row["unused_names"].as_str().unwrap());
@@ -537,8 +553,9 @@ fn a_fixture_that_a_test_takes_is_used() {
              @pytest.mark.usefixtures('quiet')\ndef test_b(): pass\n",
         ),
     ]);
-    let list = unused(&root, "unimported-exports", "path_prefix=tests/conftest.py");
-    assert_eq!(list, ["nobody no no_use_found -"]);
+    let list =
+        unused(&root, "unimported-exports", "path_prefix=tests/conftest.py,include_uncertain=1");
+    assert_eq!(list, ["nobody possibly called_by_test_tool -"]);
 }
 
 #[test]
@@ -596,8 +613,13 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");
     write(&root, "tools/any.py", "import importlib, sys\nimportlib.import_module(sys.argv[1])\n");
-    let certain = ["shop/_old.py", "shop/api.py", "tools/once.py"];
-    assert_eq!(list(""), certain.map(|file| format!("{file} no no_use_found -")));
+    let unreached = ["shop/_old.py", "shop/api.py", "tools/once.py"];
+    let place = "possibly loaded_by_computed_name tools/any.py:2";
+    let all = unreached.map(|file| format!("{file} {place}"));
+    let mut found = list(" --params include_uncertain=1");
+    found.retain(|row| row.ends_with(place));
+    assert_eq!(found, all);
+    assert_eq!(list(""), [""; 0]);
     let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
     let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";
     assert!(said.contains(open), "{said}");
@@ -645,7 +667,8 @@ fn what_is_left_out_is_said_in_every_form(root: &Path) {
         assert!(!answer.err.contains("left-out"), "{}", answer.err);
     }
     let all = codemap(root, &["query", "--json", "--summary", "--recipe", "unreached-files"]);
-    assert_eq!(all.out.trim_ascii_end(), r#"{"count":3}"#);
+    let expected = r#"{"count":1,"left_out":{"count":2,"why":{"named_in_text":2},"show_with":"include_uncertain=1"}}"#;
+    assert_eq!(all.out.trim_ascii_end(), expected);
     let params = json!({ "path_prefix": "app/" });
     let args = json!({ "recipe": "exported-functions-without-callers", "params": params });
     let blocks = ask_server(root, "query_recipe", &args);

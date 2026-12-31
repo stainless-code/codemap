@@ -30,6 +30,10 @@ walk(path, used, why, seen_at) AS (
   UNION
   SELECT file_path, used, why, seen_at FROM uncertain_uses WHERE name = '*'
   UNION
+  -- A script of Python that the documentation tells people to run.
+  SELECT path, 'possibly', 'named_in_text', named_in || ':' || line_start
+  FROM file_mentions WHERE is_note = 1 AND path GLOB '*.py'
+  UNION
   SELECT l.to_path,
     iif(l.is_string = 1, 'possibly', w.used),
     iif(l.is_string = 1, 'named_in_text', w.why),
@@ -43,7 +47,7 @@ walk(path, used, why, seen_at) AS (
       replace(iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path), '/', '')
     ) || '__init__.py', used, why, seen_at
   FROM walk
-  WHERE path GLOB '*.py' AND used != 'yes'
+  WHERE path GLOB '*.py'
 ),
 known AS MATERIALIZED (
   SELECT path, used, why, seen_at,
