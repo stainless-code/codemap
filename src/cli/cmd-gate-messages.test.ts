@@ -61,8 +61,13 @@ const gatesOn = (recipes: string[], settings: object = {}) => ({
 
 function messagesOfQuery(root: string, recipe: string): string[] {
   const { err } = run(root, "query", "--json", "--recipe", recipe);
-  return err.split("\n").filter((line) => !line.startsWith("@codemap/actions"));
+  return err
+    .split("\n")
+    .filter((line) => !/^@codemap\/(actions|left-out)/.test(line));
 }
+
+const withoutCountOfLeftOut = (messages: string[] | undefined) =>
+  messages?.filter((message) => !message.includes("Left out, because"));
 
 it("shows the messages of query in every format", async () => {
   const root = project(gatesOn(DEAD_CODE, { include: ["**/*.{ts,js,json}"] }));
@@ -82,10 +87,9 @@ it("shows the messages of query in every format", async () => {
   ]);
 
   const { gates } = JSON.parse(run(root, "gate", "--json").out);
-  expect(gates.map(({ warnings }: Gate) => warnings)).toEqual([
-    ofExports,
-    ofFunctions,
-  ]);
+  expect(
+    gates.map(({ warnings }: Gate) => withoutCountOfLeftOut(warnings)),
+  ).toEqual([ofExports, ofFunctions]);
 
   const terminal = run(root, "gate").out;
   for (const message of ofFunctions!) {
@@ -107,7 +111,8 @@ it("shows the messages of query in every format", async () => {
     text
       .split("\n")
       .filter(isNotice)
-      .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""));
+      .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""))
+      .filter((line) => !line.includes("Left out, because"));
   expect(noticesIn(as("annotations"))).toEqual(notices);
   expect(noticesIn(as("markdown"))).toEqual(notices);
   const sarif = join(makeDir("codemap-gate-sarif-"), "gate.sarif");
@@ -115,9 +120,11 @@ it("shows the messages of query in every format", async () => {
   expect(noticesIn(run(root, "pr-comment", sarif).out)).toEqual(notices);
 
   const [overMcp] = await askMcp(root, "gate", {});
-  expect(JSON.parse(overMcp!).gates).toMatchObject(
-    [ofExports, ofFunctions].map((warnings) => ({ warnings })),
-  );
+  expect(
+    JSON.parse(overMcp!).gates.map(({ warnings }: Gate) =>
+      withoutCountOfLeftOut(warnings),
+    ),
+  ).toEqual([ofExports, ofFunctions]);
   const overHttp = await askHttp(root, "gate", { format: "markdown" });
   expect(noticesIn(overHttp.body)).toEqual(notices);
 });
@@ -209,11 +216,12 @@ it("shows them for a new gate and for the scopes with a base", () => {
   const { gates, changes } = JSON.parse(
     run(root, "gate", "--json", "--base", "HEAD").out,
   );
-  expect(gates.map(({ warnings }: Gate) => warnings)).toEqual([
-    messages,
-    messages,
-  ]);
-  expect(changes.gates.at(-1).after_merge.warnings).toEqual(messages);
+  expect(
+    gates.map(({ warnings }: Gate) => withoutCountOfLeftOut(warnings)),
+  ).toEqual([messages, messages]);
+  expect(
+    withoutCountOfLeftOut(changes.gates.at(-1).after_merge.warnings),
+  ).toEqual(messages);
 });
 
 it("doesn't let a message change the result", () => {
