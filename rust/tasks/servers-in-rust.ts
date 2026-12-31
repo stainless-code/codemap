@@ -29,7 +29,7 @@ import * as httpServer from "../../src/application/http-server";
 import * as mcpServer from "../../src/application/mcp-server";
 import * as config from "../../src/config";
 import * as runtime from "../../src/runtime";
-import { noteStart } from "./note-start";
+import { giveToRust } from "./one-index";
 
 interface Options {
   root: string;
@@ -128,7 +128,7 @@ export function useServersOf(program: string, version: string): void {
           client = transport;
           child = start(program, argsFor(options, ["mcp"]), options.env);
           transport.onmessage = (message) => {
-            noteStart();
+            giveToRust();
             child.stdin!.write(`${JSON.stringify(message)}\n`);
           };
           createInterface({ input: child.stdout! }).on("line", (line) => {
@@ -165,7 +165,7 @@ export function useServersOf(program: string, version: string): void {
       answer: ServerResponse,
       options: Options,
     ) {
-      noteStart();
+      giveToRust();
       const port = await portOf(options);
       const from = `:${incoming.socket.localPort}`;
       const headers = { ...incoming.headers };
