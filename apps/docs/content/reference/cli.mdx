@@ -341,6 +341,7 @@ A test can need a file without an import that leads to it. These count too:
 
 - **The config of Vitest, Jest, Mocha, AVA or Karma, and the setup files that it names,** such as `setupFiles` and `globalSetup`. The same goes for a file that a test script loads first, as in `node --test --import ./setup.mjs`. A change in one, or in what it imports, gives all tests of its `package.json`, with the file in `loaded_through`. When only running the config tells which files it names, the answer is `unresolved`.
 - **A `conftest.py`** for the tests below it, and the `__init__.py` of a package in Python.
+- **The name of a module in Python,** when it is a whole text: `patch("app.svc.send")`, `"app.queue:Queue"`, or an app in the settings of Django.
 - **A path in the code:** `new Worker(new URL("./work.js", import.meta.url))`, `fork("./child.js")`, `require.resolve("./x")`, `path.join(__dirname, "x.js")`, or a file that `child_process` starts.
 - **A mock in `__mocks__`** for the tests that ask for it with `vi.mock` or `jest.mock`, and for all that import the package that it replaces.
 - **Every condition** in the `imports` and `exports` of a `package.json`, such as `development` and `default`.

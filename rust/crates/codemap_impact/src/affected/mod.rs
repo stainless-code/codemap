@@ -484,7 +484,7 @@ impl Walk {
         gone: &mut GoneFiles,
         max_depth: u32,
     ) -> rusqlite::Result<Self> {
-        gone.add_importers(by_path::find_loads(db, paths)?);
+        gone.add_importers(by_path::find_loads(db, project.modules, paths)?);
         let walk = Self::along(db, project, question, changed, gone, max_depth)?;
         let reached = walk.reached.keys().map(String::as_str);
         let mocked = by_path::find_mocked(db, reached)?;

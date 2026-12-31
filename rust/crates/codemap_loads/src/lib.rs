@@ -7,6 +7,7 @@
 mod code;
 mod config;
 mod manifest;
+mod python;
 mod settings;
 mod strings;
 
@@ -29,6 +30,8 @@ pub enum Kind {
     Word,
     /// `vi.mock("./a")`
     Mock,
+    /// `patch("app.tasks.send")` in Python: a module, or something in one.
+    Module,
     /// What a test runner loads for every test.
     Setup,
     /// Another name for a file in a test runner. `name` has it.
@@ -47,6 +50,7 @@ impl Kind {
             Self::ProgramPath => "program-path",
             Self::Word => "word",
             Self::Mock => "mock",
+            Self::Module => "module",
             Self::Setup => "setup",
             Self::Alias => "alias",
             Self::Condition => "condition",
@@ -79,6 +83,8 @@ pub fn loads_of(path: &str, source: &str, starts_programs: bool) -> Vec<Load> {
     };
     if is_code(path) {
         loads.extend(code::loads(source, starts_programs));
+    } else if codemap_text::has_python_ending(path) {
+        loads.extend(python::loads(source));
     }
     let mut seen = FxHashSet::default();
     loads.retain(|load| seen.insert((load.kind, load.name.clone(), load.target.clone())));

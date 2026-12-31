@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 64;
+export const SCHEMA_VERSION = 66;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -580,7 +580,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK (kind IN (
-        'path','program-path','word','mock','setup','alias','condition','unknown'
+        'path','program-path','word','mock','module','setup','alias','condition','unknown'
       )),
       name TEXT,
       target TEXT NOT NULL,

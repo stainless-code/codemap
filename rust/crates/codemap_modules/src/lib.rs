@@ -152,6 +152,18 @@ impl Modules {
         python.is_some_and(|python| python.could_be_in(file, module, gone))
     }
 
+    /// The folders where the full name of a module begins for this file, the first
+    /// one first.
+    pub fn python_starts(&self, file: &str) -> Vec<String> {
+        self.resolver.python.as_ref().map_or_else(Vec::new, |python| python.starts(file))
+    }
+
+    /// Whether `name`, such as `app.tasks.send` or `app.tasks:Send`, would have
+    /// been in the file `gone`.
+    pub fn python_name_was_in(&self, file: &str, name: &str, gone: &str) -> bool {
+        modules_in(name).any(|module| self.python_module_was_in(file, module, gone))
+    }
+
     /// Whether an import that leads to no file belongs to a library.
     pub fn is_library(&self, file: &str, specifier: &str) -> bool {
         match self.resolver.python_target(file, specifier) {
@@ -248,4 +260,9 @@ fn store_inputs(db: &Connection, inputs: &ResolverInputs) -> rusqlite::Result<()
     let list = |paths: &[String]| serde_json::Value::from(paths).to_string();
     set_meta(db, "tsconfig_files", &list(&inputs.tsconfig_files))?;
     set_meta(db, "tracked_manifests", &list(&inputs.tracked_manifests))
+}
+
+/// `a.b.c`, `a.b` and `a` of `a.b.c:d`, which can each be a module in Python.
+pub fn modules_in(name: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(name.split(':').next(), |name| Some(name.rsplit_once('.')?.0))
 }
