@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::paths::{extension, folder_of, name_of};
 
 /// Where a name can be used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Side {
     App,
     Server,
@@ -29,7 +29,7 @@ pub(super) struct App {
     pub roots: Vec<String>,
 }
 
-const CODE: [&str; 6] = ["ts", "js", "mjs", "mts", "tsx", "jsx"];
+const CODE: [&str; 6] = [".ts", ".js", ".mjs", ".mts", ".tsx", ".jsx"];
 
 /// `configs` are the paths of all `nuxt.config.*`.
 pub(super) fn apps(configs: &[String]) -> Vec<App> {
@@ -82,7 +82,7 @@ pub(super) fn gives(path: &str, has_app_folder: bool) -> Option<Gives<'_>> {
     if scanned.is_some_and(is_scanned) {
         return Some(Gives::Exports(&[Side::App]));
     }
-    let is_component = matches!(extension(path), "vue" | "tsx" | "jsx");
+    let is_component = matches!(extension(path), ".vue" | ".tsx" | ".jsx");
     (is_component && source.starts_with("components/")).then_some(Gives::Component)
 }
 

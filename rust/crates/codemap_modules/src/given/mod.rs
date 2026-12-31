@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use codemap_text::js;
 use rusqlite::{Connection, params};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::update::write_edges;
 use nuxt::{Gives, Side};
@@ -77,13 +77,7 @@ fn inside(path: &str) -> &str {
 /// Writes the rows as they have to be, and says for which files that made a
 /// difference. Costs one look at the paths where no framework does this.
 pub(crate) fn update(db: &Connection) -> rusqlite::Result<Vec<String>> {
-    let configs: Vec<String> = db
-        .prepare(
-            "SELECT path FROM files
-             WHERE path GLOB '*nuxt.config.*' AND (path GLOB 'nuxt.*' OR path GLOB '*/nuxt.*')",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let configs = configs(db)?;
     let stored = stored(db)?;
     if configs.is_empty() && stored.is_empty() {
         return Ok(Vec::new());
@@ -107,6 +101,37 @@ pub(crate) fn update(db: &Connection) -> rusqlite::Result<Vec<String>> {
         write(db, file, wanted.get(file).map_or(&[], Vec::as_slice))?;
     }
     Ok(changed)
+}
+
+/// The files whose names are followed to every use. Not those that give a name which
+/// another file gives too, and none that only the config of the app would name.
+pub fn followed_files(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
+    let mut followed = FxHashSet::default();
+    for app in nuxt::apps(&configs(db)?) {
+        let names = names_of(db, &app)?;
+        followed.extend(names.values().flatten().map(|giver| giver.file.clone()));
+        for givers in names.values() {
+            for giver in givers {
+                let is_other = |other: &Giver| {
+                    (other.root, other.is_component) == (giver.root, giver.is_component)
+                        && other.file != giver.file
+                };
+                if givers.iter().any(is_other) {
+                    followed.remove(&giver.file);
+                }
+            }
+        }
+    }
+    Ok(followed)
+}
+
+fn configs(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare(
+        "SELECT path FROM files
+         WHERE path GLOB '*nuxt.config.*' AND (path GLOB 'nuxt.*' OR path GLOB '*/nuxt.*')",
+    )?
+    .query_map([], |row| row.get(0))?
+    .collect()
 }
 
 fn names_of(db: &Connection, app: &nuxt::App) -> rusqlite::Result<Names> {
