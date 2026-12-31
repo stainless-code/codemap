@@ -196,9 +196,9 @@ impl<'a> Wanted<'a> {
     fn new(config: &'a Config, excluded: &[String]) -> Self {
         let root = config.root.to_string_lossy();
         let with_scripts = finds_scripts(config.languages.python, &config.include).then(|| {
-            let mut include = config.include.clone();
-            include.push(scripts::PATTERN.to_owned());
-            globs(&include, &root, excluded)
+            let mut patterns = patterns_of(&config.include, &root);
+            patterns.push(scripts::PATTERN.to_owned());
+            Globs::new(&patterns, &below(excluded))
         });
         let globs = globs(&config.include, &root, excluded);
         Self { root: &config.root, globs, with_scripts }
@@ -227,17 +227,19 @@ impl<'a> Wanted<'a> {
 
 /// `root` is where full paths in the patterns count from.
 fn globs(include: &[String], root: &str, excluded: &[String]) -> Globs {
-    let below = below(excluded);
+    Globs::new(&patterns_of(include, root), &below(excluded))
+}
+
+fn patterns_of(include: &[String], root: &str) -> Vec<String> {
     let root = format!("{}/", paths::with_slashes(root));
     let is_default = is_default_include(include);
-    let patterns: Vec<String> = include
+    include
         .iter()
         .map(|pattern| match pattern {
             pattern if is_default => in_any_case(pattern),
             pattern => below_root(pattern, &root),
         })
-        .collect();
-    Globs::new(&patterns, &below)
+        .collect()
 }
 
 /// A pattern may be a full path.

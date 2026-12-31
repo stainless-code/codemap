@@ -44,7 +44,7 @@ fn show_says_where_a_name_is_that_no_symbol_has() {
     let (_folder, root) = project();
     for (path, text) in [
         ("broken.ts", "export function before() {}\nconst x = = 1;\n"),
-        ("tool.py", "def helper():\n    return 1\n"),
+        ("tool.rb", "def helper():\n    return 1\n"),
         ("names.ts", "function inner() {}\nexport { inner as outer };\n"),
         ("many.ts", "often;\noften;\noften;\noften;\n"),
         ("read.me", "only here\n"),
@@ -56,7 +56,7 @@ fn show_says_where_a_name_is_that_no_symbol_has() {
             "before",
             "1 line of code has it: broken.ts:1. broken.ts has a syntax error, so its symbols are unknown.",
         ),
-        ("helper", "1 line of code has it: tool.py:1. Functions are unknown in .py files."),
+        ("helper", "1 line of code has it: tool.rb:1. Functions are unknown in .rb files."),
         ("outer", "1 line of code has it: names.ts:2."),
         ("often", "4 lines of code have it, such as many.ts:1, many.ts:2, many.ts:3."),
     ] {
@@ -76,9 +76,9 @@ fn show_says_where_a_name_is_that_no_symbol_has() {
 #[test]
 fn impact_trace_and_explore_say_it_too() {
     let (_folder, root) = project();
-    fs::write(root.join("tool.py"), "def helper():\n    return 1\n").unwrap();
+    fs::write(root.join("tool.rb"), "def helper():\n    return 1\n").unwrap();
     fs::write(root.join("a.ts"), "export function known() {}\n").unwrap();
-    let place = "but 1 line of code has it: tool.py:1. Functions are unknown in .py files. See `codemap search -w 'helper'`.";
+    let place = "but 1 line of code has it: tool.rb:1. Functions are unknown in .rb files. See `codemap search -w 'helper'`.";
     let refusal = format!("No indexed file defines \"helper\", {place}");
     let answer = codemap(&root, &["impact", "helper"]);
     assert!(answer.err.ends_with(&format!("\n{refusal}\n")), "{}", answer.err);

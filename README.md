@@ -78,7 +78,7 @@ It can also fail a pull request on [limits that you set](https://stainless-code.
 
 ## What it reads
 
-Today: TypeScript, JavaScript, Vue, Go and CSS. In Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text. [Languages and limits](https://stainless-code.com/codemap/start/languages-and-limits).
+Today: TypeScript, JavaScript, Vue, Python, Go and CSS. In Svelte, Astro and MDX files it reads the imports. In other files, such as Java or SCSS, `codemap search` finds a text. [Languages and limits](https://stainless-code.com/codemap/start/languages-and-limits).
 
 Codemap uploads no code and no usage data. [What uses the network](https://stainless-code.com/codemap/start/your-code).
 

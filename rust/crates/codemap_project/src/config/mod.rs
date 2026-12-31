@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Refusal, paths, state};
+use crate::{Refusal, paths, scripts, state};
 pub use check::settings_schema;
 pub use source::{Source, find};
 
@@ -79,8 +79,8 @@ const ALWAYS_EXCLUDE: [&str; 3] = ["node_modules", ".git", "audit-cache"];
 const MIN_CLONE_TOKENS: u64 = 40;
 const HALF_LIFE_DAYS: f64 = 90.0;
 
-/// The languages beside JavaScript that are read: Go, and each other one if somebody
-/// asks for it, because those are previews.
+/// The languages beside JavaScript that are read: Python and Go, and each other one if
+/// somebody asks for it, because those are previews.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a setting of its own")]
 pub struct Languages {
@@ -96,7 +96,7 @@ impl Languages {
 
     fn of(user: &UserConfig) -> Self {
         Self {
-            python: user.python == Some(true),
+            python: user.python != Some(false),
             go: user.go != Some(false),
             rust: user.rust == Some(true),
             more: user.more_languages == Some(true),
@@ -118,12 +118,12 @@ impl Languages {
         all.into_iter().filter(|(is_on, _)| *is_on).flat_map(|(_, names)| names).copied()
     }
 
-    /// Whether a file has code of one of them, as far as its name says that.
-    pub fn may_have(self, path: &str) -> bool {
+    /// Whether a file has code of one of them.
+    pub fn have(self, root: &Path, path: &str) -> bool {
         let ending = path.rsplit('/').next().and_then(|name| name.rsplit_once('.'));
         let is = |one: &str| ending.is_some_and(|(_, ending)| ending.eq_ignore_ascii_case(one));
-        // A script of Python needs no ending.
-        self.python && (ending.is_none() || has_python_ending(path))
+        let is_script = || ending.is_none() && scripts::runs_python(&root.join(path));
+        self.python && (has_python_ending(path) || is_script())
             || self.go && has_go_ending(path)
             || self.rust && is("rs")
             || self.more && is("java")
