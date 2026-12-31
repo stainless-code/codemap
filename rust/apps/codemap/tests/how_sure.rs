@@ -832,6 +832,27 @@ fn a_module_that_is_offered_as_a_name_offers_what_it_passes_on() {
     }
 }
 
+/// Through two barrels, `inner.lib.used()` says what it takes, and `print(inner.lib)`
+/// doesn't. An export that nobody takes is in both lists in either case.
+#[test]
+fn what_nobody_takes_from_a_module_in_a_module_is_in_both_lists() {
+    let (_folder, root) = project(&json!({
+        "sure/lib.ts": "export function used() {}\nexport function spare() {}\n",
+        "sure/inner.ts": "export * as lib from \"./lib\";\n",
+        "sure/index.ts": "export * as inner from \"./inner\";\n",
+        "open/lib.ts": "export function some() {}\n",
+        "open/inner.ts": "export * as lib from \"./lib\";\n",
+        "open/index.ts": "export * as inner from \"./inner\";\n",
+        "app.ts": "import { inner } from \"./sure\";\nimport { inner as other } from \"./open\";\ninner.lib.used();\nconsole.log(other.lib);\n",
+    }));
+    for recipe in ["unimported-exports", "exported-functions-without-callers"] {
+        let words = &["file_path", "name", "used", "why", "seen_at"];
+        let expected =
+            ["open/lib.ts some unknown handed_on app.ts:4", "sure/lib.ts spare no no_use_found -"];
+        assert_eq!(list(&root, recipe, "include_uncertain=1", words), expected, "{recipe}");
+    }
+}
+
 /// Its folder is loaded by the tool, and the test imports only one of the two.
 #[test]
 fn a_migration_runs_both_ways() {

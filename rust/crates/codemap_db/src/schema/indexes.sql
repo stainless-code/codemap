@@ -16,6 +16,8 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
 
     CREATE INDEX IF NOT EXISTS idx_exports_name ON exports(name, file_path, kind, is_default);
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);
+    CREATE INDEX IF NOT EXISTS idx_exports_local_line ON exports(file_path, local_line)
+      WHERE local_line <> line_start;
     CREATE INDEX IF NOT EXISTS idx_exports_re_export ON exports(is_re_export, file_path);
 
     CREATE INDEX IF NOT EXISTS idx_components_file ON components(file_path, name);
@@ -77,6 +79,8 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
 
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported ON import_specifiers(imported_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_file ON import_specifiers(file_path, line);
+    CREATE INDEX IF NOT EXISTS idx_import_specifiers_imported_line ON import_specifiers(file_path, imported_line)
+      WHERE imported_line <> line;
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_import ON import_specifiers(import_id) WHERE import_id IS NOT NULL;
 
     CREATE INDEX IF NOT EXISTS main.idx_calls_caller ON calls(caller_name, file);
