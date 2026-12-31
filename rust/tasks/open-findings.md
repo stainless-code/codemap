@@ -36,21 +36,30 @@ In 20 of these projects, the lists `unimported-exports` and `exported-functions-
 
 Drawn by `findings-draw.py` from 409 projects with more than 3,000 stars that nobody here had used, the first five that somebody can install and the first five that are applications. Judged on 31 December 2026 over `7399942cd` with `findings-python.py`, which reads the code with Python's own `ast`, and every row with an objection by eye.
 
-| List                                 | Rows with `no` | Wrong |
-| ------------------------------------ | -------------- | ----- |
-| `unimported-exports`                 | 222            | 33    |
-| `exported-functions-without-callers` | 133            | 21    |
-| `unreached-files`                    | 6              | 4     |
-| `unused-imports`                     | 673 names      | 0     |
+| Round                                               | `unimported-exports` | `exported-functions-without-callers` | `unreached-files` | `unused-imports` |
+| --------------------------------------------------- | -------------------- | ------------------------------------ | ----------------- | ---------------- |
+| 10 projects, `7399942cd`                            | 36 wrong of 222      | 22 of 133                            | 4 of 6            | 0 of 673 names   |
+| The same 10 with the four causes fixed, `ab38819c1` | 5 of 188             | 2 of 115                             | 0 of 3            | 0 of 673         |
+| The next five and five of the draw, `ab38819c1`     | 8 of 313             | 1 of 166                             | No row            | 0 of 228         |
 
-Why a row was wrong:
+In the third round, 8 of the 9 wrong rows are in jax. The first round had 33 and 21 here at first: three functions of netmiko that `getattr(network_utilities, name)` takes looked right to the reader. Codemap found them.
+
+Why a row was wrong in the first round. All four are fixed, except for modules that code in a long text loads (7 rows in the second round):
 
 | Cause                                                                                                              | Rows | Projects |
 | ------------------------------------------------------------------------------------------------------------------ | ---- | -------- |
 | A module that a text loads, `tools = load("core.tools")` or `__import__(name + ".core.tools", fromlist=["cut"])`   | 36   | 1        |
 | A test of pytest in a file with another name, `_mesh_.py`, if another test imports something from that file        | 12   | 1        |
-| `from utils.a import b` in `server/utils/c.py`, if `server` has no manifest: the folder of the program isn't tried | 8    | 2        |
+| `from utils.a import b` in `server/utils/c.py`, if `server` has no manifest: the folder of the program isn't tried | 12   | 3        |
 | Code in a text that a program starts, `python -c "from shop.work import run"`                                      | 2    | 1        |
+
+Why a row was wrong in the third round, all open:
+
+| Cause                                                                                                                                                                                                                                     | Rows | Projects |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------- |
+| A `setup.py` inside its own package, `jaxlib/setup.py` with `packages=['jaxlib']`: its public names count as private                                                                                                                      | 6    | 1        |
+| A word with `app` in it after the name of a module, in a file that isn't Python, as `jax.…app…` in a notebook or `shop.a.wrapper` in a config: the whole package counts as an application that a server runs, and no name of it as public | 2    | 1        |
+| A fixture of pytest with a second name, `live_service = tasks_live_service`, which a test gets by the name of a parameter                                                                                                                 | 1    | 1        |
 
 What the lists don't show. Of the names that stand in one place of the whole project, without tests, decorators, bases and the public names of a package, about 250 aren't shown, and `unimported-exports` has 189 right rows:
 
