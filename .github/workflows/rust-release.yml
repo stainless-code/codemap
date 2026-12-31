@@ -277,8 +277,9 @@ jobs:
           npm install --global pnpm@12.30.1 yarn@1.22.22
           bun npm/try-install.ts release
 
+      # From here on, a failed step doesn't hide what the next ones would show.
       - name: The archive with install.sh
-        if: runner.os != 'Windows'
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: |
           export HOME="$RUNNER_TEMP/installer-home" SHELL=/bin/bash
           mkdir -p "$HOME"
@@ -294,7 +295,7 @@ jobs:
           test ! -e "$HOME/.codemap-cli/codemap"
 
       - name: The archive with install.ps1
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         env:
           CODEMAP_INSTALL: ${{ runner.temp }}/codemap-cli
@@ -304,7 +305,7 @@ jobs:
           scripts/standalone/install-smoke.ps1
 
       - name: The formula with Homebrew
-        if: matrix.runner == 'macos-latest'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
@@ -317,6 +318,7 @@ jobs:
           brew uninstall codemap
 
       - name: A registry for the Action
+        if: ${{ !cancelled() }}
         run: |
           bun npm/local-registry.ts "$RELEASE" 4873 > "$RUNNER_TEMP/registry.txt" 2>&1 &
           for _ in {1..60}; do ! grep -q http "$RUNNER_TEMP/registry.txt" || break; sleep 1; done
@@ -325,6 +327,7 @@ jobs:
 
       - name: The Action
         id: action
+        if: ${{ !cancelled() }}
         uses: ./
         with:
           version: ${{ needs.platforms.outputs.version }}
