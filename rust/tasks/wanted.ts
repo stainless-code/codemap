@@ -72,7 +72,9 @@ const isCompleteType: Column = (before, after) => {
   return (
     added.some((token) => WAS_LOST.test(token)) ||
     (added.some((token) => /^[:<]$/.test(token)) &&
-      HAD_NO_PART.test(String(after)))
+      HAD_NO_PART.test(String(after))) ||
+    // `[A, ...T]`
+    (added.includes(".") && /[[,] ?\.\.\.[\w$]+/.test(String(after)))
   );
 };
 
@@ -418,8 +420,14 @@ const noteTypeCycles = (cycles: readonly Row[]) => {
       })
       .map(([from]) => rowOf.get(from)!["cycle_size"]),
   );
-  for (const { file_path, cycle_size } of byType) {
-    if (sizes.has(cycle_size)) filesInTypeCycles.add(file_path);
+  const isBehindType = (path: unknown) =>
+    typeLinks.some(([from, to]) =>
+      String(path).includes(`${String(from)} -type-> ${String(to)}`),
+    );
+  for (const { file_path, cycle_size, path } of byType) {
+    if (sizes.has(cycle_size) || isBehindType(path)) {
+      filesInTypeCycles.add(file_path);
+    }
   }
 };
 

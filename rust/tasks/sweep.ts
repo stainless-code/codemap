@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { findWrongClaims } from "./sweep-claims";
+import { Claims } from "./sweep-claims";
 import {
   editProject,
   oddQuestions,
@@ -27,8 +27,8 @@ Asks codemap hundreds of questions about projects that it doesn't know, one
 project after the other: every recipe, random names and files, from a folder
 inside, and all of it again after an edit. It reports each crash, each question
 over 2 s, more than 2 GB of memory, an updated index that differs from a new
-one, code that it calls unused although an import names it, and each answer with
-another exit code or number of rows than in the TypeScript version.
+one, each "nobody uses it" that the text of the code contradicts, and each answer
+with another exit code or number of rows than in the TypeScript version.
 
 A project is a folder, a repository on GitHub such as sindresorhus/ky, or one of
 the made ones: ${Object.keys(STRANGE).join(", ")}, or "made" for all of them. A
@@ -337,11 +337,10 @@ async function sweep(name: string, out: string, seed: number, old: boolean) {
     calls.push(...(await askAll("asked", questions, ours, other)));
 
     if (project.files.length > 0) {
-      const wrong = findWrongClaims(ours, (recipe) => {
-        const all = ["--params", "row_limit=-1"];
-        const args = ["query", "--json", "--recipe", recipe, ...all];
-        return JSON.parse(run(PROGRAM, args, ours).stdout);
-      });
+      const claims = new Claims(ours, seed, (...args) =>
+        JSON.parse(run(PROGRAM, args, ours).stdout),
+      );
+      const wrong = claims.findWrong();
       for (const text of wrong) {
         problems.push({ kind: "wrong claim", call: "asked", text });
       }
