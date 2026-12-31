@@ -312,7 +312,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod', 'given')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -1320,6 +1320,8 @@ export function createBaseIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_imports_source ON imports(source, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_resolved ON imports(resolved_path, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
+    -- Every update reads them. Empty without Nuxt.
+    CREATE INDEX IF NOT EXISTS idx_imports_given ON imports(kind, file_path) WHERE kind = 'given';
 
     CREATE INDEX IF NOT EXISTS idx_exports_name ON exports(name, file_path, kind, is_default);
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);

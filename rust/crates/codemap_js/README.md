@@ -52,7 +52,7 @@ What the names in a template mean:
 
 - **`<my-shop>`** is `MyShop`, `myShop` or `my-shop`, the first that the script has. A name that browsers know, such as `<label>`, is never a component. `<Form.Item>` is code: the member `Item` of `Form`.
 - **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
-- **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one.
+- **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one. `<Cart />` is the import of that name, because `components: { Cart }` registers it: so do all 341 places in uptime-kuma, praeco and element-plus.
 
 **Not read:** a file with broken markup, a template in Pug, a script in another file or language, and more than 256 elements in each other. `extract_script_parts` has the imports of such a file, and the answers say that its calls aren't read. Of 1,493 files in elk, koel, directus and uptime-kuma, all can be read. In code, a character reference such as `&quot;` is a syntax error in that place, which occurs once in them.
 
@@ -74,7 +74,9 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 - The 13 names stand left of `as` in an import, or come out of `await import(…)`.
 - 50 of the 51 props are on a tag that the script declares itself: 35 with `defineAsyncComponent(() => import(…))`, 15 out of a composable. Codemap leads such a tag to that constant. The last one is `@dblclick` for a prop called `onDblclick`.
 - What only codemap has is right: `aria-label` for a prop called `ariaLabel`, and two props on an imported component.
-- elk hardly imports anything, because Nuxt gives its names to every file. Codemap doesn't know those yet.
+- elk hardly imports anything, because Nuxt gives its names to every file. How codemap follows them is in the README of `codemap_modules`.
+
+**TSX in a Vue file** is read like a `.tsx` file: the scripts of the ten such files in element-plus gave the same 1,201 rows there. Only the rows that say who creates an object are more, because the component around it is a function.
 
 **Before and after.** The lists of unused exports, imports, files, functions and enum members lost no row in the four projects. 15 exported types came in that nobody uses outside their Vue file, and three imports in koel that nobody uses. A cycle in directus is gone, because one of its imports only takes a type. `affected` names the same tests for 25 files of each project.
 
@@ -92,11 +94,10 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 
 **What is next:**
 
-1. The names that Nuxt gives to every file, from `composables/`, `utils/` and `components/`.
-2. The props of a component as its members.
+1. The props of a component as its members.
+2. `@click="save"` with `methods: { save() {} }`, and `v-if="ready"` with `computed`, in the same file.
 3. A tag of `defineAsyncComponent(() => import("./Shop.vue"))` as a use of `Shop`.
 4. The markup of Svelte, then of Astro.
-5. A check of Vue by somebody who didn't build it.
 
 ## Checks
 

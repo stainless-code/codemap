@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use codemap_modules::paths::{folder_of, join, name_of};
-use codemap_modules::{Example, ImportKind, Modules, Unnamed};
+use codemap_modules::{Example, ImportKind, Modules, Unnamed, is_given_after_move};
 use codemap_project::paths::way;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -69,6 +69,34 @@ impl Names<'_> {
             }
         }
         found
+    }
+
+    /// Names that a framework gives by the place of a file, and that nobody can
+    /// use after the move.
+    pub(super) fn no_longer_given(&self) -> Vec<LeftAlone> {
+        let given: Vec<(String, u32, String, String, String)> = self.ask.list(
+            "SELECT p.file_path, p.line, p.local_name, p.imported_name, i.resolved_path
+             FROM imports i CROSS JOIN import_specifiers p ON p.import_id = i.id
+             WHERE i.kind = 'given'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        );
+        if given.is_empty() {
+            return Vec::new();
+        }
+        let configs = self.ask.texts("SELECT path FROM files WHERE path GLOB '*nuxt.config.*'", []);
+        let is_lost = |(_, _, _, export, target): &(_, _, _, String, String)| {
+            self.plan.moves(target)
+                && !is_given_after_move(&configs, export, target, self.plan.place_of(target))
+        };
+        let leave =
+            |(file, line, name, _, target): (String, u32, String, String, String)| LeftAlone {
+                file_path: self.plan.place_of(&file).to_owned(),
+                line_start: line,
+                text: name,
+                reason: format!("Nuxt gives this name because of the place of {target}"),
+            };
+        given.into_iter().filter(is_lost).map(leave).collect()
     }
 
     fn decide(&self, file: &File, name: &Name, found: &mut Found) {
@@ -261,7 +289,8 @@ impl Names<'_> {
         let mut files: FxHashSet<String> = self
             .ask
             .texts(
-                "SELECT file_path FROM imports WHERE resolved_path IN (SELECT value FROM json_each(?1))
+                "SELECT file_path FROM imports
+                 WHERE kind <> 'given' AND resolved_path IN (SELECT value FROM json_each(?1))
                  UNION SELECT file_path FROM exports
                  WHERE re_export_resolved_path IN (SELECT value FROM json_each(?1))
                  UNION SELECT file_path FROM dynamic_imports
@@ -305,7 +334,8 @@ impl Names<'_> {
     fn unrelated(&self, targets: &[String]) -> FxHashMap<String, FxHashSet<String>> {
         let targets: FxHashSet<&str> = targets.iter().map(String::as_str).collect();
         let known: Vec<(String, String, String)> = self.ask.list(
-            "SELECT file_path, source, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
+            "SELECT file_path, source, resolved_path FROM imports
+             WHERE resolved_path IS NOT NULL AND kind <> 'given'",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         );

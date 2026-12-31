@@ -79,6 +79,6 @@ The recipe excludes import tokens by their exact positions and counts other boun
 
 ## Known limits
 
-- In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and nothing else, so an import there counts as a use. A name that only a template uses, such as a component that a plugin or Nuxt imports by itself, is not known: its function is listed here.
+- In `.svelte`, `.astro` and `.mdx` files, and in a `.vue` file with a template in another language, Codemap reads the imports and nothing else, so an import there counts as a use. A name that a plugin imports by itself is not known: its function is listed here.
 - Value reads include functions passed as arguments and stored for later use. A read gives evidence of use without proving runtime invocation. Export specifiers and bare default-export identifiers do not count as reads for this recipe.
 - Computed member calls and qualified JSX tags can escape the available evidence.

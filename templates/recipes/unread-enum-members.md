@@ -50,7 +50,7 @@ codemap query --recipe unread-enum-members --params include_uncertain=true
 
 - `possibly`, `enum_used_as_whole`: `Object.values(State)`, `State[key]`, `send(State)`, or a name that leads to it through a namespace.
 - `possibly`, `import_leads_nowhere`: a file imports this name from a package or a file that codemap doesn't have.
-- `unknown`, `in_file_with_imports_only`: a `.vue`, `.svelte` or `.astro` file imports the enum, and codemap reads only the imports there.
+- `unknown`, `in_file_with_imports_only`: a `.svelte` or `.astro` file, or a `.vue` file with a template in another language, imports the enum, and codemap reads only the imports there.
 - `unknown`, `in_public_package`: a package that isn't private exports the enum, so other projects can read its members.
 
 **What codemap can't see:** a member that is never written by name, because its number or text comes from an API, a file or a database. So look at `value` before you remove one. In an enum with numbers, removing a member also changes those after it.

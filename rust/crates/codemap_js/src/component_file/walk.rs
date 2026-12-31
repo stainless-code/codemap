@@ -44,6 +44,7 @@ impl<'a> Walk<'a> {
         let declared = self.declared();
         if file.setup.is_none() {
             // `{{ total }}` is a member of the component, never a name of the script.
+            // `<Cart />` is what `components: { Cart }` has.
             self.references.hide_all(self.cx.scopes.lookup_id());
         }
         self.parts(&file.template, &declared);

@@ -103,7 +103,7 @@ These stop the run with an error and change nothing. The same holds for `codemap
 - Places that `in_file`, `include_tests` or `include_re_exports` left out.
 - Lines with the name in a file that has a syntax error.
 - Files that can't be read, on line 1 and with a `reason`, when other files can see the symbol.
-- Lines with the name in `.vue`, `.svelte`, `.astro` and `.mdx` files, when other files can see the symbol. Codemap reads only the imports of these files, so it doesn't edit them: a renamed import would leave the template with the old name.
+- Lines with the name in `.svelte`, `.astro` and `.mdx` files, and in a `.vue` file with a template in another language, when other files can see the symbol. Codemap reads only the imports of these files, so it doesn't edit them: a renamed import would leave the template with the old name.
 
 ## What v1 does not cover
 
