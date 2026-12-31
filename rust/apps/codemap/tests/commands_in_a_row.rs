@@ -237,10 +237,12 @@ fn a_folder_that_nobody_may_write_to_is_no_problem() {
     let _reader = fs::File::open(state.join("index.db")).unwrap();
     world.forget();
     fs::set_permissions(&state, Permissions::from_mode(0o555)).unwrap();
-    let (was_right, said, answer) = ask();
+    // Root may write everywhere, as in many containers.
+    let is_root = fs::write(state.join("index.db.codemap-new"), "").is_ok();
+    let answer = ask();
     fs::set_permissions(&state, Permissions::from_mode(0o755)).unwrap();
-    assert_eq!((was_right, said, answer), usual);
-    assert!(!world.at(SEEN).exists());
+    assert_eq!(answer, usual);
+    assert_eq!(world.at(SEEN).exists(), is_root);
 }
 
 #[test]
