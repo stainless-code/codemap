@@ -42,6 +42,8 @@ pub(super) struct Mentions<'a> {
     pub(super) known: &'a FxHashSet<(String, u32, u32)>,
     /// Names that imports had for the moved files.
     pub(super) lost: &'a BTreeMap<String, String>,
+    /// Modules of Python, such as `app.tools`, with their files.
+    pub(super) python: &'a BTreeMap<String, String>,
 }
 
 /// What a thread needs.
@@ -56,6 +58,8 @@ struct Search<'a> {
     import_names: Option<Regex>,
     /// Those that lead to another file from somewhere else.
     shared: FxHashSet<String>,
+    python: Option<Regex>,
+    python_files: &'a BTreeMap<String, String>,
 }
 
 /// A text in a file that may mean a moved one.
@@ -106,7 +110,9 @@ impl Mentions<'_> {
                 regex::escape(name)
             )),
             shared: self.shared_among(&import_names),
-            import_names: any_of(&import_names),
+            import_names: any_of(import_names.iter()),
+            python: any_of(self.python.keys()),
+            python_files: self.python,
         };
         let found: Vec<Mention> = files
             .par_iter()
@@ -224,6 +230,7 @@ impl Search<'_> {
         }
         if is_text(path) {
             self.find_import_names(&mut found);
+            self.find_python_names(&mut found);
         }
         if is_code(path) {
             self.find_modules(&mut found);
@@ -356,6 +363,29 @@ impl Search<'_> {
             if is_end(&rest[length..]) {
                 let is_shared = self.shared.contains(name.as_str());
                 found.add(name.start(), name.end() + length, Why::ImportName { is_shared });
+            }
+        }
+    }
+
+    /// `patch("app.tools.run")`, and `app.tools:main` in a config. In code, only
+    /// texts count: `app.tools` can be a part of any object there.
+    fn find_python_names(&self, found: &mut Found) {
+        let Some(names) = &self.python else { return };
+        let text = found.text;
+        let is_code = codemap_python::is_python(found.file, "");
+        for name in names.find_iter(text) {
+            let before = text[..name.start()].chars().next_back();
+            let is_start = if is_code {
+                matches!(before, Some('"' | '\''))
+            } else {
+                !before.is_some_and(|c| is_in_path(c) || c == '/')
+            };
+            let rest = &text[name.end()..];
+            let is_whole = rest.starts_with('.') && !rest.starts_with(".py")
+                || !rest.starts_with(|c| is_in_path(c) || c == '/');
+            if is_start && is_whole {
+                let path = &self.python_files[name.as_str()];
+                found.add(name.start(), name.end(), Why::Reason(format!("it names {path}")));
             }
         }
     }
@@ -546,8 +576,8 @@ impl Found<'_> {
 }
 
 /// The longest one counts where several begin.
-fn any_of(names: &BTreeSet<String>) -> Option<Regex> {
-    let mut names: Vec<String> = names.iter().map(|name| regex::escape(name)).collect();
+fn any_of<'n>(names: impl Iterator<Item = &'n String>) -> Option<Regex> {
+    let mut names: Vec<String> = names.map(|name| regex::escape(name)).collect();
     names.sort_by_key(|name| Reverse(name.len()));
     (!names.is_empty()).then(|| regex(&names.join("|")))
 }

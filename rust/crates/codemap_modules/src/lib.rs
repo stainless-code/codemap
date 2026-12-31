@@ -55,6 +55,7 @@ pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
+pub use imports::folders_on_search_path;
 pub use inputs::{
     Project, ResolverInputs, find_python_manifests, is_lockfile, is_read_by_name, tsconfigs_behind,
 };

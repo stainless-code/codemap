@@ -102,7 +102,7 @@ impl PythonModules {
     }
 
     /// The folders that files add to `sys.path`, as far as somebody has read them.
-    pub(crate) fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
+    pub fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
         *self.added.write().unwrap_or_else(PoisonError::into_inner) = added;
     }
 
@@ -213,6 +213,11 @@ impl PythonModules {
             }
         }
         folders
+    }
+
+    /// The folders where a full name begins in this file, the first one first.
+    pub fn starts(&self, file: &str) -> Vec<String> {
+        self.starts_of(file).iter().map(|start| start.folder.clone()).collect()
     }
 
     fn child(&self, package: &Found, name: &str) -> Option<Found> {
