@@ -76,7 +76,8 @@ jobs:
   platforms:
     name: Test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # GitHub's Macs with Intel take 21 to 31 minutes.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

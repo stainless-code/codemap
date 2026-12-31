@@ -35,7 +35,7 @@ For each path that somebody asked for, also if nothing was there: the disk, the 
 
 Two changes in a row can have the same time: on ext4 the clock only moves every 4 ms. So `Clock::read` writes a small file right before the look, and only what is **older** than that file counts. Then whatever changes later has another time, however slow the clock is, and nothing has changed while somebody was looking. Right after an edit nobody can be sure, so the next question looks once more.
 
-It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
+It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. So in the first two minutes of a new container a server is never sure, because `/etc` is new there, and each question looks. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
 `/dev/null` counts as an empty file that never changes, also behind a link. CI jobs and sandboxes set `GIT_CONFIG_GLOBAL=/dev/null`, and its times change whenever any program writes to it. Another device is never sure. Windows has no state for it, only names: `is_null_on_windows`.
 
