@@ -3,16 +3,20 @@
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-use codemap_edits::{Mode, MoveAnswer, MoveRequest, Problem, commit_move, move_files};
+use codemap_edits::{LeftAlone, Mode, MoveAnswer, MoveRequest, Problem, commit_move, move_files};
 use codemap_index::Need;
 use codemap_project::config::Overrides;
 use codemap_project::{Refusal, TypedPaths};
 use codemap_text::js;
+use rustc_hash::FxHashMap;
 
 use super::{ask, can_ask};
 use crate::Project;
 use crate::open::open_index;
 use crate::output::{fail, note, print};
+
+/// With `--json` there are all.
+const MOST_PLACES: usize = 20;
 
 const HELP: &str = include_str!("move-help.txt");
 
@@ -157,15 +161,35 @@ fn describe(answer: &MoveAnswer, options: &Options) -> String {
     } else {
         let places = js::counted(summary.left_alone, "place");
         _ = writeln!(text, "move: {places} left alone, to check by hand:");
-        for place in &answer.left_alone {
+        for place in most_different(&answer.left_alone) {
             let (path, line) = (&place.file_path, place.line_start);
             _ = writeln!(text, "  - {path}:{line} {} ({})", place.text, place.reason);
+        }
+        if let more @ 1.. = summary.left_alone.saturating_sub(MOST_PLACES) {
+            _ = writeln!(text, "  and {more} more. `--json` lists them all.");
         }
     }
     if !is_done {
         text += "Nothing was written. Add --yes to do it.\n";
     }
     js::trim_end(&text).to_owned()
+}
+
+/// The first places, and before others that say the same again, those that say
+/// something new: 200 imports can need one line in a `package.json`.
+fn most_different(places: &[LeftAlone]) -> Vec<&LeftAlone> {
+    let mut times: FxHashMap<(&str, &str), usize> = FxHashMap::default();
+    let mut ranked: Vec<(usize, &LeftAlone)> = Vec::new();
+    for place in places {
+        let before = times.entry((&place.text, &place.reason)).or_default();
+        ranked.push((*before, place));
+        *before += 1;
+    }
+    ranked.sort_by_key(|(before, _)| *before);
+    ranked.truncate(MOST_PLACES);
+    let mut shown: Vec<&LeftAlone> = ranked.into_iter().map(|(_, place)| place).collect();
+    shown.sort_unstable();
+    shown
 }
 
 #[cfg(test)]
