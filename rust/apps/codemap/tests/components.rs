@@ -135,6 +135,77 @@ fn an_import_that_only_the_template_uses_is_used() {
     );
 }
 
+/// The import alone is no use, as in any other file.
+#[test]
+fn an_import_without_a_use_counts_for_nothing() {
+    let folder = shop();
+    let root = folder.path();
+    let page = "<script setup>\nimport { total, format } from './prices'\n</script>\n<template>{{ total(1) }}</template>\n";
+    fs::write(root.join("Shop.vue"), page).unwrap();
+    let list = |recipe: &str| codemap(root, &["query", "--recipe", recipe]);
+    let without_callers = list("exported-functions-without-callers");
+    assert!(without_callers.contains("'format'"), "{without_callers}");
+    assert!(without_callers.contains("imported_not_called"), "{without_callers}");
+    assert!(!without_callers.contains("'total'"), "{without_callers}");
+    assert!(list("unused-imports").contains("[\"format\"]"));
+}
+
+/// Not the line of the import, but those that use it.
+#[test]
+fn changes_names_the_uses_in_a_template() {
+    let folder = shop();
+    let root = folder.path();
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        let made = Command::new("git").current_dir(root).args(who).args(args).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "one"]);
+    let prices = fs::read_to_string(root.join("prices.ts")).unwrap();
+    fs::write(
+        root.join("prices.ts"),
+        prices.replace("format = (n: number)", "format = (n: string)"),
+    )
+    .unwrap();
+    let answer = codemap(root, &["changes"]);
+    assert!(answer.contains("used in 1 unchanged file: `Shop.vue:14`"), "{answer}");
+}
+
+#[test]
+fn a_replacement_reaches_the_template() {
+    let folder = shop();
+    let root = folder.path();
+    let prices = fs::read_to_string(root.join("prices.ts")).unwrap();
+    let old = prices.replace("export const format", "/** @deprecated */\nexport const format");
+    fs::write(root.join("prices.ts"), format!("{old}export const shown = format;\n")).unwrap();
+    let params = "symbol=format,replacement=shown";
+    codemap(root, &["apply", "migrate-deprecated", "--params", params, "--yes", "--force"]);
+    let shop = fs::read_to_string(root.join("Shop.vue")).unwrap();
+    assert_eq!(shop, SHOP.replace(", format }", ", shown }").replace("{{ format(", "{{ shown("));
+}
+
+/// `rename` leaves the function of another file alone. It names only the call whose
+/// function nobody knows, as in a `.ts` file, and no text outside of the code.
+#[test]
+fn a_rename_names_only_uses_that_nobody_can_place() {
+    let folder = shop();
+    let root = folder.path();
+    fs::write(root.join("own.ts"), "function buy() {}\nbuy();\nexport {};\n").unwrap();
+    fs::write(root.join("Text.vue"), "buy\n<template>buy</template>\n").unwrap();
+    let rename = |to: &str| {
+        codemap(root, &["rename", "buy", to, "--define-in", "own.ts", "--dry-run", "--json"])
+    };
+    let answer = rename("sell");
+    assert!(answer.contains("\"rows\":2") && !answer.contains("skipped_uses"), "{answer}");
+
+    fs::write(root.join("Open.vue"), "<script>\nbuy();\n</script>\n").unwrap();
+    let answer = rename("sell");
+    let named = "\"skipped_uses\":[{\"file_path\":\"Open.vue\",\"line_start\":2}]";
+    assert!(answer.contains("\"rows\":2") && answer.contains(named), "{answer}");
+}
+
 /// `a` was in the list of unused exports, as if that were certain.
 #[test]
 fn a_component_behind_a_namespace_is_used() {
