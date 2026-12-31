@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `MatchStrategy::new` (crates/globset/src/glob.rs)? Many types have a `new`.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "MatchStrategy.new",
+      "--in",
+      "crates/globset/src/glob.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/globset/src/glob.rs#Glob.compile_strategic_matcher",
+    "crates/globset/src/lib.rs#GlobSet.new"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

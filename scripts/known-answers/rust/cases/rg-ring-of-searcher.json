@@ -1,0 +1,22 @@
+{
+  "kind": "imports",
+  "question": "Which files of crates/searcher/src/ use each other in a ring?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path FROM module_cycles WHERE file_path LIKE 'crates/searcher/src/%'"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "crates/searcher/src/searcher/core.rs",
+    "crates/searcher/src/searcher/glue.rs",
+    "crates/searcher/src/searcher/mod.rs",
+    "crates/searcher/src/sink.rs",
+    "crates/searcher/src/testutil.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; rings found with Tarjan's algorithm"
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "structure",
+  "question": "On which lines in crates/ does a comment leave a note, that is, `TODO:`, `FIXME:`, `HACK:` or `NOTE:`, also with a name as in `TODO(burntsushi):`?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_number AS line_start FROM markers WHERE file_path LIKE 'crates/%.rs'"
+    ]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [
+    "crates/globset/src/lib.rs:998",
+    "crates/ignore/src/gitignore.rs:229",
+    "crates/ignore/src/gitignore.rs:233",
+    "crates/ignore/src/gitignore.rs:609",
+    "crates/ignore/src/overrides.rs:157",
+    "crates/regex/src/matcher.rs:659",
+    "crates/regex/src/non_matching.rs:150",
+    "crates/regex/src/non_matching.rs:31",
+    "crates/searcher/src/sink.rs:607"
+  ],
+  "found": "git grep"
+}

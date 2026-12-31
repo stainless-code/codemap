@@ -168,6 +168,38 @@ fn a_cycle_is_only_as_strong_as_its_weakest_import() {
 }
 
 #[test]
+fn a_folder_that_the_settings_add_counts_for_all() {
+    let settings = "import os, sys\nBASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\nsys.path.append(os.path.join(BASE, 'apps'))\n";
+    let (_folder, root) = project(&[
+        ("settings/common.py", settings),
+        ("apps/__init__.py", ""),
+        ("apps/shop/__init__.py", ""),
+        ("apps/shop/tools.py", "def scale():\n    pass\n"),
+        ("apps/jobs/__init__.py", ""),
+        ("apps/jobs/run.py", "from shop import tools as t\ndef go():\n    t.scale()\n"),
+    ]);
+    assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
+    write(&root, "settings/common.py", "import sys\n");
+    assert_eq!(callers(&root, "scale"), [""; 0]);
+    write(&root, "settings/common.py", settings);
+    assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
+}
+
+/// Such tests are started in their own folder.
+#[test]
+fn a_path_above_counts_from_the_folder_of_the_file() {
+    let (_folder, root) = project(&[
+        ("qa/common/util.py", "def zero():\n    pass\n"),
+        (
+            "qa/batch/batch_test.py",
+            "import sys\nsys.path.append(\"../common\")\nimport util as iu\ndef test_a():\n    iu.zero()\n",
+        ),
+        ("run.py", "import sys\nsys.path.append(\"../common\")\nimport util\nutil.zero()\n"),
+    ]);
+    assert_eq!(callers(&root, "zero"), ["qa/batch/batch_test.py test_a"]);
+}
+
+#[test]
 fn a_test_uses_the_fixtures_that_its_parameters_name() {
     let (_folder, root) = project(&[
         ("app.py", "def make():\n    pass\n"),
@@ -350,6 +382,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     let all = "path_prefix=app/tools.py,include_uncertain=1";
     let certain = [
         "LIMIT in_own_file only_in_own_file app/tools.py:5",
+        "_own no no_use_found -",
         "alone no no_use_found -",
         "in_comment no no_use_found -",
         "slow no no_use_found -",
@@ -369,7 +402,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     let list = ["query", "--recipe", "unimported-exports", "--params", "path_prefix=app/tools.py"];
     let said = codemap(&root, &list).err;
     let words =
-        "Nobody seems to import 3 exports. 5 more may be used in a way that codemap can't follow:";
+        "Nobody seems to import 4 exports. 5 more may be used in a way that codemap can't follow:";
     let own = " 1 more is used, but only in its own file. `include_uncertain=1` lists them.";
     assert!(said.contains(words) && said.contains(own), "{said}");
     let of =
@@ -561,7 +594,10 @@ fn a_fixture_that_a_test_takes_is_used() {
 #[test]
 fn a_module_that_something_else_may_load_is_not_unused() {
     let (_folder, root) = project(&[
-        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"shop\"\n"),
+        (
+            "pyproject.toml",
+            "[build-system]\nrequires = []\n[project]\nname = \"shop\"\nclassifiers = ['Topic :: Utilities']\n",
+        ),
         (
             "shop/__init__.py",
             "from importlib import import_module\n\
@@ -587,7 +623,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         rows.sort_unstable();
         rows
     };
-    let certain = ["tools/once.py no no_use_found -"];
+    let certain = ["shop/_old.py no no_use_found -"];
     assert_eq!(list(""), certain);
     let by_formats = "unknown loaded_by_computed_name shop/__init__.py:2";
     let by_plugin = "unknown loaded_by_computed_name shop/__init__.py:3";
@@ -597,8 +633,9 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         format!("shop/_de/formats.py {by_formats}"),
         format!("shop/_names.py {by_formats}"),
         format!("shop/_plugins/mail.py {by_plugin}"),
-        "shop/_old.py possibly called_from_outside -".to_owned(),
-        "shop/api.py unknown called_from_outside -".to_owned(),
+        "shop/api.py unknown in_public_package pyproject.toml".to_owned(),
+        // Nothing in its folder is in use, so it may be a script.
+        "tools/once.py possibly package_without_start -".to_owned(),
     ]);
     all.sort_unstable();
     assert_eq!(list(" --params include_uncertain=1"), all);
@@ -607,8 +644,8 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     };
     assert_eq!(names("shop/_de/f"), [format!("DATE {by_formats}")]);
     assert_eq!(names("shop/_plugins/"), [format!("send {by_plugin}")]);
-    assert_eq!(names("shop/api.py"), ["order unknown called_from_outside -"]);
-    assert_eq!(names("shop/_old.py"), ["gone possibly called_from_outside -"]);
+    assert_eq!(names("shop/api.py"), ["order unknown in_public_package pyproject.toml"]);
+    assert_eq!(names("shop/_old.py"), ["gone possibly file_not_imported -"]);
 
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");

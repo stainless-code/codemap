@@ -1,0 +1,515 @@
+{
+  "version": "0.0.0",
+  "cases": {
+    "rg-affected-own-tests": {
+      "right": 1,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "rg-affected-version": {
+      "right": 0,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "rg-around-a-text": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-callers-clear": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 21
+    },
+    "rg-callers-hidden-path": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-callers-human-size": {
+      "right": 8,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "rg-callers-in-own-macro": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-callers-locate": {
+      "right": 1,
+      "warned": 0,
+      "silent": 3,
+      "wrong": 0
+    },
+    "rg-callers-new-of-a-type": {
+      "right": 0,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "rg-callers-of-a-trait-method": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-callers-only-in-assert": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 1
+    },
+    "rg-callers-renamed-by-pub-use": {
+      "right": 0,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 1
+    },
+    "rg-callers-replace-all": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-callers-same-name-method": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 4
+    },
+    "rg-callers-through-pub-use": {
+      "right": 1,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "rg-deprecated": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-fields-of-config": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-implementers-matcher": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-implementers-sink": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-importers-of-macros": {
+      "right": 0,
+      "warned": 0,
+      "silent": 6,
+      "wrong": 0
+    },
+    "rg-importers-overrides": {
+      "right": 0,
+      "warned": 0,
+      "silent": 6,
+      "wrong": 0
+    },
+    "rg-importers-printer-util": {
+      "right": 0,
+      "warned": 0,
+      "silent": 8,
+      "wrong": 0
+    },
+    "rg-imports-memchr": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-long-functions": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-methods-of-sink": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-names-in-nested-use": {
+      "right": 26,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-no-unused-imports": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-notes": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-param-hiargs": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-ring-of-searcher": {
+      "right": 0,
+      "warned": 0,
+      "silent": 5,
+      "wrong": 0
+    },
+    "rg-structs-of-printer": {
+      "right": 43,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-tests-of-human": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-traits": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "rg-twice-under-cfg": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-affected-bytes-codec": {
+      "right": 0,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "tokio-affected-pending": {
+      "right": 0,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "tokio-affected-read-guard": {
+      "right": 0,
+      "warned": 0,
+      "silent": 5,
+      "wrong": 0
+    },
+    "tokio-async-of-file": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-callers-enter-runtime": {
+      "right": 0,
+      "warned": 0,
+      "silent": 5,
+      "wrong": 0
+    },
+    "tokio-callers-in-pin": {
+      "right": 2,
+      "warned": 0,
+      "silent": 4,
+      "wrong": 0
+    },
+    "tokio-callers-new-handed-on": {
+      "right": 0,
+      "warned": 0,
+      "silent": 3,
+      "wrong": 14
+    },
+    "tokio-callers-num-alive-tasks": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 4
+    },
+    "tokio-callers-poll-write-buf": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 1
+    },
+    "tokio-callers-safe-delay": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 2
+    },
+    "tokio-callers-wheel-insert": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 78
+    },
+    "tokio-functions-in-a-macro": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-ignored-tests": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-importers-repeat": {
+      "right": 0,
+      "warned": 0,
+      "silent": 5,
+      "wrong": 0
+    },
+    "tokio-importers-rwlock": {
+      "right": 0,
+      "warned": 0,
+      "silent": 10,
+      "wrong": 0
+    },
+    "tokio-importers-unconstrained": {
+      "right": 0,
+      "warned": 0,
+      "silent": 7,
+      "wrong": 0
+    },
+    "tokio-macros-of-cfg": {
+      "right": 65,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-methods-of-a-generic-type": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "tokio-nobody-uses-a-macro": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-callers-blocked-urls": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-callers-by-owner-kind": {
+      "right": 0,
+      "warned": 0,
+      "silent": 8,
+      "wrong": 0
+    },
+    "crates-callers-in-assert-of-a-crate": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-callers-super-path": {
+      "right": 0,
+      "warned": 0,
+      "silent": 3,
+      "wrong": 0
+    },
+    "crates-callers-version-not-found": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-callers-workflow-filename": {
+      "right": 1,
+      "warned": 0,
+      "silent": 1,
+      "wrong": 0
+    },
+    "crates-calls-by-name": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-constants": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-implementers-app-error": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-importers-delete-crate": {
+      "right": 0,
+      "warned": 0,
+      "silent": 4,
+      "wrong": 0
+    },
+    "crates-importers-request-helpers": {
+      "right": 0,
+      "warned": 0,
+      "silent": 12,
+      "wrong": 0
+    },
+    "crates-importers-validation": {
+      "right": 0,
+      "warned": 0,
+      "silent": 5,
+      "wrong": 0
+    },
+    "crates-no-unreached-files": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-nobody-calls-req-features": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-nobody-calls-without-email": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "crates-without-doc": {
+      "right": 16,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-affected-agent-tools": {
+      "right": 0,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 0
+    },
+    "codemap-callers-group-of": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 10
+    },
+    "codemap-callers-in-format": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-callers-is-relative": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 11
+    },
+    "codemap-callers-language-of": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 11
+    },
+    "codemap-callers-nothing-affected": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-callers-sql-tokens": {
+      "right": 3,
+      "warned": 0,
+      "silent": 7,
+      "wrong": 1
+    },
+    "codemap-callers-tsconfigs-new": {
+      "right": 0,
+      "warned": 0,
+      "silent": 3,
+      "wrong": 0
+    },
+    "codemap-implementers-language": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-implementers-value": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-importers-frontmatter": {
+      "right": 0,
+      "warned": 0,
+      "silent": 8,
+      "wrong": 0
+    },
+    "codemap-importers-lock": {
+      "right": 0,
+      "warned": 0,
+      "silent": 8,
+      "wrong": 0
+    },
+    "codemap-no-unreached-files": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-no-unused-imports": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-nothing-is-unused": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "codemap-statics": {
+      "right": 35,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    }
+  }
+}

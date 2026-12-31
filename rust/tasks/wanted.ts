@@ -876,6 +876,16 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "Imports in the markup of a Svelte file count",
+    added: {
+      dependencies: ({ from_path, kind }) =>
+        kind === "dynamic" && String(from_path).endsWith(".svelte"),
+      // The rows of a single case don't name their file.
+      dynamic_imports: ({ file_path = ".svelte" }) =>
+        String(file_path).endsWith(".svelte"),
+    },
+  },
+  {
     name: "A type in `import()` counts like `import type`",
     added: { dependencies: isTypeLink },
     // With an `import()` of the same file, it was only there as that.

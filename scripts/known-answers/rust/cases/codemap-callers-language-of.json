@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `language_of` (crates/codemap_index/src/languages.rs)? Another crate has one too.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "language_of",
+      "--in",
+      "crates/codemap_index/src/languages.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_index/src/files.rs#content_of",
+    "crates/codemap_index/src/imports_only.rs#Files.read",
+    "crates/codemap_index/src/imports_only.rs#read_imports_until",
+    "crates/codemap_index/src/read.rs#is_known_extension",
+    "crates/codemap_index/src/read.rs#read",
+    "crates/codemap_index/src/symbol_code.rs#File.read"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

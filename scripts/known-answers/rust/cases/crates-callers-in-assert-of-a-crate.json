@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `required_var_parsed` (crates/crates_io_env_vars/src/lib.rs)? A test calls it as `assert_ok_eq!(required_var_parsed::<i32>(…), 42)`, a macro of another package.",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "required_var_parsed",
+      "--in",
+      "crates/crates_io_env_vars/src/lib.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/crates_io_env_vars/src/lib.rs#test_required_var_parsed",
+    "crates/crates_io_index/src/repo.rs#RepositoryConfig.from_environment",
+    "crates/crates_io_test_db/src/bin/nextest_setup.rs#main",
+    "crates/crates_io_test_db/src/lib.rs#Management.new"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

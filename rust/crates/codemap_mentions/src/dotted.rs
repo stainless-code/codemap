@@ -32,6 +32,11 @@ static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"{name}(?:\.{name})+(?::{name})?|{name}:{name}")).expect("a valid pattern")
 });
 
+/// `from model import Fare`, where the name has no dot.
+static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bfrom[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+import\b").expect("a valid pattern")
+});
+
 /// Reads all files of the project, as [`crate::find_mentions`] does.
 pub fn find_name_mentions(
     db: &Connection,
@@ -61,6 +66,8 @@ struct OwnModules {
     beginnings: FxHashSet<String>,
     /// By the last two parts of their names, `checkout.forms`.
     by_end: FxHashMap<String, Vec<String>>,
+    /// By the last part, `forms`.
+    by_name: FxHashMap<String, Vec<String>>,
     paths: FxHashSet<String>,
 }
 
@@ -83,6 +90,8 @@ impl OwnModules {
             }
         }
         self.paths.insert(path.to_owned());
+        let name = module_of(path).rsplit('/').next().unwrap_or(path);
+        self.by_name.entry(name.to_owned()).or_default().push(path.to_owned());
         let mut parts = module_of(path).rsplit('/');
         if let (Some(last), Some(before)) = (parts.next(), parts.next()) {
             self.by_end.entry(format!("{before}.{last}")).or_default().push(path.to_owned());
@@ -146,7 +155,11 @@ fn mentions_in(
     modules: &PythonModules,
 ) -> Vec<NameMention> {
     let is_python = has_python_ending(named_in);
+    let ending = named_in.rsplit_once('.').map_or("", |(_, ending)| ending);
     let mut mentions = benchmarks_in(text, named_in, own);
+    if matches!(ending, "ipynb" | "qmd") {
+        mentions.extend(imports_in_notebook(text, named_in, own, modules));
+    }
     let mut comments = None;
     let mut lines = LineCounter { text, line: 1, start: 0 };
     for found in NAME.find_iter(text) {
@@ -165,7 +178,9 @@ fn mentions_in(
             });
             continue;
         }
-        if !stands_alone(text, found.range(), is_python) {
+        // `handler=".events.clean"` in the ZCML of Zope
+        let is_relative = ending == "zcml" && text[..found.start()].ends_with("\".");
+        if !is_relative && !stands_alone(text, found.range(), is_python) {
             continue;
         }
         if is_python && !found.as_str().contains(':') {
@@ -175,7 +190,7 @@ fn mentions_in(
             if !named.is_empty() {
                 let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
                 let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-                for path in named.into_iter().filter(|path| *path != named_in) {
+                for path in named {
                     mentions.extend(words.iter().map(|word| NameMention {
                         path: path.clone(),
                         name: Some((*word).to_owned()),
@@ -186,7 +201,33 @@ fn mentions_in(
                 }
             }
         }
-        let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else { continue };
+        let written = &text[found.start() - usize::from(is_relative)..found.end()];
+        let Some((path, name)) = meant_by(written, named_in, modules) else {
+            // `class: helpers.Upper` in a config, where the code knows the folder, or
+            // `"helpers.Upper"` in the code beside it.
+            let folder = &named_in[..named_in.rfind('/').map_or(0, |slash| slash + 1)];
+            if let Some((module, name)) = found.as_str().split_once('.')
+                && (is_python || is_config(named_in))
+                && !name.contains(['.', ':'])
+                && name != "py"
+                && let Some(paths) = own.by_name.get(module)
+            {
+                let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
+                let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
+                let is_near = |path: &&String| {
+                    path.strip_prefix(folder).is_some_and(|rest| !rest.contains('/'))
+                };
+                let paths = paths.iter().filter(|path| !is_python || is_near(path));
+                mentions.extend(paths.map(|path| NameMention {
+                    path: path.clone(),
+                    name: Some(name.to_owned()),
+                    named_in: named_in.to_owned(),
+                    line,
+                    is_note,
+                }));
+            }
+            continue;
+        };
         let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
         let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
         // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up.
@@ -206,6 +247,38 @@ fn mentions_in(
         }
     }
     mentions
+}
+
+fn imports_in_notebook(
+    text: &str,
+    named_in: &str,
+    own: &OwnModules,
+    modules: &PythonModules,
+) -> Vec<NameMention> {
+    let mut mentions = Vec::new();
+    let mut lines = LineCounter { text, line: 1, start: 0 };
+    for found in IMPORT.captures_iter(text) {
+        let Some(module) = found.get(1).filter(|one| own.beginnings.contains(one.as_str())) else {
+            continue;
+        };
+        let Some((path, None)) = meant_by(module.as_str(), named_in, modules) else { continue };
+        let line = lines.at(module.start());
+        mentions.extend(imported_names(&text[module.end()..]).into_iter().map(|name| {
+            NameMention {
+                path: path.clone(),
+                name: Some(name.to_owned()),
+                named_in: named_in.to_owned(),
+                line,
+                is_note: false,
+            }
+        }));
+    }
+    mentions
+}
+
+fn is_config(path: &str) -> bool {
+    let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+    matches!(ending, "yaml" | "yml" | "toml" | "json" | "ini" | "cfg" | "conf")
 }
 
 /// All files in the `benchmark_dir` of `asv`, which looks for names in them.
@@ -260,13 +333,20 @@ fn script_of(
 }
 
 /// In Python only a string that is nothing but the name counts, because
-/// everything else is code.
+/// everything else is code. What `import_module(name, package="app.plugins")` loads is
+/// in `dynamic_imports`.
 fn stands_alone(text: &str, found: std::ops::Range<usize>, is_python: bool) -> bool {
     let before = text[..found.start].chars().next_back();
-    let after = text[found.end..].chars().next();
+    let mut rest = &text[found.end..];
+    if is_python && text[found.clone()].contains(':') {
+        // `"app.main:Shop.server"`
+        rest = rest.trim_start_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.'));
+    }
+    let after = rest.chars().next();
     let is_quote = |one: Option<char>| matches!(one, Some('"' | '\''));
     if is_python {
-        return is_quote(before) && before == after;
+        let is_package = |before: &str| before.trim_end_matches(['"', '\'']).ends_with("package=");
+        return is_quote(before) && before == after && !is_package(&text[..found.start]);
     }
     let goes_on =
         |one: Option<char>| one.is_some_and(|c| c.is_alphanumeric() || "_./\\-@".contains(c));

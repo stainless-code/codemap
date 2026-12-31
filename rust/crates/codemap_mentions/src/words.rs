@@ -27,7 +27,12 @@ pub struct WordMention {
 /// A file and a name in it, by the word that means them: `ParentApp`, `.PAGE_SIZE`.
 type Meanings = FxHashMap<String, Vec<(String, Option<String>)>>;
 
-pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMention>, Problem> {
+/// `given` are all files that there are, if Git can't list them.
+pub fn find_word_mentions(
+    db: &Connection,
+    config: &Config,
+    given: Option<&[String]>,
+) -> Result<Vec<WordMention>, Problem> {
     let mut meanings = Meanings::default();
     add_names(db, &mut meanings)?;
     add_modules(db, &mut meanings)?;
@@ -35,25 +40,22 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
         return Ok(Vec::new());
     }
     let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
-    let files: Vec<String> =
+    let files: FxHashSet<String> =
         files.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let found = read_texts(
-        config,
-        Some(&files),
-        |_| true,
-        |text, named_in| {
-            let words = words_in(text, named_in, &meanings);
-            words.into_iter().map(|(word, line)| (word, named_in.to_owned(), line)).collect()
-        },
-    )?;
+    let may_name = |path: &str| files.contains(path) || is_native(path);
+    let found = read_texts(config, given, may_name, |text, named_in| {
+        let words = words_in(text, named_in, &meanings);
+        words.into_iter().map(|word| (word, named_in.to_owned())).collect()
+    })?;
     let mut first = BTreeMap::new();
-    for (word, named_in, line) in found {
-        let is_member = word.starts_with('.');
-        for (path, name) in meanings.get(&word).into_iter().flatten() {
+    for (Word { text, line, is_entry }, named_in) in found {
+        let is_member = text.starts_with('.');
+        for (path, name) in meanings.get(&text).into_iter().flatten() {
             // The name of a package in its own files is a label.
             let is_label = name.is_none()
                 && path.strip_suffix("__init__.py").is_some_and(|own| named_in.starts_with(own));
-            if *path != named_in && !is_label {
+            let is_own = is_entry && *path == named_in;
+            if !is_label && !is_own {
                 let place = (named_in.clone(), line);
                 let known = first.entry((path, name, is_member)).or_insert_with(|| place.clone());
                 if place < *known {
@@ -71,7 +73,8 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
 fn add_names(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()> {
     let mut names = db.prepare(
         "SELECT DISTINCT e.name, e.file_path FROM files f CROSS JOIN exports e ON e.file_path = f.path
-         WHERE f.language = 'python' AND e.is_re_export = 0 AND e.kind <> 'internal'",
+         WHERE f.language = 'python' AND e.is_re_export = 0
+           AND (e.kind <> 'internal' OR e.name GLOB '_[^_]*')",
     )?;
     let mut names = names.query([])?;
     while let Some(row) = names.next()? {
@@ -84,7 +87,8 @@ fn add_names(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()> {
         if is_distinctive(name) {
             add(name.to_owned())?;
         }
-        if name.len() > 3 && !name.contains(char::is_lowercase) {
+        // `settings.PAGE_SIZE`, `tools._clean()`
+        if name.len() > 3 && (!name.contains(char::is_lowercase) || name.starts_with('_')) {
             add(format!(".{name}"))?;
         }
     }
@@ -126,15 +130,33 @@ fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()>
     Ok(())
 }
 
-/// `ParentApp` and `page_size`, but not `remove`, `Name` or `DEBUG`.
+/// The other half of a Python package can be in Rust or C, and asks for names by a text.
+fn is_native(path: &str) -> bool {
+    let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+    matches!(ending, "rs" | "c" | "cc" | "cpp" | "cxx" | "h" | "hpp" | "pyx" | "pxd" | "pxi")
+}
+
+/// `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
 pub(crate) fn is_distinctive(name: &str) -> bool {
     let inner = name.trim_matches('_');
+    if name.starts_with('_') && !name.starts_with("__") && inner.len() > 1 {
+        return true;
+    }
     let has_upper_inside = inner.chars().skip(1).any(char::is_uppercase);
     inner.contains('_') || has_upper_inside && inner.contains(char::is_lowercase)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Word {
+    text: String,
+    line: u32,
+    /// It only repeats what the file declares: in its `__all__`, or in
+    /// `Item = TypeVar("Item")`.
+    is_entry: bool,
+}
+
 /// The known words, each with its first line. In quotes, a word is the whole text.
-fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<(String, u32)> {
+fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<Word> {
     let mut found = Vec::new();
     let mut seen = FxHashSet::default();
     let mut comments = None;
@@ -146,27 +168,48 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<(String, u32
         let rest = &bytes[next..];
         let length = rest.iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
         let end = next + length;
+        // `"%s.Middleware" % module`, `f"{module}.Middleware"`, `module + ".Middleware"`
+        let before = &text[..sign];
+        let is_end = bytes[sign] == b'.'
+            && (before.ends_with(['}', '"', '\'']) || before.ends_with("%s"))
+            && matches!(bytes.get(end), Some(b'"' | b'\''));
         let word = match bytes[sign] {
-            // `"%s.Middleware" % module.__name__`, `f"{module}.Middleware"`
-            b'.' if (text[..sign].ends_with('}') || text[..sign].ends_with("%s"))
-                && matches!(bytes.get(end), Some(b'"' | b'\'')) =>
-            {
-                &text[next..end]
-            }
+            b'.' if is_end => &text[next..end],
             b'.' => &text[sign..end],
             quote if bytes.get(end) == Some(&quote) => &text[next..end],
+            // `"Shapes.Circle"` for a class with another one in it
+            quote if bytes.get(end) == Some(&b'.') && is_name_until(&bytes[end + 1..], quote) => {
+                &text[next..end]
+            }
             _ => continue,
         };
         next = end;
         if seen.contains(word) || !meanings.contains_key(word) {
             continue;
         }
+        let is_entry = !is_end && repeats_declaration(text, sign, word);
         if !comments.get_or_insert_with(|| Comments::new(named_in, text)).has(sign) {
-            seen.insert(word);
-            found.push((word.to_owned(), lines.at(sign)));
+            if !is_entry {
+                seen.insert(word);
+            }
+            found.push(Word { text: word.to_owned(), line: lines.at(sign), is_entry });
         }
     }
     found
+}
+
+fn is_name_until(bytes: &[u8], quote: u8) -> bool {
+    let length = bytes.iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
+    length > 0 && bytes.get(length) == Some(&quote)
+}
+
+fn repeats_declaration(text: &str, at: usize, word: &str) -> bool {
+    let line = &text[text[..at].rfind('\n').map_or(0, |end| end + 1)..at];
+    let is_declared =
+        line.strip_prefix(word).is_some_and(|rest| rest.trim_ascii_start().starts_with([':', '=']));
+    // No list of names has a bracket inside.
+    is_declared
+        || text[..at].rfind("__all__").is_some_and(|start| !text[start..at].contains([']', ')']))
 }
 
 #[cfg(test)]
@@ -175,10 +218,9 @@ mod tests {
 
     #[test]
     fn only_a_word_that_means_one_thing_counts() {
-        let all =
-            ["ParentApp", "page_size", "_find_all", "remove", "Name", "DEBUG", "_x", "__all__"];
+        let all = ["ParentApp", "page_size", "_find", "remove", "Name", "DEBUG", "_x", "__all__"];
         let kept: Vec<&str> = all.into_iter().filter(|name| is_distinctive(name)).collect();
-        assert_eq!(kept, ["ParentApp", "page_size", "_find_all"]);
+        assert_eq!(kept, ["ParentApp", "page_size", "_find"]);
     }
 
     #[test]
@@ -190,8 +232,14 @@ mod tests {
             .collect();
         let text = "a = 'the page_size'\n# 'ParentApp'\nb = x['page_size']\nc = \"ParentApp\"\nd = 'ParentApp'\ne = conf.SIZE + conf.SIZES + SIZE\nf = '%s.Reverse' % m\ng = f\"{m}.Outer\"\n";
         let found = words_in(text, "a.py", &meanings);
-        let expected =
-            [("page_size", 3), ("ParentApp", 4), (".SIZE", 6), ("Reverse", 7), ("Outer", 8)];
-        assert_eq!(found, expected.map(|(word, line)| (word.to_owned(), line)));
+        let word = |word: &str, line| Word { text: word.to_owned(), line, is_entry: false };
+        let expected = [
+            word("page_size", 3),
+            word("ParentApp", 4),
+            word(".SIZE", 6),
+            word("Reverse", 7),
+            word("Outer", 8),
+        ];
+        assert_eq!(found, expected);
     }
 }

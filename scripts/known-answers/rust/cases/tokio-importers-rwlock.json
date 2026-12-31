@@ -1,0 +1,30 @@
+{
+  "kind": "dependents",
+  "question": "Which files name something that tokio/src/sync/rwlock.rs declares, by `use` or by a path, also through a re-export? A `mod` line and a call of a method don't count. Two of them are tests that only run with `cfg(loom)` or with tracing.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=tokio/src/sync/rwlock.rs,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "benches/sync_rwlock.rs",
+    "tokio/src/sync/mod.rs",
+    "tokio/src/sync/rwlock/owned_read_guard.rs",
+    "tokio/src/sync/rwlock/owned_write_guard.rs",
+    "tokio/src/sync/rwlock/owned_write_guard_mapped.rs",
+    "tokio/src/sync/tests/loom_rwlock.rs",
+    "tokio/tests/async_send_sync.rs",
+    "tokio/tests/sync_panic.rs",
+    "tokio/tests/sync_rwlock.rs",
+    "tokio/tests/tracing_sync.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}
