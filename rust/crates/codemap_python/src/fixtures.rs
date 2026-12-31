@@ -98,6 +98,7 @@ impl<'a> Walk<'a> {
             args: None,
             is_method: false,
             scope: Some(around.scope),
+            receiver: None,
             is_fixture: true,
         };
         self.facts.calls.push(call);

@@ -7,11 +7,13 @@ mod copied;
 mod depth;
 mod ends;
 mod imports;
+mod names;
 mod parse;
 mod scan;
 mod symbols;
 mod tests;
 mod text;
+mod values;
 mod walk;
 
 use codemap_db::rows::{Cell, Rows};
@@ -19,6 +21,7 @@ use codemap_facts::{Declared, Extracted, Facts};
 use codemap_text::{Lines, Tags};
 
 use comments::Comments;
+pub use imports::{NoPackages, Packages};
 use parse::{Parsed, with_tree};
 use walk::Walk;
 
@@ -34,12 +37,18 @@ pub fn is_go(path: &str) -> bool {
 }
 
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
-pub fn extract(source: &str, path: &str, rows: &mut Rows, wants_clone_tokens: bool) -> Extracted {
+pub fn extract(
+    source: &str,
+    path: &str,
+    rows: &mut Rows,
+    wants_clone_tokens: bool,
+    project: &dyn Packages,
+) -> Extracted {
     let place = rows.text(path);
     let lines = Lines::of(source);
     let found = with_tree(source, &mut |parsed| {
         let comments = Comments::of(source, &lines, &parsed.places);
-        let mut facts = facts_of(source, path, &lines, parsed, &comments);
+        let mut facts = facts_of(source, path, &lines, parsed, &comments, project);
         let noted = comments.places();
         facts.metrics.count_lines(source, &lines, &noted, &[]);
         facts.add_to(rows, place);
@@ -62,12 +71,19 @@ pub fn extract(source: &str, path: &str, rows: &mut Rows, wants_clone_tokens: bo
 }
 
 /// Adds only the rows about its imports and its tests. `place` is the path of the file.
-pub fn add_imports_and_tests(source: &str, path: &str, rows: &mut Rows, place: Cell) {
+pub fn add_imports_and_tests(
+    source: &str,
+    path: &str,
+    rows: &mut Rows,
+    place: Cell,
+    project: &dyn Packages,
+) {
     let lines = Lines::of(source);
     // A file that can't be read has none.
     let _ = with_tree(source, &mut |parsed| {
         let comments = Comments::of(source, &lines, &parsed.places);
-        facts_of(source, path, &lines, parsed, &comments).add_imports_and_tests_to(rows, place);
+        facts_of(source, path, &lines, parsed, &comments, project)
+            .add_imports_and_tests_to(rows, place);
     });
 }
 
@@ -77,7 +93,7 @@ pub fn outline(source: &str, path: &str) -> Option<Vec<Declared>> {
     let lines = Lines::of(source);
     let read = &mut |parsed: &Parsed| {
         let comments = Comments::of(source, &lines, &parsed.places);
-        let facts = facts_of(source, path, &lines, parsed, &comments);
+        let facts = facts_of(source, path, &lines, parsed, &comments, &NoPackages);
         facts.errors.is_empty().then(|| facts.declared())
     };
     with_tree(source, read).ok().flatten()
@@ -89,8 +105,10 @@ fn facts_of<'a>(
     lines: &'a Lines,
     parsed: &'a Parsed,
     comments: &'a Comments<'a>,
+    project: &'a dyn Packages,
 ) -> Facts<'a> {
-    let mut facts = Walk::new(source, path, lines, &parsed.places, comments).file(&parsed.file);
+    let mut facts =
+        Walk::new(source, path, lines, &parsed.places, comments, project).file(&parsed.file);
     let mut errors = parsed.errors.clone();
     errors.append(&mut facts.errors);
     errors.truncate(MOST_ERRORS);

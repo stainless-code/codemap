@@ -7,11 +7,14 @@ use gosyn::ast::{
     IfStmt, LiteralValue, Operation, RangeStmt, Statement, TypeSwitchStmt,
 };
 use gosyn::token::{Operator, TokenKind};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
 use crate::complexity::{Complexity, changes_in, is_logic, logic_of};
+use crate::imports::Packages;
+use crate::names::Package;
 use crate::parse::Places;
+use crate::values::Way;
 
 /// The file, a function, or a function in another one that has a name.
 pub(crate) struct Around {
@@ -34,10 +37,10 @@ pub(crate) struct OpenFunction<'a> {
 }
 
 /// What a name in a function means.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 pub(crate) enum Local {
-    /// Nobody knows what it holds.
-    Variable,
+    /// With the way to what it holds, if somebody knows it.
+    Variable(Way),
     /// A function or a type, so a symbol.
     Declared,
 }
@@ -55,7 +58,16 @@ pub(crate) struct Walk<'a> {
     /// The names of all functions and blocks that are open, the innermost last.
     pub(crate) locals: Vec<(&'a str, Local)>,
     /// The packages by the names that they have in this file.
-    pub(crate) packages: FxHashMap<&'a str, &'a str>,
+    pub(crate) packages: FxHashMap<&'a str, Package<'a>>,
+    /// The names of packages that the file uses, with the place of the import and how
+    /// it writes them.
+    pub(crate) taken: Vec<(usize, &'a str, &'a str)>,
+    pub(crate) used: FxHashSet<(usize, &'a str)>,
+    pub(crate) project: &'a dyn Packages,
+    /// Where only a type can stand.
+    pub(crate) is_type: bool,
+    /// Left of a `=`
+    pub(crate) is_write: bool,
     /// Go runs tests only in these.
     pub(crate) is_test_file: bool,
 }
@@ -67,6 +79,7 @@ impl<'a> Walk<'a> {
         lines: &'a Lines,
         places: &'a Places,
         comments: &'a Comments<'a>,
+        project: &'a dyn Packages,
     ) -> Self {
         let mut walk = Self {
             source,
@@ -78,6 +91,11 @@ impl<'a> Walk<'a> {
             open: None,
             locals: Vec::new(),
             packages: FxHashMap::default(),
+            taken: Vec::new(),
+            used: FxHashSet::default(),
+            project,
+            is_type: false,
+            is_write: false,
             is_test_file: path.ends_with("_test.go"),
         };
         walk.push("module", None, None, (1, lines.count()));
@@ -85,6 +103,7 @@ impl<'a> Walk<'a> {
     }
 
     pub(crate) fn file(mut self, file: &File) -> Facts<'a> {
+        self.facts.scopes[0].owner = Some(self.token(file.pkg_name.pos));
         for import in &file.imports {
             self.import(import);
         }
@@ -102,6 +121,8 @@ impl<'a> Walk<'a> {
                 Declaration::Variable(variables) => self.variables(variables),
             }
         }
+        self.add_imported_names();
+        self.add_exports();
         self.facts
     }
 
@@ -179,8 +200,8 @@ impl<'a> Walk<'a> {
     }
 
     /// Nothing for a name that isn't one of the function.
-    pub(crate) fn local(&self, name: &str) -> Option<Local> {
-        self.locals.iter().rev().find(|(local, _)| *local == name).map(|(_, local)| *local)
+    pub(crate) fn local(&self, name: &str) -> Option<&Local> {
+        self.locals.iter().rev().find(|(local, _)| *local == name).map(|(_, local)| local)
     }
 
     pub(crate) fn bind(&mut self, name: usize, local: Local) {
@@ -365,24 +386,57 @@ impl<'a> Walk<'a> {
         self.expression(&one.expr);
         self.block(|walk| {
             let is_new = one.op.as_ref().is_some_and(|(_, op)| *op == Operator::Define);
-            for target in one.key.iter().chain(&one.value) {
-                walk.assign_to(target, is_new);
+            let all = walk.way_to(&one.expr);
+            for (target, part) in one
+                .key
+                .iter()
+                .map(|key| (key, "{}"))
+                .chain(one.value.iter().map(|value| (value, "[]")))
+            {
+                let way = all.as_ref().map(|all| format!("{all}{part}").into());
+                walk.assign_to(target, is_new, way);
             }
             walk.body(&one.body);
         });
     }
 
-    /// `switch v := value.(type)`
+    /// `switch v := value.(type)`: in a case with one type, `v` has that type.
     fn type_switch(&mut self, one: &TypeSwitchStmt) {
         self.block(|walk| {
             walk.maybe(one.init.as_deref());
             walk.count(Complexity::structure);
-            if let Some(tag) = one.tag.as_deref() {
-                walk.begins_tag(start_of(tag));
-                walk.statement(tag);
+            let mut bound = None;
+            match one.tag.as_deref() {
+                Some(tag @ Statement::Assign(assign)) => {
+                    walk.begins_tag(start_of(tag));
+                    walk.expressions(&assign.right);
+                    if let [Expression::Ident(name)] = &*assign.left {
+                        let whole = assign.right.first().and_then(|value| match value {
+                            Expression::TypeAssert(assertion) => walk.way_to(&assertion.left),
+                            _ => None,
+                        });
+                        bound = Some((name.pos, whole));
+                    }
+                }
+                Some(tag) => {
+                    walk.begins_tag(start_of(tag));
+                    walk.statement(tag);
+                }
+                None => {}
             }
             for case in &one.block.body {
-                walk.case(&case.list, &case.body);
+                walk.count(|all| all.branches += u32::from(!case.list.is_empty()));
+                case.list.iter().for_each(|typ| walk.typ(typ));
+                walk.nested(|walk| {
+                    if let Some((name, whole)) = &bound {
+                        let way = match &*case.list {
+                            [only] => walk.way_to_type(only),
+                            _ => whole.clone(),
+                        };
+                        walk.bind(*name, Local::Variable(way));
+                    }
+                    walk.statements(&case.body);
+                });
             }
         });
     }
@@ -394,11 +448,44 @@ impl<'a> Walk<'a> {
         self.nested(|walk| walk.statements(body));
     }
 
-    pub(crate) fn assign_to(&mut self, target: &Expression, is_new: bool) {
+    pub(crate) fn assign_to(&mut self, target: &Expression, is_new: bool, way: Way) {
         match target {
-            Expression::Ident(name) if is_new => self.bind(name.pos, Local::Variable),
+            Expression::Ident(name) if is_new => self.bind(name.pos, Local::Variable(way)),
+            target => self.write_to(target),
+        }
+    }
+
+    /// `name = …`. In `list[at].name = …`, only `name` is written to.
+    pub(crate) fn write_to(&mut self, target: &Expression) {
+        match target {
+            Expression::Ident(_) => {
+                self.is_write = true;
+                self.expression(target);
+                self.is_write = false;
+            }
+            Expression::Selector(selector) => {
+                let first = self.facts.references.len();
+                self.expression(target);
+                // Behind all that stands in front of it.
+                if let Some(last) = self.facts.references[first..].last_mut() {
+                    last.is_write = !last.is_qualifier && last.name == selector.sel.name;
+                }
+            }
             target => self.expression(target),
         }
+    }
+
+    /// Something that can only be a type.
+    pub(crate) fn typ(&mut self, typ: &Expression) {
+        let before = std::mem::replace(&mut self.is_type, true);
+        self.expression(typ);
+        self.is_type = before;
+    }
+
+    fn value(&mut self, value: &Expression) {
+        let before = std::mem::replace(&mut self.is_type, false);
+        self.expression(value);
+        self.is_type = before;
     }
 
     pub(crate) fn expressions<'e>(&mut self, all: impl IntoIterator<Item = &'e Expression>) {
@@ -410,11 +497,12 @@ impl<'a> Walk<'a> {
     /// Types are expressions too.
     pub(crate) fn expression(&mut self, expression: &Expression) {
         match expression {
-            Expression::Ident(_) | Expression::BasicLit(_) => {}
+            Expression::Ident(name) => self.name(name),
+            Expression::BasicLit(_) => {}
             Expression::Call(call) => self.call(call),
             Expression::FuncLit(function) => self.unnamed_literal(function),
             Expression::Operation(operation) => self.operation(operation, false),
-            Expression::Selector(selector) => self.expression(&selector.x),
+            Expression::Selector(selector) => self.selector(selector),
             Expression::Index(index) => {
                 self.expression(&index.left);
                 self.expression(&index.index);
@@ -429,11 +517,15 @@ impl<'a> Walk<'a> {
             }
             Expression::TypeAssert(assertion) => {
                 self.expression(&assertion.left);
-                self.expressions(assertion.right.as_deref());
+                assertion.right.iter().for_each(|right| self.typ(right));
             }
             Expression::CompositeLit(literal) => {
-                self.expression(&literal.typ);
-                self.values(&literal.val);
+                self.typ(&literal.typ);
+                let has_values = matches!(
+                    &*literal.typ,
+                    Expression::TypeMap(_) | Expression::TypeArray(_) | Expression::TypeSlice(_)
+                );
+                self.values(&literal.val, has_values);
             }
             Expression::Ellipsis(dots) => self.expressions(dots.elt.as_deref()),
             Expression::Range(range) => self.expression(&range.right),
@@ -441,16 +533,16 @@ impl<'a> Walk<'a> {
             Expression::Paren(inner) => self.expression(&inner.expr),
             Expression::List(list) => self.expressions(list),
             Expression::TypeMap(map) => {
-                self.expression(&map.key);
-                self.expression(&map.val);
+                self.typ(&map.key);
+                self.typ(&map.val);
             }
             Expression::TypeArray(array) => {
-                self.expression(&array.len);
-                self.expression(&array.typ);
+                self.value(&array.len);
+                self.typ(&array.typ);
             }
-            Expression::TypeSlice(slice) => self.expression(&slice.typ),
-            Expression::TypeChannel(channel) => self.expression(&channel.typ),
-            Expression::TypePointer(pointer) => self.expression(&pointer.typ),
+            Expression::TypeSlice(slice) => self.typ(&slice.typ),
+            Expression::TypeChannel(channel) => self.typ(&channel.typ),
+            Expression::TypePointer(pointer) => self.typ(&pointer.typ),
             Expression::TypeFunction(function) => {
                 self.types_of(&function.params);
                 self.types_of(&function.result);
@@ -460,7 +552,7 @@ impl<'a> Walk<'a> {
                     self.begins(
                         field.name.first().map_or_else(|| field.typ.pos(), |name| name.pos),
                     );
-                    self.expression(&field.typ);
+                    self.typ(&field.typ);
                 }
             }
             Expression::TypeInterface(one) => self.types_of(&one.methods),
@@ -468,18 +560,19 @@ impl<'a> Walk<'a> {
     }
 
     pub(crate) fn types_of(&mut self, fields: &FieldList) {
-        self.expressions(fields.list.iter().map(|field| &field.typ));
+        fields.list.iter().for_each(|field| self.typ(&field.typ));
     }
 
-    /// `{Name: value, {1, 2}}`
-    fn values(&mut self, literal: &LiteralValue) {
+    /// `{Name: value, {1, 2}}`. In a map or a list, `Name` is a value too.
+    fn values(&mut self, literal: &LiteralValue, has_values: bool) {
         for element in &literal.values {
             self.begins_element(start_of_element(element.key.as_ref().unwrap_or(&element.val)));
-            // `Name` may be a field, so it says nothing by itself.
-            if let Some(key) = &element.key
-                && !matches!(key, Element::Expr(Expression::Ident(_)))
-            {
-                self.element(key);
+            match &element.key {
+                Some(Element::Expr(Expression::Ident(name))) if !has_values => {
+                    self.refer(name.pos, "member", false);
+                }
+                Some(key) => self.element(key),
+                None => {}
             }
             self.element(&element.val);
         }
@@ -488,7 +581,7 @@ impl<'a> Walk<'a> {
     fn element(&mut self, element: &Element) {
         match element {
             Element::Expr(expression) => self.expression(expression),
-            Element::LitValue(literal) => self.values(literal),
+            Element::LitValue(literal) => self.values(literal, false),
         }
     }
 

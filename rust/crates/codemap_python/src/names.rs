@@ -161,7 +161,16 @@ impl<'a> Walk<'a> {
     ) {
         let (at, end) = self.columns(range);
         let taken = self.taken.get(&range.start()).filter(|_| kind != "member").copied();
-        self.facts.references.push(Reference { name, at, end, kind, scope, is_write, taken });
+        self.facts.references.push(Reference {
+            name,
+            at,
+            end,
+            kind,
+            scope,
+            is_write,
+            is_qualifier: false,
+            taken,
+        });
     }
 
     /// `"User"` in an annotation is the name `User`.

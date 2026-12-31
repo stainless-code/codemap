@@ -205,11 +205,24 @@ impl Language for Go {
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
         (file.add_to)(rows, false);
-        codemap_go::extract(file.source, file.path, rows, file.wants_clone_tokens).into()
+        codemap_go::extract(
+            file.source,
+            file.path,
+            rows,
+            file.wants_clone_tokens,
+            &codemap_go::NoPackages,
+        )
+        .into()
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
-        codemap_go::add_imports_and_tests(file.source, file.path, rows, place);
+        codemap_go::add_imports_and_tests(
+            file.source,
+            file.path,
+            rows,
+            place,
+            &codemap_go::NoPackages,
+        );
     }
 }
 

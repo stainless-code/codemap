@@ -65,6 +65,7 @@ impl<'a> Walk<'a> {
             is_method: called.is_attribute_expr(),
             scope,
             callee,
+            receiver: None,
             is_fixture: false,
         };
         self.facts.calls.push(call);

@@ -144,6 +144,7 @@ pub struct Scope<'a> {
     pub parent: Option<u32>,
     pub line_start: u32,
     pub line_end: u32,
+    /// A function or a class. In Go, that of the file is its package.
     pub owner: Option<&'a str>,
 }
 
@@ -196,6 +197,9 @@ pub struct Call<'a> {
     /// the function: nobody knows what it holds.
     pub scope: Option<u32>,
     pub caller_name: &'a str,
+    /// What is known about the object, in the words of the language. See
+    /// `codemap_go/src/values.rs`.
+    pub receiver: Option<String>,
     /// pytest makes the call, for a parameter with the name of a fixture.
     pub is_fixture: bool,
 }
@@ -249,7 +253,7 @@ pub struct Import<'a> {
     pub line_end: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ImportedName<'a> {
     pub import: usize,
     pub name: &'a str,
@@ -289,6 +293,8 @@ pub struct Reference<'a> {
     pub kind: &'static str,
     pub scope: u32,
     pub is_write: bool,
+    /// The package of Go in front of the next one, `http` of `http.Get`.
+    pub is_qualifier: bool,
     /// `send` for the `api` in `patch.object(api, "send")`.
     pub taken: Option<&'a str>,
 }

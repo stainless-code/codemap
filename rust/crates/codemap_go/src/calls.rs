@@ -59,7 +59,10 @@ impl<'a> Walk<'a> {
         let Some(called) = called(&call.func) else { return };
         let first = called.name.split('.').next().unwrap_or_default().trim_end_matches("()");
         let local = self.local(first);
-        if local.is_none() && !called.is_method && TYPES.contains(&first) {
+        let is_variable = matches!(local, Some(Local::Variable(_)));
+        let is_local = local.is_some();
+        let receiver = self.receiver_of(&call.func);
+        if !is_local && !called.is_method && TYPES.contains(&first) {
             return;
         }
         if let Some(open) = &mut self.open {
@@ -67,7 +70,7 @@ impl<'a> Walk<'a> {
                 let itself = open.receiver.map(|receiver| (receiver, open.name));
                 itself.is_some() && called.name.split_once('.') == itself
             } else {
-                called.name == open.name && local.is_none()
+                called.name == open.name && !is_local
             };
         }
         let (at, end) = self.columns(called.at, self.places.end_of_token(called.at));
@@ -86,19 +89,29 @@ impl<'a> Walk<'a> {
             end,
             args: call.dots.is_none().then_some(call.args.len()),
             is_method: called.is_method,
-            scope: (local != Some(Local::Variable)).then_some(around.scope),
+            scope: (!is_variable).then_some(around.scope),
+            receiver,
             callee: called.name,
             is_fixture: false,
         });
     }
 
+    /// The way to the object of a method. Nothing for a function of a package.
+    fn receiver_of(&self, called: &Expression) -> Option<String> {
+        match called {
+            Expression::Selector(selector) if self.package_of(&selector.x).is_none() => {
+                self.way_to(&selector.x).map(|way| way.as_ref().to_owned())
+            }
+            Expression::Paren(inner) => self.receiver_of(&inner.expr),
+            _ => None,
+        }
+    }
+
     /// `Getenv` of `os.Getenv`, if `os` is the package.
     pub(crate) fn member_of<'n>(&self, package: &str, called: &'n Expression) -> Option<&'n str> {
         let Expression::Selector(selector) = called else { return None };
-        let Expression::Ident(name) = &*selector.x else { return None };
-        let is_package =
-            self.packages.get(&*name.name) == Some(&package) && self.local(&name.name).is_none();
-        is_package.then_some(&*selector.sel.name)
+        let (found, _) = self.package_of(&selector.x)?;
+        (found.path == package).then_some(&*selector.sel.name)
     }
 
     fn mark_call(&mut self, call: &ast::Call) {

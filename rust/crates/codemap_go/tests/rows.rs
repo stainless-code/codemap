@@ -1,7 +1,7 @@
 //! What a small file becomes. Whole projects are in `scripts/known-answers/go`.
 
 use codemap_db::rows::{Read, Rows, Table};
-use codemap_go::{extract, outline};
+use codemap_go::{NoPackages, Packages, extract, outline};
 
 /// The values of each row, with `-` for none.
 fn rows_in<const N: usize>(
@@ -11,7 +11,7 @@ fn rows_in<const N: usize>(
     columns: [&str; N],
 ) -> Vec<String> {
     let mut rows = Rows::default();
-    extract(source, path, &mut rows, false);
+    extract(source, path, &mut rows, false, &NoPackages);
     let shown = |value: Read| {
         let text = value.text().map(ToOwned::to_owned);
         text.or_else(|| value.number().map(|one| one.to_string())).unwrap_or_else(|| "-".to_owned())
@@ -195,8 +195,129 @@ fn imports_have_the_name_that_the_file_uses() {
     let expected =
         ["fmt import 5", "github.com/a/go-log/v2 import 6", "embed import 7", "strings import 8"];
     assert_eq!(imports, expected);
-    let names = rows(STORE, Table::ImportSpecifiers, ["imported_name", "local_name", "kind"]);
-    assert_eq!(names, ["* fmt namespace", "* log namespace", "  side-effect", "* * namespace"]);
+    let names = |source: &str| {
+        rows(source, Table::ImportSpecifiers, ["source", "imported_name", "local_name", "kind"])
+    };
+    // One for each name that is used. A package without one stands for itself.
+    let expected = [
+        "fmt Errorf fmt.Errorf named",
+        "fmt Stringer fmt.Stringer named",
+        "github.com/a/go-log/v2 Print log.Print named",
+        "embed   side-effect",
+        "strings * * namespace",
+    ];
+    assert_eq!(names(STORE), expected);
+    let source = "package p\nimport \"a/yaml.v3\"\nimport \"b\"\nvar c = yaml.D(yaml.E, yaml.D)\n";
+    let expected = ["a/yaml.v3 D yaml.D named", "a/yaml.v3 E yaml.E named", "b * b namespace"];
+    assert_eq!(names(source), expected);
+}
+
+/// The name of a package is in its files, not in its path.
+#[test]
+fn the_project_knows_the_names_of_its_packages() {
+    struct Project;
+    impl Packages for Project {
+        fn name_of(&self, path: &str) -> Option<&str> {
+            (path == "x/lib").then_some("store")
+        }
+    }
+    let mut rows = Rows::default();
+    let source = "package p\nimport \"x/lib\"\nvar a = store.New()\n";
+    extract(source, "a.go", &mut rows, false, &Project);
+    let names = rows.read(Table::ImportSpecifiers, ["imported_name"]);
+    assert_eq!(names.map(|[name]| name.text().unwrap().to_owned()).collect::<Vec<_>>(), ["New"]);
+}
+
+#[test]
+fn names_of_the_package_are_noted_and_variables_are_not() {
+    let source = r#"package p
+
+import "net/http"
+
+var Client = http.Get
+
+func (s *Store) Do(given http.Header, n int) (err error) {
+	local := given
+	s.last, count = local.Get(Key), n
+	other.Name.First = helper(nil, max(1, n))
+	_ = map[string]int{Key: 1}
+	_ = Options{Name: value}
+	switch v := local.(type) {
+	case *Special:
+		v.Run()
+	}
+	return err
+}
+"#;
+    let columns = ["name", "kind", "is_qualifier", "is_write", "line_start"];
+    let expected = [
+        "http value 1 0 5",
+        "Get value 0 0 5",
+        "Store type 0 0 7",
+        "http value 1 0 7",
+        "Header type 0 0 7",
+        "Get member 0 0 9",
+        "Key value 0 0 9",
+        "last member 0 1 9",
+        "count value 0 1 9",
+        "helper value 0 0 10",
+        "max value 0 0 10",
+        "other value 0 0 10",
+        "Name member 0 0 10",
+        "First member 0 1 10",
+        "Key value 0 0 11",
+        "Options type 0 0 12",
+        "Name member 0 0 12",
+        "value value 0 0 12",
+        "Special type 0 0 14",
+        "Run member 0 0 15",
+    ];
+    assert_eq!(rows(source, Table::References, columns), expected);
+    let exports = rows(source, Table::Exports, ["name", "kind"]);
+    assert_eq!(exports, ["Client value"]);
+}
+
+/// Linking walks this way to the method, see `values.rs`.
+#[test]
+fn a_call_says_what_is_known_about_its_object() {
+    for (code, expected) in [
+        ("s.M()", ":*Store"),
+        ("s.pool.M()", ":*Store.pool"),
+        ("given.M()", ":http.Header"),
+        ("many.M()", ":[]*Item"),
+        ("a := New()\na.M()", "New()"),
+        ("a, err := http.Open(1)\na.M()", "http.Open()#0"),
+        ("a := &Item{}\na.M()", ":Item"),
+        ("a := new(Item)\na.M()", ":Item"),
+        ("var a http.Client\na.M()", ":http.Client"),
+        ("for _, a := range many {\na.M()\n}", ":[]*Item[]"),
+        ("for a := range given {\na.M()\n}", ":http.Header{}"),
+        ("many[0].M()", ":[]*Item[]"),
+        ("a, ok := s.items[1]\na.M()", ":*Store.items[]"),
+        ("x.(*Item).M()", ":*Item"),
+        ("switch a := x.(type) {\ncase *Item:\na.M()\n}", ":*Item"),
+        ("New().Get(1).M()", "New().Get()"),
+        ("Default.M()", "Default"),
+        ("(<-s.done).M()", ":*Store.done[]"),
+        ("(*Item)(nil).M()", ":*Item"),
+        ("many = append(many, x)\na := append(many, x)\na.M()", ":[]*Item"),
+        // Nobody knows.
+        ("a := func() {}\na.M()", "-"),
+        ("t.M()", "-"),
+        ("(a + b).M()", "-"),
+        ("http.M()", "-"),
+    ] {
+        let source = format!(
+            "package p\nimport \"net/http\"\nfunc (s *Store) f(given http.Header, x any, many ...*Item) {{\n{code}\n}}\n",
+        );
+        // The type `T` can be any.
+        let source = source
+            .replace("t.M()", "g(func(t T) { t.M() })")
+            .replace("(s *Store)", if code == "t.M()" { "(s *Store[T])" } else { "(s *Store)" });
+        let calls = rows(&source, Table::Calls, ["callee_name", "receiver_type"]);
+        let of_m: Vec<_> = calls.iter().filter_map(|call| call.split_once("M ")).collect();
+        assert_eq!(of_m[0].1, expected, "{code}");
+    }
 }
 
 #[test]
@@ -370,7 +491,7 @@ fn parameters() {
 fn notes_count_only_in_comments() {
     let source =
         "package p\n\n// TODO: this\nvar a = \"TODO: not this\"\n\n/* FIXME(anna): that */\n";
-    let found = extract(source, "a.go", &mut Rows::default(), false);
+    let found = extract(source, "a.go", &mut Rows::default(), false, &NoPackages);
     let notes: Vec<_> =
         found.markers.iter().map(|one| (&*one.kind, &*one.content, one.line_number)).collect();
     assert_eq!(notes, [("TODO", "this", 3), ("FIXME", "anna: that", 6)]);
@@ -435,7 +556,7 @@ fn a_mistake_costs_only_its_own_lines() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("11 "), "{errors:?}");
 
-    let failure = extract(BROKEN, "a.go", &mut Rows::default(), false).failure;
+    let failure = extract(BROKEN, "a.go", &mut Rows::default(), false, &NoPackages).failure;
     assert!(failure.is_some_and(|failure| failure.starts_with("syntax error: ")));
 }
 

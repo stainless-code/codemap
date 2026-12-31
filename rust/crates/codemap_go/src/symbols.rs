@@ -3,8 +3,8 @@
 use codemap_facts::{Base, Function, Param, Symbol};
 use codemap_text::Position;
 use gosyn::ast::{
-    AssignStmt, ConstSpec, Decl, DeclStmt, Expression, Field, FieldList, FuncDecl, FuncLit,
-    FuncType, Ident, TypeSpec, VarSpec,
+    AssignStmt, ConstSpec, Decl, DeclStmt, Expression, Field, FuncDecl, FuncLit, FuncType, Ident,
+    TypeSpec, VarSpec,
 };
 use gosyn::token::{LitKind, Operator};
 
@@ -66,11 +66,12 @@ impl<'a> Walk<'a> {
             }
             walk.test(function, name, lines);
             if let Some(receiver) = &function.recv {
+                walk.types_of(receiver);
                 walk.bind_fields(receiver);
             }
             // The types of a generic one: `func (s *Set[K]) Add(key K)`
             for typ in receiver.iter().flat_map(|one| type_params_of(&one.typ)) {
-                walk.bind(typ.pos, Local::Variable);
+                walk.bind(typ.pos, Local::Variable(None));
             }
             walk.bind_signature(&function.typ);
             if let Some(body) = &function.body {
@@ -159,12 +160,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn bind_fields(&mut self, fields: &FieldList) {
-        for name in fields.list.iter().flat_map(|field| &field.name) {
-            self.bind(name.pos, Local::Variable);
-        }
-    }
-
     fn add_params(&mut self, owner: &'a str, kind: &'static str, function: &FuncType) {
         let mut position = 0;
         for field in &function.params.list {
@@ -242,7 +237,7 @@ impl<'a> Walk<'a> {
                 }
                 _ => {}
             }
-            walk.expression(&one.typ);
+            walk.typ(&one.typ);
         });
     }
 
@@ -333,7 +328,7 @@ impl<'a> Walk<'a> {
         values: &[Expression],
         start: impl Fn(usize) -> usize,
     ) {
-        self.expressions(typ);
+        typ.iter().for_each(|typ| self.typ(typ));
         let is_top = self.is_top();
         let mut locals = Vec::new();
         for (at, name) in names.iter().enumerate() {
@@ -345,7 +340,14 @@ impl<'a> Walk<'a> {
                 locals.push((name.pos, Local::Declared));
                 continue;
             }
-            locals.push((name.pos, Local::Variable));
+            let way = typ.map_or_else(
+                || match value {
+                    Some(value) => self.way_to(value),
+                    None => values.first().and_then(|value| self.way_to_part(value, at)),
+                },
+                |typ| self.way_to_type(typ),
+            );
+            locals.push((name.pos, Local::Variable(way)));
             if is_top && name.name != "_" {
                 let end = value.or(typ).map(|last| self.places.end(last));
                 let end = end.unwrap_or_else(|| self.places.end_of_token(name.pos));
@@ -371,7 +373,7 @@ impl<'a> Walk<'a> {
     pub(crate) fn assign(&mut self, assign: &AssignStmt) {
         if assign.op != Operator::Define {
             self.expressions(&assign.right);
-            self.expressions(&assign.left);
+            assign.left.iter().for_each(|target| self.write_to(target));
             return;
         }
         let is_even = assign.left.len() == assign.right.len();
@@ -386,7 +388,11 @@ impl<'a> Walk<'a> {
                 }
                 value => {
                     self.expressions(value);
-                    locals.push((name.pos, Local::Variable));
+                    let way = match value {
+                        Some(value) => self.way_to(value),
+                        None => assign.right.first().and_then(|all| self.way_to_part(all, at)),
+                    };
+                    locals.push((name.pos, Local::Variable(way)));
                 }
             }
         }

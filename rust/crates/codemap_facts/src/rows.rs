@@ -148,7 +148,7 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &false,
             &false,
             &NULL,
-            &false,
+            &reference.is_qualifier,
             &reference.taken.map(|name| serde_json::json!([name]).to_string()),
         ]);
     });
@@ -270,7 +270,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &call.own_class,
             &false,
             &call.scope,
-            &NULL,
+            &call.receiver,
             &call.caller.map(|symbol| id(Table::Symbols, symbol)),
         ]);
     });

@@ -3,7 +3,24 @@
 use codemap_facts::{Import, ImportedName};
 use gosyn::ast;
 
+use crate::names::Package;
 use crate::walk::Walk;
+
+/// What a file has to know about the packages of its project.
+pub trait Packages {
+    /// The name that the files of a package give it. Nothing for one of others.
+    fn name_of(&self, path: &str) -> Option<&str>;
+}
+
+/// Without a project. Then each package has most likely the name of its folder.
+#[derive(Clone, Copy, Debug)]
+pub struct NoPackages;
+
+impl Packages for NoPackages {
+    fn name_of(&self, _: &str) -> Option<&str> {
+        None
+    }
+}
 
 impl Walk<'_> {
     pub(crate) fn import(&mut self, import: &ast::Import) {
@@ -23,7 +40,7 @@ impl Walk<'_> {
             Some("_") => ("", "side-effect"),
             Some(".") => ("*", "namespace"),
             Some(name) => (name, "namespace"),
-            None => (assumed_name(source), "namespace"),
+            None => (self.project.name_of(source).unwrap_or(assumed_name(source)), "namespace"),
         };
         let names = match kind {
             "side-effect" => serde_json::json!([]),
@@ -49,7 +66,8 @@ impl Walk<'_> {
             start: self.places.byte(start),
             kind,
         });
-        self.packages.insert(local, source);
+        let import = self.facts.imports.len() - 1;
+        self.packages.insert(local, Package { path: source, import });
     }
 }
 
