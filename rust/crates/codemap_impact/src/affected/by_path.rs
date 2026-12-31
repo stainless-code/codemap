@@ -2,10 +2,10 @@
 //! process, a page that is read, a mock beside the file. The index has the paths
 //! as the code has them.
 
-use codemap_modules::package_name;
 use codemap_modules::paths::{folder_of, join, name_of};
+use codemap_modules::{Modules, modules_in, package_name};
 use rusqlite::Connection;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::setups::package_around;
 use super::{GoneImporters, conditions};
@@ -14,13 +14,30 @@ use crate::sql::rows;
 const LOADS: &str = "
     SELECT file_path, kind, target FROM file_loads
     WHERE kind IN ('path', 'program-path', 'word') ORDER BY file_path, id";
+/// `patch("app.tasks.send")` in Python.
+pub(super) const PATCHED: &str =
+    "SELECT file_path, target FROM file_loads WHERE kind = 'module' ORDER BY 1, 2";
 const MOCKS: &str = "__mocks__/";
 
 /// By each file, those that load it. It need not be one of the index.
-pub(super) fn find_loads(db: &Connection, all: &[String]) -> rusqlite::Result<GoneImporters> {
+pub(super) fn find_loads(
+    db: &Connection,
+    modules: &Modules,
+    all: &[String],
+) -> rusqlite::Result<GoneImporters> {
     let known = KnownFiles::new(all);
     let mut loads = conditions::find(db, all, &known)?;
     add_runtimes(all, &mut loads);
+    let patched: Vec<(String, String)> =
+        rows(db, PATCHED, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    if !patched.is_empty() {
+        let python = PythonFiles::new(all);
+        for (file, name) in patched {
+            if let Some(path) = python.file_with(modules, &file, &name) {
+                loads.entry(path.to_owned()).or_default().insert(file);
+            }
+        }
+    }
     let paths: Vec<(String, String, String)> =
         rows(db, LOADS, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
     let mut last: Option<(String, &str)> = None;
@@ -53,6 +70,41 @@ pub(super) fn find_loads(db: &Connection, all: &[String]) -> rusqlite::Result<Go
         }
     }
     Ok(loads)
+}
+
+/// The modules of the project, from the index. The disk would tell the same, but
+/// slowly.
+struct PythonFiles<'a> {
+    /// `app/tasks` leads to `app/tasks.py` or `app/tasks/__init__.py`.
+    paths: FxHashMap<&'a str, &'a str>,
+    /// The last parts of all of them.
+    names: FxHashSet<&'a str>,
+}
+
+impl<'a> PythonFiles<'a> {
+    fn new(all: &'a [String]) -> Self {
+        let modules = all.iter().filter_map(|path| {
+            let module = path.strip_suffix(".py")?;
+            Some((module.strip_suffix("/__init__").unwrap_or(module), &**path))
+        });
+        let paths: FxHashMap<_, _> = modules.collect();
+        Self { names: paths.keys().map(|module| name_of(module)).collect(), paths }
+    }
+
+    /// The one that a file means with `app.tasks.send`.
+    fn file_with(&self, modules: &Modules, file: &str, name: &str) -> Option<&'a str> {
+        let mut starts = None;
+        modules_in(name).find_map(|module| {
+            let module = module.replace('.', "/");
+            if !self.names.contains(name_of(&module)) {
+                return None;
+            }
+            self.paths.get(&*module).copied().or_else(|| {
+                let starts = starts.get_or_insert_with(|| modules.python_starts(file));
+                starts.iter().find_map(|start| self.paths.get(&*join(start, &module)).copied())
+            })
+        })
+    }
 }
 
 /// Whatever is compiled with JSX imports it, although no code says so.

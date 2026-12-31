@@ -584,7 +584,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK (kind IN (
-        'path','program-path','word','mock','setup','alias','condition','unknown'
+        'path','program-path','word','mock','module','setup','alias','condition','unknown'
       )),
       name TEXT,
       target TEXT NOT NULL,
