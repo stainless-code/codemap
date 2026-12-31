@@ -9,7 +9,7 @@
       "--recipe",
       "type-descendants",
       "--params",
-      "symbol_name=TestEvent,file_path=junit-platform-launcher/src/main/java/org/junit/platform/launcher/jfr/FlightRecordingExecutionListener.java,kind=class,max_depth=1,row_limit=-1"
+      "symbol_name=TestEvent,file_path=junit-platform-launcher/src/main/java/org/junit/platform/launcher/jfr/FlightRecordingExecutionListener.java,max_depth=1,row_limit=-1"
     ]
   },
   "unit": "functions",
@@ -18,5 +18,8 @@
     "junit-platform-launcher/src/main/java/org/junit/platform/launcher/jfr/FlightRecordingExecutionListener.java#TestExecutionEvent"
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: The question asked only for descendants of the same kind as the type, so a class that implements an interface didn't count. The answer is as it was drawn."
+  ]
 }

@@ -2,6 +2,7 @@
 
 mod class_members;
 mod go;
+mod java;
 mod keys;
 
 pub use keys::KNOWN_KEY;
@@ -16,6 +17,7 @@ use rusqlite::{Connection, Row, Statement};
 use rustc_hash::FxHashSet;
 
 use self::go::GoCall;
+use self::java::JavaCall;
 use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
@@ -67,7 +69,8 @@ const CALLS: &str = "
     SELECT id, file_path, callee_name, column_end - column_start, is_method_call,
            this_class_scope_id, this_is_static, scope_local_id, receiver_type,
            callee_symbol_id, callee_resolution_kind, receiver_symbol_id,
-           coalesce(provenance = 'fixture', 0), caller_symbol_id, line_start
+           coalesce(provenance = 'fixture', 0), caller_symbol_id, line_start,
+           args_count, is_constructor_call
     FROM calls WHERE provenance IS NOT 'creates'";
 
 /// A name that creates an object member calls that member.
@@ -87,9 +90,9 @@ const UPDATE: &str = "
     UPDATE main.calls SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ?
     WHERE id = ?";
 
-/// Members of Go that nobody calls where they stand. They follow the same files as calls.
+/// Members of Go and Java that nobody calls where they stand. They follow the same files as calls.
 const VALUES: &str = r#"
-    SELECT r.id, r.file_path, r.name, r.receiver_type, b.resolved_symbol_id
+    SELECT r.id, r.file_path, r.name, r.receiver_type, b.resolved_symbol_id, r.scope_local_id
     FROM "references" r LEFT JOIN bindings b ON b.reference_id = r.id
     WHERE r.receiver_type IS NOT NULL"#;
 
@@ -182,7 +185,7 @@ fn ask(
         while let Some(row) = rows.next()? {
             changes.extend(resolver.change(row)?);
         }
-        if index.go.has(file) {
+        if index.go.has(file) || index.java.has(file) {
             let mut rows = values.query([resolver.receivers.members.texts.path(file)])?;
             while let Some(row) = rows.next()? {
                 value_changes.extend(resolver.value(row)?);
@@ -259,7 +262,12 @@ impl<'a> Resolver<'a> {
 
     fn value(&mut self, row: &Row) -> rusqlite::Result<Option<ValueChange>> {
         let file = row.file(1, self.receivers.members.texts)?;
-        let found = self.go_method_as_value(file, row.text(3)?, row.text(2)?);
+        let (way, name) = (row.text(3)?, row.text(2)?);
+        let found = if self.index.java.has(file) {
+            self.java_method_as_value(file, row.get(5)?, way, name)?
+        } else {
+            self.go_method_as_value(file, way, name)
+        };
         let stored: Option<i64> = row.get(4)?;
         let is_same = found.map(|(_, id)| id) == stored;
         Ok(if is_same {
@@ -307,6 +315,17 @@ impl<'a> Resolver<'a> {
             return Ok(self.go(&GoCall { file, line, scope, callee, way }));
         }
         let is_method_call: bool = row.get(4)?;
+        if self.index.java.has(file) {
+            return self.java(&JavaCall {
+                file,
+                scope: row.get::<_, Option<u32>>(7)?.unwrap_or_default(),
+                callee,
+                args: row.get::<_, Option<u32>>(15)?.unwrap_or_default(),
+                is_method: is_method_call,
+                is_constructor: row.get(16)?,
+                way: row.optional_text(8)?,
+            });
+        }
         if !is_method_call {
             // The parser writes a name without its object only here.
             let name = texts.name(callee.rsplit('.').next().unwrap_or(callee));

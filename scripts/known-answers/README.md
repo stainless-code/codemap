@@ -45,6 +45,15 @@ The 115 cases with `draw.ts` in `found` ask for level 2 in gson, commons-lang an
 - The same number of each kind: a name that other types have too, overloads, a method of an interface, one that is also used as `Type::method`, and any.
 - Types with 1 to 15 types right below them, and files that 1 to 20 others use.
 - Files that at most 40 files with tests reach, over any number of uses.
+- The answer names all that call a method or pass it on. Overloads count as one, so none of them is a caller of the others. Where nobody calls it, codemap names the line and not the function.
+
+`bun scripts/known-answers/java/judge/compare.ts <index.db> <links.txt>` compares all links of a project with the same analysis, wrong ones and missing ones apart. Only files that both have read count:
+
+- A link into a file that the judge hasn't read, such as another copy of a module, is wrong.
+- A constructor that nobody has written, and that of `new Base() { … }`, stand for the type.
+- Without the type of an argument, the judge can't choose between overloads, so such a call isn't compared.
+- What a record has without a word about it isn't compared, because the judge has no place for it.
+- For one of several overloads, codemap says the type and the name. The judge says which one, and only type and name are compared.
 
 ## The rules
 

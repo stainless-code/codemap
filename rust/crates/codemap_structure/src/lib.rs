@@ -1,13 +1,16 @@
 //! Languages that are read by a table: which node of the tree is a function, a type,
 //! a call and so on. See `README.md`.
 
+mod annotations;
 mod comments;
 mod complexity;
 mod grammar;
 mod languages;
 mod leaves;
+mod links;
 mod parse;
 mod symbols;
+mod values;
 mod walk;
 
 use codemap_db::rows::Rows;

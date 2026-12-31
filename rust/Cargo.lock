@@ -783,6 +783,7 @@ dependencies = [
  "codemap_facts",
  "codemap_text",
  "rustc-hash 2.1.5",
+ "serde_json",
  "tree-sitter",
  "tree-sitter-java",
 ]

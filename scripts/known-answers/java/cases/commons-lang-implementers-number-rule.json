@@ -9,7 +9,7 @@
       "--recipe",
       "type-descendants",
       "--params",
-      "symbol_name=NumberRule,file_path=src/main/java/org/apache/commons/lang3/time/FastDatePrinter.java,kind=interface,max_depth=1,row_limit=-1"
+      "symbol_name=NumberRule,file_path=src/main/java/org/apache/commons/lang3/time/FastDatePrinter.java,max_depth=1,row_limit=-1"
     ]
   },
   "unit": "functions",
@@ -26,5 +26,8 @@
     "src/main/java/org/apache/commons/lang3/time/FastDatePrinter.java#WeekYear"
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: The question asked only for descendants of the same kind as the type, so a class that implements an interface didn't count. The answer is as it was drawn."
+  ]
 }

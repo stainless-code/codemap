@@ -57,38 +57,60 @@ impl<'a> Meaning<'a> {
 }
 
 #[derive(Clone)]
-struct Object {
-    kind: ObjectKind,
+pub(super) struct Object {
+    pub(super) kind: ObjectKind,
     /// Properties that are taken away, as in `Omit<T, "name">`.
     without: Vec<Name>,
 }
 
 #[derive(Clone)]
-enum ObjectKind {
+pub(super) enum ObjectKind {
     Instance(Class),
     Class(Class),
-    Function { symbol: Typed, this: Option<Rc<Object>> },
-    Literal { properties: Span, place: Rc<Place> },
+    Function {
+        symbol: Typed,
+        this: Option<Rc<Object>>,
+    },
+    Literal {
+        properties: Span,
+        place: Rc<Place>,
+    },
     Module(File),
     Promise(Rc<Object>),
+    /// Of a library. A plain one gives nothing back that belongs to the project.
+    Outside {
+        is_plain: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
-struct Class {
-    owner: Owner,
+pub(super) struct Class {
+    pub(super) owner: Owner,
     /// Missing for `this`, where only the scope is known.
-    id: Option<i64>,
+    pub(super) id: Option<i64>,
     /// `super`
-    only_inherited: bool,
+    pub(super) only_inherited: bool,
 }
 
 /// Where a type was written, and what `this` and the first argument are there.
 #[derive(Clone)]
-struct Place {
-    file: File,
-    scope: Option<u32>,
+pub(super) struct Place {
+    pub(super) file: File,
+    pub(super) scope: Option<u32>,
     this: Option<Rc<Object>>,
     argument: Option<(TypeId, Rc<Self>)>,
+}
+
+impl Object {
+    /// Whether both are objects of the same class.
+    pub(super) const fn is_same_as(&self, other: &Self) -> bool {
+        match (&self.kind, &other.kind) {
+            (ObjectKind::Instance(own), ObjectKind::Instance(other)) => {
+                matches!((own.id, other.id), (Some(own), Some(other)) if own == other)
+            }
+            _ => false,
+        }
+    }
 }
 
 impl From<ObjectKind> for Object {
@@ -97,7 +119,13 @@ impl From<ObjectKind> for Object {
     }
 }
 
-type Result<T> = rusqlite::Result<Option<T>>;
+impl Place {
+    pub(super) const fn in_scope(file: File, scope: u32) -> Self {
+        Self { file, scope: Some(scope), this: None, argument: None }
+    }
+}
+
+pub(super) type Result<T> = rusqlite::Result<Option<T>>;
 
 impl<'a> Receivers<'a> {
     pub(super) fn new(
@@ -177,12 +205,7 @@ impl<'a> Receivers<'a> {
         let place =
             |this| Rc::new(Place { file: call.file, scope: call.scope, this, argument: None });
         if let Some(json) = call.receiver_type {
-            let ClassMembers { value_types, texts, .. } = &mut self.members;
-            return match value_types.parse(json, texts) {
-                Ok(id) => self.evaluate(id, &place(None)),
-                // Nested deeper than any code that people write.
-                Err(_) => Ok(None),
-            };
+            return self.object_behind(json, Rc::unwrap_or_clone(place(None)));
         }
         let mut names = call.callee.split('.');
         names.next_back();
@@ -208,6 +231,15 @@ impl<'a> Receivers<'a> {
             object = self.property_of(&outer, name)?;
         }
         Ok(object)
+    }
+
+    pub(super) fn object_behind(&mut self, json: &str, place: Place) -> Result<Object> {
+        let ClassMembers { value_types, texts, .. } = &mut self.members;
+        match value_types.parse(json, texts) {
+            Ok(id) => self.evaluate(id, &Rc::new(place)),
+            // Nested deeper than any code that people write.
+            Err(_) => Ok(None),
+        }
     }
 
     fn evaluate(&mut self, id: TypeId, place: &Rc<Place>) -> Result<Object> {
@@ -261,6 +293,9 @@ impl<'a> Receivers<'a> {
     }
 
     fn variable(&mut self, name: Name, place: &Place) -> Result<Object> {
+        if self.index.java.has(place.file) {
+            return self.java_variable(name, place);
+        }
         if name == Name::THIS {
             return Ok(place.this.as_deref().cloned());
         }
@@ -360,6 +395,9 @@ impl<'a> Receivers<'a> {
     }
 
     fn instance_of(&mut self, type_name: Name, place: &Place) -> Result<Object> {
+        if self.index.java.has(place.file) {
+            return Ok(self.java_instance(type_name, place));
+        }
         let Some(Meaning::Symbol(symbol)) = self.meaning(type_name, place, Space::Type) else {
             return Ok(None);
         };
@@ -383,7 +421,7 @@ impl<'a> Receivers<'a> {
         symbol.value_type.map(|id| self.members.value_types.get(id))
     }
 
-    fn type_of(
+    pub(super) fn type_of(
         &mut self,
         symbol: Typed,
         this: Option<Rc<Object>>,
@@ -494,6 +532,12 @@ impl<'a> Receivers<'a> {
             return Ok(None);
         }
         match &object.kind {
+            &ObjectKind::Instance(class) | &ObjectKind::Class(class)
+                if self.index.java.has(class.owner.file) =>
+            {
+                self.java_property(class, name)
+            }
+            &ObjectKind::Outside { is_plain } => Ok(self.java_property_outside(is_plain, name)),
             &ObjectKind::Instance(class) | &ObjectKind::Class(class) => {
                 let without_mark = self.members.texts.name_text(name).strip_prefix('#');
                 let private_name = without_mark.map(ToOwned::to_owned);
@@ -597,7 +641,7 @@ impl<'a> Receivers<'a> {
 }
 
 impl Class {
-    fn new(owner: Owner, id: i64) -> Self {
+    pub(super) const fn new(owner: Owner, id: i64) -> Self {
         Self { owner, id: Some(id), only_inherited: false }
     }
 }

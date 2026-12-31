@@ -20,13 +20,22 @@
   "unit": "functions",
   "answer": [
     "gson/src/main/java/com/google/gson/JsonStreamParser.java#JsonStreamParser.next",
-    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testEmptyInput",
+    [
+      "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testEmptyInput",
+      "gson/src/test/java/com/google/gson/JsonStreamParserTest.java:86"
+    ],
     "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testIncompleteInput",
     "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testIterator",
-    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testMalformedInput",
+    [
+      "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testMalformedInput",
+      "gson/src/test/java/com/google/gson/JsonStreamParserTest.java:100"
+    ],
     "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testNoSideEffectForHasNext",
     "gson/src/test/java/com/google/gson/functional/ReadersWritersTest.java#ReadersWritersTest.testReadWriteTwoObjects"
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: A call among the overloads of a method is no caller, because they count as one, and codemap says it in words. For `Type::method` without a call, codemap names the line, so the line counts, too."
+  ]
 }

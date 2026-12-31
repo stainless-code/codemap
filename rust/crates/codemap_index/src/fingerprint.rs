@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, GO, Language, Modules, PYTHON, Project, PythonModules,
-    RUST, ResolverInputs, Rule, Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, GO, GoModules, JAVA, Language, Modules, PYTHON, Project,
+    PythonModules, RUST, ResolverInputs, Rule, Settings, Tsconfig,
 };
 use codemap_project::config;
 use codemap_project::{Config, Previews};
@@ -69,6 +69,11 @@ pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
     projects_of(config).python.map(|python| Arc::clone(&python.modules))
 }
 
+/// To ask where an import of Go leads. Nothing without the setting.
+pub fn go_modules(config: &Config) -> Option<Arc<GoModules>> {
+    projects_of(config).go.map(|go| Arc::clone(&go.modules))
+}
+
 /// `manifests` are those of the project if somebody has already looked.
 pub(crate) fn read(
     config: &Config,
@@ -85,7 +90,7 @@ pub(crate) fn read(
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     let Previews { python, go, rust, more } = config.previews;
-    let languages = [(python, &PYTHON), (go, &GO), (rust, &RUST)].into_iter();
+    let languages = [(python, &PYTHON), (go, &GO), (rust, &RUST), (more, &JAVA)].into_iter();
     let languages: Vec<&'static Language> =
         languages.filter_map(|(is_wanted, language)| is_wanted.then_some(language)).collect();
     let project = Project {
@@ -97,15 +102,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let names: Vec<&str> = languages
-        .iter()
-        .map(|language| language.name)
-        .chain(
-            more.then_some(codemap_structure::Language::ALL.map(codemap_structure::Language::name))
-                .into_iter()
-                .flatten(),
-        )
-        .collect();
+    let names: Vec<&str> = languages.iter().map(|language| language.name).collect();
     read(&Settings {
         schema_version: SCHEMA_VERSION,
         project,

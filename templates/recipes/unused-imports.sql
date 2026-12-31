@@ -36,8 +36,9 @@ specifiers AS (
     )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
     AND isp.file_path NOT IN (SELECT path FROM structure_only_files)
-    -- `cargo check` knows it, and a trait is needed by methods that don't name it.
-    AND f.language != 'rust'
+    -- `cargo check` knows it, and a trait is needed by methods that don't name it. In Java,
+    -- a name after `import static` can be used without a row in `references`.
+    AND f.language NOT IN ('rust', 'java')
     AND i.source != '__future__'
     -- pytest looks for fixtures among the names of a file, also imported ones.
     AND NOT EXISTS (

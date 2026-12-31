@@ -254,3 +254,175 @@ fn tokens_and_notes() {
     let notes: Vec<_> = found.markers.iter().map(|one| (&*one.kind, &*one.content)).collect();
     assert_eq!(notes, [("TODO", "anna: later"), ("FIXME", "now")]);
 }
+
+const LINKED: &str = r"package com.example.shop;
+
+import java.util.*;
+import com.example.Store;
+import com.example.Store.Reader;
+import static com.example.Limits.MAX;
+import static com.example.Checks.*;
+
+@Service(kind = Kind.FAST)
+class Shop<T extends Item> extends Base<String> implements Map.Entry<T, Order>, com.other.Closer {
+    private final Store store = Store.open(Limits.MAX);
+    List<? extends Order[]> orders;
+
+    <R> T first(R given, Order... rest) throws Problem {
+        var found = (Part) rest[0];
+        store.each(Printer::print);
+        new Job<Order>() { };
+        return Outer.Inner.CONSTANT.of(Order.class, T.class);
+    }
+}
+
+interface Open extends Closer, Reader<Order> {}
+";
+
+#[test]
+fn a_package_and_its_imports() {
+    let found = found(LINKED);
+    assert_eq!(found.rows(Table::Scopes, ["owner_symbol_name"])[0], "com.example.shop");
+    let imports = found.rows(Table::Imports, ["source", "kind", "line_number"]);
+    let expected = [
+        "java.util.* import 3",
+        "com.example.Store import 4",
+        "com.example.Store.Reader import 5",
+        "com.example.Limits.MAX import 6",
+        "com.example.Checks.* import 7",
+    ];
+    assert_eq!(imports, expected);
+    let names = found.rows(Table::ImportSpecifiers, ["imported_name", "local_name", "kind"]);
+    let expected = [
+        "* * namespace",
+        "Store Store named",
+        "Reader Reader named",
+        "MAX MAX named",
+        "* * namespace",
+    ];
+    assert_eq!(names, expected);
+}
+
+/// Not `T` and `R`, which are types of nobody, and no variables. With the methods that are
+/// called on something.
+#[test]
+fn the_types_that_a_file_names() {
+    let columns = ["name", "kind", "line_start"];
+    let expected = [
+        "Service type 9",
+        "Kind value 9",
+        "Item type 10",
+        "Base type 10",
+        "String type 10",
+        "Map type 10",
+        "Order type 10",
+        "com.other.Closer type 10",
+        "Store type 11",
+        "open member 11",
+        "Store value 11",
+        "Limits value 11",
+        "List type 12",
+        "Order type 12",
+        "Order type 14",
+        "Problem type 14",
+        "Part type 15",
+        "each member 16",
+        "print member 16",
+        "Printer value 16",
+        "Job type 17",
+        "Order type 17",
+        "of member 18",
+        "Outer value 18",
+        "Order type 18",
+        "Closer type 22",
+        "Reader type 22",
+        "Order type 22",
+    ];
+    assert_eq!(found(LINKED).rows(Table::References, columns), expected);
+}
+
+#[test]
+fn what_a_type_is_made_of() {
+    let columns = ["child_name", "relation", "base_simple_name", "base_qualified_name"];
+    let expected = [
+        "Shop extends Base -",
+        "Shop implements Entry Map.Entry",
+        "Shop implements Closer com.other.Closer",
+        "Open extends Closer -",
+        "Open extends Reader -",
+    ];
+    assert_eq!(found(LINKED).rows(Table::TypeHeritage, columns), expected);
+}
+
+/// In the words of `docs/plans/written-types.md`.
+#[test]
+fn a_call_says_what_is_known_about_its_object() {
+    for (code, expected) in [
+        ("given.m();", r#""Store""#),
+        ("repo.m();", r#"["repo"]"#),
+        ("this.repo.m();", r#"["this",".repo"]"#),
+        ("super.m();", r#"["super"]"#),
+        ("Limits.m();", r#"["Limits"]"#),
+        ("open().m();", r#"["open(0)"]"#),
+        ("given.open(1).items[0].m();", r#"[{"type":"Store"},".open(1)",".items",".[]"]"#),
+        ("new Job<Order>().m();", r#""Job""#),
+        ("new Map.Entry<K, V>().m();", r#""Map.Entry""#),
+        ("((Part) given).m();", r#""Part""#),
+        (r#""text".m();"#, r#""String""#),
+        ("Part a = x, b; b.m();", r#""Part""#),
+        ("var a = given.open(); a.m();", r#"[{"type":"Store"},".open(0)"]"#),
+        ("var a = new Part(); a.m();", r#""Part""#),
+        ("Order[] all = x; all[0].m();", r#"[{"type":{"[]":"Order"}},".[]"]"#),
+        ("rest[0].m();", r#"[{"type":{"[]":"Order"}},".[]"]"#),
+        ("for (Order each : all) { each.m(); }", r#""Order""#),
+        ("for (Order o = x; ; ) { o.m(); }", r#""Order""#),
+        ("try (Reader in = x) { in.m(); } catch (Problem p) { }", r#""Reader""#),
+        ("try { } catch (Problem p) { p.m(); }", r#""Problem""#),
+        ("if (x instanceof Part part) { part.m(); }", r#""Part""#),
+        ("run((Order o) -> o.m());", r#""Order""#),
+        ("{ Part repo = x; } repo.m();", r#"["repo"]"#),
+        // Nobody has written it.
+        ("run(o -> o.m());", "null"),
+        ("run((o, p) -> p.m());", "null"),
+        ("T t = x; t.m();", "null"),
+        ("int i = 1; i.m();", "null"),
+        ("(a + b).m();", "null"),
+        // In a class without a name, a method can be one of its base.
+        ("new Part() { void g() { m(); } };", r#""Part""#),
+        ("new Part() { void g() { m(); } void m() { } };", "null"),
+        ("new Part() { void g() { this.m(); } };", "null"),
+        ("new Part() { void g() { super.m(); } };", r#""Part""#),
+        ("new Part() { Order repo; void g() { repo.m(); } };", r#""Order""#),
+        ("new Part() { }.m();", r#""Part""#),
+        ("new Part() { void m() { } }.m();", "null"),
+        ("m();", "-"),
+    ] {
+        let source = format!(
+            "class A<T> {{\n  Repo repo;\n  void f(final Store<T> given, Order... rest) {{\n    {code}\n  }}\n}}\n"
+        );
+        let calls = found(&source).rows(Table::Calls, ["callee_name", "receiver_type"]);
+        let of_m: Vec<_> = calls
+            .iter()
+            .filter_map(|call| call.split_once(' '))
+            .filter(|(name, _)| name.rsplit('.').next() == Some("m"))
+            .collect();
+        assert_eq!(of_m[0].1, expected, "{code}");
+    }
+}
+
+#[test]
+fn a_field_and_a_method_say_their_types() {
+    let source = "class A<T> {\n  Map<K, V> map;\n  Order[] all;\n  int count;\n  T any;\n  List<Order> list() { return null; }\n  void run() {}\n}\nrecord B(Part part) {}\n";
+    let expected = [
+        "A -",
+        "map \"Map\"",
+        "all {\"[]\":\"Order\"}",
+        "count -",
+        "any -",
+        "list \"List\"",
+        "run -",
+        "B -",
+        "part \"Part\"",
+    ];
+    assert_eq!(found(source).rows(Table::Symbols, ["name", "value_type"]), expected);
+}
