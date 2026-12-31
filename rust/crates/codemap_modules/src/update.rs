@@ -491,8 +491,9 @@ impl ModuleLinks {
             )?
             .query_map([path], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let mut brought = brought_names(db, std::iter::once(path))?;
+        let mut brought = brought_names(db, std::iter::once(path), true)?;
         brought.sort_unstable();
+        brought.dedup();
         Ok(Self { edges, brought, specifiers })
     }
 }

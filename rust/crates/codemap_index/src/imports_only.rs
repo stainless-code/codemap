@@ -19,11 +19,11 @@ use crate::projects::Projects;
 use crate::read::{first_line, read_text, time_limit};
 use crate::rows::add_loads;
 
-/// An index in memory of these files, with nothing but their imports, `dependencies`,
-/// `file_loads` and `test_suites`.
+/// An index in memory of these files. Files that can't be read are left out.
 ///
-/// For Rust, it also has the names that `dependencies` comes from. Files that can't be
-/// read are left out.
+/// It has nothing but their imports, declarations at the top and decorators,
+/// `dependencies`, `file_loads` and `test_suites`. For Rust, it also has the names that
+/// `dependencies` comes from.
 pub fn read_imports(config: &Config, paths: Vec<String>) -> Result<Connection, Problem> {
     Ok(read_imports_until(config, paths, &|| false)?.expect("nothing ends it"))
 }

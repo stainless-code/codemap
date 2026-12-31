@@ -83,7 +83,7 @@ impl Plan<'_> {
             Scope::Importers => {
                 let start: Vec<String> = files.iter().chain(&gone).cloned().collect();
                 let loads = PatternLoads::read(&db)?;
-                let more = MoreImporters { gone: Some(&importers), loads: &loads };
+                let more = MoreImporters { gone: Some(&importers), loads: &loads, without: None };
                 let found = importers_of(&db, &start, self.depth(), more)?;
                 files = found.into_keys().filter(|file| !gone.contains(file)).collect();
                 if self.depth() > 0 {

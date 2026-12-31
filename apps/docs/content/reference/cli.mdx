@@ -308,6 +308,7 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 | `--params test_glob=<glob>` | `test_glob` | | Which files are tests, in place of `*.test.*` and `*.spec.*`. Files that the index knows as tests count too |
 | `--test-glob-only` | `test_glob_only` | off | Only files that match the glob |
 | `--params max_depth=<n>` | `max_depth` | 50 | How many imports to follow. 0 gives only test files that changed |
+| `--with-types` | `with_types` | off | List also the tests that need the change [only for its types](#tests-that-only-need-types) |
 | `--no-auto-index` | | off | Read the index as it is, and build none |
 
 The answer starts with a sentence that says what the list is, for example "2 test files import `src/lib/cache.ts`, directly or through other files". Codemap doesn't know which of them run a certain function. For that, `codemap impact <function>` lists its callers, also those in tests. In the terminal, the sentence goes to stderr and the list to stdout, which stays empty when there is no such test.
@@ -317,6 +318,7 @@ The answer starts with a sentence that says what the list is, for example "2 tes
 | Field of `summary` | Meaning |
 | --- | --- |
 | `tests` | Number of rows in `matches` |
+| `only_types` | Only when there are any: how many tests need the change [only for its types](#tests-that-only-need-types) |
 | `max_depth_reached` | The longest way that was followed, counting every file |
 | `terminated_by` | `exhausted`: every import was followed. `depth`: `max_depth` left files unvisited. `unresolved`: an import couldn't be checked against a deleted file, a `package.json` or a lock file couldn't be read, or nobody can know [what an updated package reaches](#updates-of-packages). `unfollowed`: only the files in `unfollowed_files` are open |
 | `package_updates` | Only when there are any: the packages that a lock file or `package.json` changes, or that `--package` finds |
@@ -345,6 +347,21 @@ A test can need a file without an import that leads to it. These count too:
 - **A path in the code:** `new Worker(new URL("./work.js", import.meta.url))`, `fork("./child.js")`, `require.resolve("./x")`, `path.join(__dirname, "x.js")`, or a file that `child_process` starts.
 - **A mock in `__mocks__`** for the tests that ask for it with `vi.mock` or `jest.mock`, and for all that import the package that it replaces.
 - **Every condition** in the `imports` and `exports` of a `package.json`, such as `development` and `default`.
+
+### Tests that only need types
+
+`import type { User } from "./user"` is gone when the test runs, so a change in `user.ts` can't make it fail. The list leaves such tests out, and the answer says how many there are:
+
+```text title="Answer"
+2 test files load `src/user.ts`, directly or through other files. 12 more test files need the change only for its types, `with_types` lists them.
+```
+
+One such step on the way is enough. With `--with-types` they come at the end, with `only_types: true`.
+
+- **Without the word `type`,** `import { User }` counts as an import of types when `User` is declared as `interface` or `type`. A class always counts as loaded.
+- **What a tool may keep stays in the list:** `export { User } from "./user"`, any import without `type` in a file with decorators, and all of them with `verbatimModuleSyntax` in `tsconfig.json`.
+- **Tests of types,** such as `user.test-d.ts`, are always listed. When Vitest checks types in other files too, add `--with-types`.
+- **In Python,** imports below `if TYPE_CHECKING:` count as types.
 
 ### Files that Codemap doesn't follow
 
@@ -446,9 +463,10 @@ Beside the list, JSON has:
 | `import_cycles` | New import cycles, by the same rule as [the gate](/reference/gates#one-cycle-is-one-finding). Imports that bring only types don't count |
 | `grown_cycles` | Old import cycles with more files: `files_before`, `files`, and `joined`, the files that were in no cycle before |
 | `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
+| `package_updates` | Packages that a changed lock file brings in another version, by themselves or `through` one that they need, with `import_files`. The same as in [`affected`](#affected) |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `unread_lockfiles`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
 
 ### Which settings count
 
@@ -458,7 +476,7 @@ Both sides are read with the settings of your working tree. So a changed `includ
 
 ### Packages that came or went
 
-Each package has one entry, however many `package.json` files change it. A changed version isn't listed. A `deno.json` or `deno.jsonc` counts like a `package.json`.
+Each package has one entry, however many `package.json` files change it. A changed version isn't listed here: `package_updates` has those that a lock file changes. A `deno.json` or `deno.jsonc` counts like a `package.json`.
 
 | JSON | Meaning |
 | --- | --- |

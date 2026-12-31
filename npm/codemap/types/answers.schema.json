@@ -231,6 +231,10 @@
         "loaded_through": {
           "type": "string",
           "description": "What is loaded for the test without an import that leads to it: a setup file\nor the config of the test runner, a `conftest.py`, or an `__init__.py`."
+        },
+        "only_types": {
+          "type": "boolean",
+          "description": "Nothing of the change is left when the test runs."
         }
       },
       "required": [
@@ -294,6 +298,12 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "only_types": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many tests need the change only for its types."
         },
         "terminated_by": {
           "$ref": "#/$defs/AffectedEnd"
@@ -689,6 +699,13 @@
           "items": {
             "$ref": "#/$defs/ChangedPackage"
           }
+        },
+        "package_updates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageUpdate"
+          },
+          "description": "Those that a lock file brings in another version."
         },
         "lost_last_use": {
           "type": "array",
@@ -1483,6 +1500,13 @@
           },
           "description": "In other files, and they may mean a changed one."
         },
+        "unread_lockfiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnreadLockfile"
+          },
+          "description": "Nobody knows which packages these change."
+        },
         "is_coverage_measured": {
           "type": "boolean"
         }
@@ -1528,6 +1552,22 @@
       "required": [
         "file_path",
         "source"
+      ]
+    },
+    "UnreadLockfile": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "description": "The end of a sentence, such as \"it has conflicts of a merge\"."
+        }
+      },
+      "required": [
+        "file_path",
+        "reason"
       ]
     },
     "ContextAnswer": {

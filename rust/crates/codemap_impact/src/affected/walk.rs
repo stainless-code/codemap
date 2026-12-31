@@ -2,7 +2,7 @@
 //! whole when nothing says which of its files an import leads to.
 
 use codemap_modules::load_patterns::PatternLoads;
-use codemap_modules::{Dependents, PackageDependents};
+use codemap_modules::{Dependents, Link, PackageDependents};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
@@ -19,6 +19,8 @@ pub type GoneImporters = IndexMap<String, IndexSet<String>>;
 pub struct MoreImporters<'a> {
     pub gone: Option<&'a GoneImporters>,
     pub loads: &'a PatternLoads,
+    /// Links that count as if they weren't there.
+    pub without: Option<&'a FxHashSet<Link>>,
 }
 
 impl<'a> MoreImporters<'a> {
@@ -26,38 +28,37 @@ impl<'a> MoreImporters<'a> {
         let gone = self.gone.and_then(|gone| gone.get(file)).into_iter().flatten();
         gone.map(String::as_str).chain(self.loads.importers_of(file))
     }
+
+    /// Whether the edge from an importer to its file counts.
+    fn takes(self, edge: &Link) -> bool {
+        self.without.is_none_or(|without| !without.contains(edge))
+    }
 }
 
 /// Go builds a package as a whole, and tests it with all tests in its folder. A test
 /// concerns no code.
-macro_rules! rest_of_go_package {
-    ($columns:literal) => {
-        concat!(
-            "SELECT ",
-            $columns,
-            " FROM (
-               SELECT f.path, rtrim(f.path, replace(f.path, '/', '')) AS folder,
-                 m.owner_symbol_name AS package
-               FROM json_each(?1) wanted
-               CROSS JOIN files f ON f.path = wanted.value AND f.language = 'go'
-               CROSS JOIN scopes m ON m.file_path = f.path AND m.local_id = 0
-             ) own
-             CROSS JOIN files other ON other.language = 'go'
-               AND other.path >= own.folder AND other.path < own.folder || char(1114111)
-               AND instr(substr(other.path, length(own.folder) + 1), '/') = 0
-             CROSS JOIN scopes m ON m.file_path = other.path AND m.local_id = 0
-             WHERE other.path GLOB '*_test.go'
-               OR own.path NOT GLOB '*_test.go' AND m.owner_symbol_name IS own.package"
-        )
-    };
-}
+const EDGES: &str = "
+    SELECT d.from_path, d.to_path FROM json_each(?1) wanted
+    CROSS JOIN dependencies d ON d.to_path = wanted.value
+    UNION ALL
+    SELECT other.path, own.path FROM (
+      SELECT f.path, rtrim(f.path, replace(f.path, '/', '')) AS folder,
+        m.owner_symbol_name AS package
+      FROM json_each(?1) wanted
+      CROSS JOIN files f ON f.path = wanted.value AND f.language = 'go'
+      CROSS JOIN scopes m ON m.file_path = f.path AND m.local_id = 0
+    ) own
+    CROSS JOIN files other ON other.language = 'go'
+      AND other.path >= own.folder AND other.path < own.folder || char(1114111)
+      AND instr(substr(other.path, length(own.folder) + 1), '/') = 0
+    CROSS JOIN scopes m ON m.file_path = other.path AND m.local_id = 0
+    WHERE other.path GLOB '*_test.go'
+      OR own.path NOT GLOB '*_test.go' AND m.owner_symbol_name IS own.package";
 
-const IMPORTERS: &str = concat!(
-    "SELECT d.from_path FROM json_each(?1) wanted
-     CROSS JOIN dependencies d ON d.to_path = wanted.value
-     UNION ",
-    rest_of_go_package!("other.path")
-);
+/// From all that import these files to them.
+pub(super) fn edges_to(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<Link>> {
+    rows(db, EDGES, [json(files)], |row| Ok((row.get(0)?, row.get(1)?)))
+}
 
 /// All files that import `changed`, with the number of steps to them.
 pub fn importers_of(
@@ -71,7 +72,9 @@ pub fn importers_of(
     let mut depth = 0;
     while depth < max_depth && !frontier.is_empty() {
         depth += 1;
-        let mut found: Vec<String> = rows(db, IMPORTERS, [json(&frontier)], |row| row.get(0))?;
+        let edges = edges_to(db, &frontier)?.into_iter();
+        let mut found: Vec<String> =
+            edges.filter(|edge| more.takes(edge)).map(|(importer, _)| importer).collect();
         found.extend(frontier.iter().flat_map(|file| more.of(file)).map(str::to_owned));
         frontier.clear();
         for file in found {
@@ -91,13 +94,6 @@ pub struct ReachedFile {
     /// The import on the way that only names a package.
     pub unfollowed_import: Option<String>,
 }
-
-const EDGES: &str = concat!(
-    "SELECT d.from_path, d.to_path FROM json_each(?1) wanted
-     CROSS JOIN dependencies d ON d.to_path = wanted.value
-     UNION ALL ",
-    rest_of_go_package!("other.path, own.path")
-);
 
 /// Like the walk along the imports, but a change also concerns those who import
 /// its package without leading to its source. Ends after the step with a goal.
@@ -137,8 +133,8 @@ pub fn walk_with_packages(
                 *known = import.cloned();
             }
         };
-        let edges: Vec<(String, String)> =
-            rows(db, EDGES, [json(&frontier)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut edges = edges_to(db, &frontier)?;
+        edges.retain(|edge| more.takes(edge));
         let way_to = |file: &str| seen[file].unfollowed_import.as_ref();
         for (importer, target) in &edges {
             reach(importer, way_to(target));

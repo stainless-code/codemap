@@ -7,6 +7,7 @@ mod gone;
 mod known;
 mod loaded;
 mod named;
+mod only_types;
 mod setups;
 mod test_reads;
 mod unfollowed;
@@ -17,12 +18,13 @@ use std::path::Path;
 pub use test_reads::wrong_test_reads;
 
 use codemap_modules::load_patterns::PatternLoads;
-use codemap_modules::{Modules, NamedImport, PackageDependents};
+use codemap_modules::{Link, Modules, NamedImport, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -31,7 +33,7 @@ use crate::by_framework::offered_by_nuxt;
 use crate::coverage::ResolutionCoverage;
 use crate::module_objects::patterns::find_loads;
 use crate::place::Place;
-use crate::sql::{has_rows, rows};
+use crate::sql::{has_rows, is_zero, rows};
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
 pub(crate) use by_path::KnownFiles;
@@ -40,7 +42,7 @@ pub use gone::{GoneFiles, find_gone_files};
 use unfollowed::Unfollowed;
 use updates::Updates;
 pub(crate) use updates::{OtherUsers, find_other_users};
-pub use updates::{PackageUpdate, concerns_packages};
+pub use updates::{PackageUpdate, concerns_packages, package_updates_between};
 pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_with_packages};
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
@@ -99,6 +101,8 @@ pub struct AffectedQuestion<'a> {
     pub since: Option<&'a str>,
     /// How many imports to follow. The default is 50.
     pub max_depth: Option<u32>,
+    /// Lists also the tests that need the change only for its types.
+    pub with_types: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,12 +149,30 @@ pub struct AffectedTest {
     /// or the config of the test runner, a `conftest.py`, or an `__init__.py`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loaded_through: Option<String>,
+    /// Nothing of the change is left when the test runs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_types: bool,
+}
+
+impl AffectedTest {
+    const fn new(test_path: String, impact_depth: u32) -> Self {
+        Self {
+            test_path,
+            impact_depth,
+            package_fallback: None,
+            loaded_through: None,
+            only_types: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct AffectedSummary {
     pub tests: usize,
     pub max_depth_reached: u32,
+    /// How many tests need the change only for its types.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub only_types: usize,
     pub terminated_by: AffectedEnd,
     pub coverage: AffectedCoverage,
     /// What a changed lock file or `package.json` brings, or who asks for the
@@ -262,6 +284,7 @@ pub fn nothing_affected(root: &Path, test_reads: &[TestReads], indexed_files: us
         summary: AffectedSummary {
             tests: 0,
             max_depth_reached: 0,
+            only_types: 0,
             terminated_by: AffectedEnd::Exhausted,
             coverage: AffectedCoverage::full(indexed_files),
             package_updates: Vec::new(),
@@ -340,34 +363,31 @@ fn answer(
     gone.add_importers(updates.importers.clone());
     let unfollowed = Unfollowed::among(db, changed, &gone)?;
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
-    let mut tests = Tests::default();
-    let paths = paths_of(db)?;
-    let asked = question.packages.iter().map(|name| updates::asked_key(name));
-    let start: Vec<String> = changed.iter().cloned().chain(asked).collect();
-    let walk = Walk::through_all(db, project, question, &paths, &start, &mut gone, max_depth)?;
-    tests.extend(walk.tests);
-    let importers = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
-    let from: Vec<String> = changed.iter().chain(importers).cloned().collect();
-    let is_known = |file: &str| tests.0.contains_key(file);
-    let is_test = |file: &str| filter.takes(file, || has_suite(db, file));
-    let mut loaded = loaded::find_tests(db, &from, max_depth, &is_known, &is_test)?;
-    let setups = setups::find(db, root, &paths, &walk.reached, max_depth, &is_known, &is_test)?;
-    loaded.extend(setups.tests);
-    tests.extend(loaded);
+    let importers = Importers::read(db, modules, question)?;
+    gone.add_importers(by_path::find_loads(db, modules, &importers.paths)?);
+    let mut reach = |without: &FxHashSet<Link>| {
+        Reach::of(db, project, question, &importers, &mut gone, without)
+    };
+    let (Reach { walk, mut tests, setup_open_ends }, only_types) = only_types::split(
+        reach(&FxHashSet::default())?,
+        |reached| only_types::links_among(db, modules, reached),
+        reach,
+    )?;
     let linked = tests.in_order();
 
     let reads = test_reads::assess(root, test_reads, changed, &filter);
     if max_depth > 0 {
         for test_path in reads.selected {
-            tests.add(AffectedTest {
-                test_path,
-                impact_depth: 1,
-                package_fallback: None,
-                loaded_through: None,
-            });
+            tests.add(AffectedTest::new(test_path, 1));
         }
     }
-    let matches = tests.in_order();
+    let mut matches = tests.in_order();
+    let added_by_reads = matches.len() - linked.len();
+    let only_types: Vec<AffectedTest> =
+        only_types.into_iter().filter(|test| !tests.0.contains_key(&test.test_path)).collect();
+    if question.with_types {
+        matches.extend(only_types.iter().cloned());
+    }
     let unfollowed = unfollowed.without_loaded(&linked);
     let is_all_unfollowed = question.packages.is_empty() && unfollowed.files.len() == changed.len();
     let coverage = if matches.is_empty() && !is_all_unfollowed {
@@ -381,7 +401,7 @@ fn answer(
     open_ends.extend(possible_loads(&walk.possible_loads));
     open_ends.extend(known_without_import(db, changed.iter().chain(&reached))?);
     open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &reached)?));
-    open_ends.extend(updates.open_ends.iter().cloned().chain(setups.open_ends));
+    open_ends.extend(updates.open_ends.iter().cloned().chain(setup_open_ends));
     let is_unresolved = !open_ends.is_empty();
     open_ends.extend(unfollowed.reason());
     let mut general = open_ends.clone();
@@ -397,6 +417,7 @@ fn answer(
     let reaches_a_reader = reads.has_any && max_depth > 0;
     let summary = AffectedSummary {
         tests: matches.len(),
+        only_types: only_types.len(),
         max_depth_reached: walk.deepest.max(u32::from(reaches_a_reader)),
         terminated_by: match () {
             () if walk.is_cut => AffectedEnd::Depth,
@@ -414,7 +435,9 @@ fn answer(
             changed,
             packages: question.packages,
             linked: &linked,
-            added_by_reads: matches.len() - linked.len(),
+            added_by_reads,
+            only_types: only_types.len(),
+            lists_types: question.with_types,
             filter,
             cut_at: walk.is_cut.then_some(max_depth),
             unfollowed: is_all_unfollowed.then(|| unfollowed.sentence()).flatten(),
@@ -428,6 +451,42 @@ fn answer(
         warning: coverage.and_then(|coverage| coverage.graph_empty_warning()),
         general_warning: (!general.is_empty()).then(|| general.join("\n")),
     })
+}
+
+/// What a change concerns.
+struct Reach {
+    walk: Walk,
+    tests: Tests,
+    setup_open_ends: Vec<String>,
+}
+
+impl Reach {
+    /// `without` are links that don't count.
+    fn of(
+        db: &Connection,
+        project: &AffectedProject,
+        question: &AffectedQuestion,
+        importers: &Importers,
+        gone: &mut GoneFiles,
+        without: &FxHashSet<Link>,
+    ) -> Result<Self, Problem> {
+        let Importers { start, paths, .. } = importers;
+        let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
+        let mut walk = Walk::through_all(db, importers, question, start, gone, max_depth, without)?;
+        let mut tests = Tests::default();
+        tests.extend(std::mem::take(&mut walk.tests));
+        let of_gone = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
+        let from: Vec<String> = question.changed.iter().chain(of_gone).cloned().collect();
+        let is_known = |file: &str| tests.0.contains_key(file);
+        let is_test = |file: &str| question.filter.takes(file, || has_suite(db, file));
+        let mut loaded = loaded::find_tests(db, &from, without, max_depth, &is_known, &is_test)?;
+        let reached = &walk.reached;
+        let setups =
+            setups::find(db, project.root, paths, reached, max_depth, &is_known, &is_test)?;
+        loaded.extend(setups.tests);
+        tests.extend(loaded);
+        Ok(Self { walk, tests, setup_open_ends: setups.open_ends })
+    }
 }
 
 /// Each test once, at the step where it is nearest.
@@ -474,45 +533,70 @@ struct Walk {
     unreadable: IndexSet<String>,
 }
 
+/// What each walk needs. It takes a while to read.
+struct Importers<'a> {
+    /// The changed files, and the packages that somebody asks about.
+    start: Vec<String>,
+    /// All files of the project.
+    paths: Vec<String>,
+    packages: PackageDependents<'a>,
+    loads: PatternLoads,
+}
+
+impl<'a> Importers<'a> {
+    fn read(
+        db: &Connection,
+        modules: &'a Modules,
+        question: &AffectedQuestion,
+    ) -> rusqlite::Result<Self> {
+        let asked = question.packages.iter().map(|name| updates::asked_key(name));
+        Ok(Self {
+            start: question.changed.iter().cloned().chain(asked).collect(),
+            paths: paths_of(db)?,
+            packages: PackageDependents::read(modules, db)?,
+            loads: PatternLoads::read(db)?,
+        })
+    }
+}
+
 impl Walk {
     /// Also along what is loaded without an import.
     fn through_all(
         db: &Connection,
-        project: &AffectedProject,
+        importers: &Importers,
         question: &AffectedQuestion,
-        paths: &[String],
         changed: &[String],
         gone: &mut GoneFiles,
         max_depth: u32,
+        without: &FxHashSet<Link>,
     ) -> rusqlite::Result<Self> {
-        gone.add_importers(by_path::find_loads(db, project.modules, paths)?);
-        let walk = Self::along(db, project, question, changed, gone, max_depth)?;
+        let walk = Self::along(db, importers, question, changed, gone, max_depth, without)?;
         let reached = walk.reached.keys().map(String::as_str);
         let mocked = by_path::find_mocked(db, reached)?;
         if mocked.is_empty() {
             return Ok(walk);
         }
         gone.add_importers(mocked);
-        Self::along(db, project, question, changed, gone, max_depth)
+        Self::along(db, importers, question, changed, gone, max_depth, without)
     }
 
     fn along(
         db: &Connection,
-        project: &AffectedProject,
+        importers: &Importers,
         question: &AffectedQuestion,
         changed: &[String],
         gone: &GoneFiles,
         max_depth: u32,
+        without: &FxHashSet<Link>,
     ) -> rusqlite::Result<Self> {
         let one_more = max_depth.saturating_add(1);
-        let loads = PatternLoads::read(db)?;
-        let more = MoreImporters { gone: Some(&gone.importers), loads: &loads };
+        let Importers { packages, loads, .. } = importers;
+        let more = MoreImporters { gone: Some(&gone.importers), loads, without: Some(without) };
         let followed = importers_of(db, changed, one_more, more)?;
-        let packages = PackageDependents::read(project.modules, db)?;
         let uses_packages =
             followed.keys().any(|file| !has_test_name(file) && !packages.of_file(file).is_empty());
         let reached = if uses_packages {
-            walk_with_packages(db, &packages, changed, one_more, more, |_| false)?
+            walk_with_packages(db, packages, changed, one_more, more, |_| false)?
         } else {
             IndexMap::new()
         };
@@ -520,15 +604,10 @@ impl Walk {
         for (file, depth) in &followed {
             if *depth <= max_depth {
                 walk.reached.insert(file.clone(), *depth);
-                walk.visit(&packages, file, *depth);
+                walk.visit(packages, file, *depth);
                 if question.filter.takes(file, || has_suite(db, file))? && is_indexed(db, file)? {
                     let test_path = file.clone();
-                    walk.tests.push(AffectedTest {
-                        test_path,
-                        impact_depth: *depth,
-                        package_fallback: None,
-                        loaded_through: None,
-                    });
+                    walk.tests.push(AffectedTest::new(test_path, *depth));
                 }
             } else if reached.get(file).is_none_or(|found| found.depth > max_depth) {
                 walk.is_cut = true;
@@ -543,21 +622,19 @@ impl Walk {
                 continue;
             }
             walk.reached.insert(file.clone(), depth);
-            walk.visit(&packages, &file, depth);
+            walk.visit(packages, &file, depth);
             if unfollowed_import.is_some()
                 && question.filter.takes(&file, || has_suite(db, &file))?
             {
                 // Only an import of a package as a whole leads here.
                 walk.tests.push(AffectedTest {
-                    test_path: file,
-                    impact_depth: depth,
                     package_fallback: unfollowed_import,
-                    loaded_through: None,
+                    ..AffectedTest::new(file, depth)
                 });
             }
         }
         let reached: Vec<&str> = followed.keys().map(String::as_str).collect();
-        walk.possible_loads = possible_loads_of(db, &loads, &reached)?;
+        walk.possible_loads = possible_loads_of(db, loads, &reached)?;
         walk.computed = ComputedLoads::of(db, &reached)?;
         walk.possible_loads.append(&mut walk.computed.fitting);
         walk.possible_loads.retain(|(_, place)| !followed.contains_key(&place.file_path));
@@ -707,12 +784,30 @@ struct Description<'a> {
     /// Without those that only `testReads` names.
     linked: &'a [AffectedTest],
     added_by_reads: usize,
+    /// How many more need only its types.
+    only_types: usize,
+    lists_types: bool,
     filter: TestFilter<'a>,
     cut_at: Option<u32>,
     /// If codemap can't know who uses any of the changed files.
     unfollowed: Option<String>,
     updates: &'a Updates,
     open_ends: &'a [String],
+}
+
+impl Description<'_> {
+    /// Which tests the list leaves out, and why.
+    fn types_sentence(&self, has_others: bool) -> Option<String> {
+        let more = if has_others { "more test file" } else { "test file" };
+        (self.only_types > 0).then(|| {
+            format!(
+                "{} {} the change only for its types{}.",
+                count(self.only_types, more),
+                by_count(self.only_types, "needs", "need"),
+                if self.lists_types { " (`only_types`)" } else { ", `with_types` lists them" }
+            )
+        })
+    }
 }
 
 impl std::fmt::Display for Description<'_> {
@@ -776,6 +871,9 @@ impl std::fmt::Display for Description<'_> {
             1 => (count(1, test_file), "imports"),
             many => (count(many, test_file), "import"),
         };
+        // An import of a type loads nothing.
+        let import =
+            if self.only_types > 0 { import.replace("import", "load") } else { import.to_owned() };
         sentences.push(match self.open_ends {
             // Without the reason, "no test" would look like an answer.
             [reason, ..] if importing == 0 => {
@@ -787,6 +885,7 @@ impl std::fmt::Display for Description<'_> {
             }
             _ => format!("{counted}{amount} {import} {what}, directly or through other files."),
         });
+        sentences.extend(self.types_sentence(importing > 0));
         if by_package > 0 {
             sentences.push(format!(
                 "For {by_package} of them codemap only knows the package that they import (`package_fallback`)."

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use codemap_commits::{BaseIndex, Changed, ChangedFile};
 use codemap_db::rusqlite::{self, Connection};
-use codemap_impact::Place;
+use codemap_impact::{PackageUpdate, Place};
 use codemap_modules::Modules;
 use codemap_project::Config;
 use codemap_text::js;
@@ -22,6 +22,7 @@ use super::files::{find_files_without_change, sort_files};
 use super::lost_uses::find_lost_uses;
 use super::nearest_test::{NearestTests, Packages};
 use super::open_aliases::OpenAliases;
+use super::package_updates::{UnreadLockfile, find_package_updates};
 use super::packages::find_changed_packages;
 use super::positions::{Measure, Positions};
 use super::unread::Unread;
@@ -46,6 +47,9 @@ pub struct ChangeFacts {
     pub import_cycles: Vec<ImportCycle>,
     pub grown_cycles: Vec<GrownCycle>,
     pub declared_packages: Vec<ChangedPackage>,
+    /// Those that a lock file brings in another version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub package_updates: Vec<PackageUpdate>,
     pub lost_last_use: Vec<LostUse>,
     pub list: Vec<DeclarationFacts>,
     pub left_out: usize,
@@ -164,6 +168,9 @@ pub struct Unknown {
     /// In other files, and they may mean a changed one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub may_import_change: Vec<UnresolvedImport>,
+    /// Nobody knows which packages these change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_lockfiles: Vec<UnreadLockfile>,
     pub is_coverage_measured: bool,
 }
 
@@ -191,9 +198,10 @@ pub(super) fn describe_change(
         files.iter().flat_map(|file| [&file.before, &file.after]).flatten().cloned().collect();
     let mut unread = Unread::new(config, now.db, &paths);
     let packages = find_changed_packages(&before, &now, files, &mut unread)?;
-    let compared_manifests: FxHashSet<&str> =
-        packages.iter().flat_map(|one| &one.package_files).map(|file| &*file.file_path).collect();
-    let sorted = sort_files(&before, &now, files, &compared_manifests)?;
+    let updates = find_package_updates(&now, &commit.commit, files, &packages)?;
+    let manifests = packages.iter().flat_map(|one| &one.package_files).map(|file| &file.file_path);
+    let compared: FxHashSet<&str> = manifests.chain(&updates.read).map(String::as_str).collect();
+    let sorted = sort_files(&before, &now, files, &compared)?;
     let Changes { changes, only_comments } = compare_declarations(&before, &now, &sorted.compared)?;
     let modules = Modules::new(&config.root, codemap_index::tsconfig(config));
     let aliases = OpenAliases::read(now.db, &modules, &paths)?;
@@ -222,7 +230,7 @@ pub(super) fn describe_change(
     Ok(ChangeFacts {
         files: Files {
             changed: files.len(),
-            compared: sorted.compared.len() + compared_manifests.len(),
+            compared: sorted.compared.len() + compared.len(),
             tests: sorted.tests,
             without_changed_declarations: find_files_without_change(&sorted.compared, &changes),
         },
@@ -255,6 +263,7 @@ pub(super) fn describe_change(
             settings: settings.unknown,
             unresolved_imports: read_unresolved_imports(now.db, &modules, &sorted.compared)?,
             may_import_change: aliases.imports(),
+            unread_lockfiles: updates.unread,
             is_coverage_measured: now.db.prepare("SELECT 1 FROM coverage LIMIT 1")?.exists([])?,
             without_code: sorted.without_code,
             not_indexed: sorted.not_indexed,
@@ -264,6 +273,7 @@ pub(super) fn describe_change(
         },
         base: commit,
         declared_packages: packages,
+        package_updates: updates.updates,
     })
 }
 

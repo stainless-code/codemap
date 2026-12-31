@@ -62,10 +62,8 @@ pub(super) fn find(
         let is_new = depth < max_depth && !is_known(path);
         if is_new && is_test(path)? {
             setups.tests.push(AffectedTest {
-                test_path: path.to_owned(),
-                impact_depth: depth + 1,
-                package_fallback: None,
                 loaded_through: Some(through.to_owned()),
+                ..AffectedTest::new(path.to_owned(), depth + 1)
             });
         }
     }

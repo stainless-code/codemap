@@ -146,6 +146,8 @@ struct AffectedArgs {
     max_depth: Option<u32>,
     #[serde(default)]
     test_glob_only: bool,
+    #[serde(default)]
+    with_types: bool,
 }
 
 pub(super) fn answer_affected(
@@ -153,8 +155,15 @@ pub(super) fn answer_affected(
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
-    let AffectedArgs { paths, packages, changed_since, test_glob, max_depth, test_glob_only } =
-        read(args)?;
+    let AffectedArgs {
+        paths,
+        packages,
+        changed_since,
+        test_glob,
+        max_depth,
+        test_glob_only,
+        with_types,
+    } = read(args)?;
     let config = &call.config;
     let are_typed = paths.is_some();
     let since = if are_typed { None } else { changed_since.as_deref() };
@@ -202,6 +211,7 @@ pub(super) fn answer_affected(
         filter,
         since,
         max_depth,
+        with_types,
     };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
     Ok(answer_of_affected(found).with(open))

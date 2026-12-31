@@ -1,4 +1,4 @@
-Usage: codemap affected [--stdin] [--changed-since <ref>] [--package <name>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
+Usage: codemap affected [--stdin] [--changed-since <ref>] [--package <name>] [--params k=v] [--test-glob-only] [--with-types] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
 List the test files that import a changed file, directly or through other files.
 Which of them run a certain function, codemap doesn't know: `codemap impact`
@@ -37,6 +37,10 @@ Flags:
                         *.test.* / *.spec.* suffixes), excluding files the
                         index knows only as test suites. Same as
                         --params test_glob_only=true.
+  --with-types          List also the tests that need the change only for its
+                        types, with only_types. Nothing of them is left when a
+                        test runs, so the list leaves them out and the answer
+                        says how many there are.
   --no-auto-index       Read the existing index without building or refreshing it.
                         A partial index answers only a plan it already covers;
                         anything else refuses with the `codemap --full` hint, and
