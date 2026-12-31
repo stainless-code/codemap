@@ -77,7 +77,6 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - the message about modules that are handed on > names the exports of one file, however many they are: The same.
 - the message about modules that are handed on > counts each export once, at its first place: The same.
 - the message about modules that are handed on > counts only functions without a call for the list of functions: The same.
-- names that only a type, a test or a path with a variable takes > codemap changes says that a type lost its last use: `import("./lib").T` is an import of `lib.ts`, as `import type` is. So the file has lost its last use outside of tests, too.
 
 ### src/application/object-function-calls.test.ts
 
@@ -227,6 +226,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-rename-report.test.ts
 
+- codemap rename refuses > a constructor property: A `private` member is renamed now, with all its uses in the class. The TypeScript version refuses every member.
 - codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
 
 ### src/application/boundary-rules.test.ts
