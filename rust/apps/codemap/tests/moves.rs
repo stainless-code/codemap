@@ -1175,16 +1175,48 @@ fn a_package_of_python_moves() {
 }
 
 #[test]
+fn a_module_of_python_comes_into_the_sources() {
+    let files = [
+        ("pyproject.toml", "[project]\nname = \"shop\"\n"),
+        ("src/shop/__init__.py", "from . import far as far\n"),
+        ("src/shop/far.py", ""),
+        ("tests/helper.py", ""),
+        ("tests/test_a.py", "from tests.helper import x\nfrom shop import far\n"),
+    ];
+    let (changed, _) = move_python(&files, "tests/helper.py", "src/shop/helper.py");
+    assert_eq!(changed, ["tests/test_a.py: from shop.helper import x"]);
+    let (changed, _) = move_python(&files, "src/shop/far.py", "src/shop/deep/far.py");
+    assert_eq!(
+        changed,
+        [
+            "src/shop/__init__.py: from .deep import far as far",
+            "tests/test_a.py: from shop.deep import far"
+        ]
+    );
+}
+
+#[test]
 fn a_script_of_python_gets_another_folder() {
     let files = [
         ("tools/run.py", "import helper\nimport helper as h, os\n"),
         ("tools/helper.py", ""),
         ("other/broken.py", "import helper\nx = (\n"),
+        (
+            "tests/conftest.py",
+            "import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'apps'))\n",
+        ),
+        ("tests/apps/one/__init__.py", ""),
+        ("tests/test_one.py", "from one import a\n"),
     ];
     let (changed, left) = move_python(&files, "tools/helper.py", "tools/lib/helper.py");
     let expected =
         ["tools/run.py: from lib import helper", "tools/run.py: import lib.helper as h, os"];
     assert_eq!((changed, left), (expected.map(str::to_owned).to_vec(), Vec::new()));
+    let (changed, left) = move_python(&files, "tests/apps/one", "tests/apps/two");
+    assert_eq!(
+        (changed, left),
+        (vec!["tests/test_one.py: from two import a".to_owned()], Vec::new())
+    );
 }
 
 #[test]

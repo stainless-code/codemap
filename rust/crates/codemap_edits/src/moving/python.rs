@@ -7,13 +7,13 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use codemap_modules::paths::folder_of;
+use codemap_modules::paths::{folder_of, name_of};
 use codemap_modules::{Planned, PythonModules, Target, folders_on_search_path};
 use codemap_project::Config;
 use codemap_python::{ImportStatement, NamePlace, import_statements};
 use codemap_text::{Lines, count, hash, js};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use serde_json::{Value, json};
 
 use super::answer::{ChangedName, LeftAlone};
@@ -105,14 +105,11 @@ impl<'a> Python<'a> {
             let places = manifests.iter().map(|path| plan.place_of(path).to_owned());
             PythonModules::new(root, &places.collect::<Vec<_>>())
         });
-        let mut on_new_path: FxHashMap<String, Vec<String>> = FxHashMap::default();
-        for file in files.keys() {
-            if let Some(folders) = on_path.get(file) {
-                let folders = folders.iter().map(|folder| plan.place_of_any(folder)).collect();
-                on_new_path.insert(plan.place_of(file).to_owned(), folders);
-            }
-        }
-        after.add_folders(on_new_path);
+        let on_new_path = on_path.iter().map(|(file, folders)| {
+            let folders = folders.iter().map(|folder| plan.place_of_any(folder)).collect();
+            (plan.place_of(file).to_owned(), folders)
+        });
+        after.add_folders(on_new_path.collect());
         let before = PythonModules::new(root, &manifests);
         before.add_folders(on_path);
         Ok(Some(Self { root, plan, before, after, planned, files }))
@@ -225,18 +222,18 @@ impl<'a> Python<'a> {
         let mut edits = Edits::default();
         let from = &file.text[module.clone()];
         let line = file.line_of(statement.place.start);
-        let name_of = |alias: &NamePlace| &file.text[alias.name.clone()];
+        let written = |alias: &NamePlace| &file.text[alias.name.clone()];
         let is_module = |alias: &&NamePlace| {
-            file.modules.contains(&(line, join(from, name_of(alias)).into_owned()))
+            file.modules.contains(&(line, join(from, written(alias)).into_owned()))
         };
         let modules: Vec<&NamePlace> = statement.names.iter().filter(is_module).collect();
         let mut wrong = Vec::new();
         for alias in &modules {
-            match self.new_name(file, &join(from, name_of(alias))) {
+            match self.new_name(file, &join(from, written(alias))) {
                 None => {}
                 Some(Ok(new)) => wrong.push((*alias, new)),
                 Some(Err(reason)) => {
-                    edits.left_alone.push((join(from, name_of(alias)).into_owned(), reason));
+                    edits.left_alone.push((join(from, written(alias)).into_owned(), reason));
                 }
             }
         }
@@ -264,7 +261,7 @@ impl<'a> Python<'a> {
         // With another `a`, the right ones can be wrong.
         let mut removed = Vec::new();
         for alias in modules {
-            let (name, old) = (name_of(alias), join(from, name_of(alias)));
+            let (name, old) = (written(alias), join(from, written(alias)));
             let Some(target) = self.target_of(file, &old) else { continue };
             if self.leads(file, &join(&base, name), &target) {
                 if base != from && !edits.names.iter().any(|(before, _)| before == from) {
@@ -277,7 +274,12 @@ impl<'a> Python<'a> {
             let (package, last) = split(&new).unwrap_or(("", &new));
             let local = alias.local.clone().map(|local| &file.text[local]);
             let shown = match local.unwrap_or(name) {
-                local if local == last => last.to_owned(),
+                // In a package, `a as a` says that it is offered to others.
+                local
+                    if local == last && (alias.local.is_none() || !is_package_file(file.place)) =>
+                {
+                    last.to_owned()
+                }
                 local => format!("{last} as {local}"),
             };
             let import = if package.is_empty() {
@@ -352,16 +354,20 @@ impl<'a> Python<'a> {
         });
         let relative = relative_name(file.place, stem, &outermost);
         let is_relative = old.starts_with('.');
-        // The folder where the old name began goes before all others.
-        let old_start = match self.before.find(file.path, old) {
-            Target::File(path) if !is_relative => {
+        // The folder where the old name began goes before all others, but not if
+        // the module comes into a folder of sources.
+        let (old_start, old_source) = match self.before.find(file.path, old) {
+            Target::File(path) => {
                 let start = stem_of(&path).strip_suffix(&old.replace('.', "/")).map(str::to_owned);
-                start.map(|start| start.trim_end_matches('/').to_owned())
+                let source = self.before.sources_around(&path).map(|it| self.plan.place_of_any(it));
+                (start.map(|start| start.trim_end_matches('/').to_owned()), source)
             }
-            _ => None,
+            _ => (None, None),
         };
         let new_start = old_start.as_ref().map(|start| self.plan.place_of_any(start));
-        let starts = old_start.into_iter().chain(new_start).chain(starts);
+        let source = self.after.sources_around(path).map(str::to_owned);
+        let source = source.filter(|source| old_source.as_ref() != Some(source));
+        let starts = source.into_iter().chain(old_start).chain(new_start).chain(starts);
         let absolute: Vec<String> = starts.filter_map(|start| full_name(&start, stem)).collect();
         let (first, last) = if is_relative { (relative, None) } else { (None, relative) };
         first.into_iter().chain(absolute).chain(last)
@@ -466,6 +472,10 @@ impl File<'_> {
 fn stem_of(path: &str) -> &str {
     let stem = path.strip_suffix(".py").or_else(|| path.strip_suffix(".pyi")).unwrap_or(path);
     stem.strip_suffix("/__init__").unwrap_or(stem)
+}
+
+fn is_package_file(path: &str) -> bool {
+    matches!(name_of(path), "__init__.py" | "__init__.pyi")
 }
 
 /// `tools` in `.` is `.tools`, and in `app` it is `app.tools`.
