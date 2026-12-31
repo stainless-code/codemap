@@ -143,7 +143,11 @@ fn possible_calls(PossibleCalls { total, places, more_places, .. }: &PossibleCal
     let mut lines = vec!["Places that may call one of these, codemap can't tell:".to_owned()];
     lines.extend(places.iter().map(|one| {
         let may_call = one.may_call.join(", ");
-        format!("{} {}: {}() may call {may_call}", one.place, one.caller_name, one.callee_name)
+        let also = one.also();
+        format!(
+            "{} {}: {}() may call {may_call}{also}",
+            one.place, one.caller_name, one.callee_name
+        )
     }));
     if *total > places.len() {
         let first =

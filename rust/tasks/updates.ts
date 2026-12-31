@@ -25,24 +25,23 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
-import PYTHON_VARIANTS from "../crates/codemap_index/tests/updates/python.json";
+import GO_VARIANTS from "../crates/codemap_index/tests/updates/go.json";
 import RUST_VARIANTS from "../crates/codemap_index/tests/updates/rust.json";
-import { isPython, pythonSteps } from "./python-steps";
-import type { Project } from "./python-steps";
+import { goSteps, isGo } from "./go-steps";
 import { isRust, rustSteps } from "./rust-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-python | small-rust> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | small-rust> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time, and "small-python" and "small-rust" are the same in these
-languages. A project with more files in one of them than in JavaScript gets its steps. KEEP=<folder> keeps the state before and after a step
-that went wrong. ONLY=<regex> takes only the steps with such a name.`;
+step takes little time, and "small-go" and "small-rust" are the same in these languages. A project gets
+the steps for the language that most of its files have. KEEP=<folder> keeps the
+state before and after a step that went wrong. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
 const VARIANTS = {
   small: WORKSPACE_VARIANTS,
-  "small-python": PYTHON_VARIANTS as Record<string, string[]>,
+  "small-go": GO_VARIANTS as Record<string, string[]>,
   "small-rust": RUST_VARIANTS as Record<string, string[]>,
 }[given];
 const isSmall = VARIANTS !== undefined;
@@ -110,11 +109,16 @@ const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter((path) => path !== "" && existsSync(at(path)));
-const isMostly = (isIt: (path: string) => boolean) =>
-  files().filter(isIt).length > files().filter(isScript).length;
-const inPython = isMostly(isPython);
-const inRust = !inPython && isMostly(isRust);
-const isCode = inPython ? isPython : inRust ? isRust : isScript;
+const LANGUAGES = [
+  { isCode: isScript },
+  { isCode: isGo, preview: "go", stepsOf: goSteps },
+  { isCode: isRust, preview: "rust", stepsOf: rustSteps },
+];
+const count = ({ isCode }: { isCode: (path: string) => boolean }) =>
+  files().filter(isCode).length;
+const { isCode, preview, stepsOf } = LANGUAGES.reduce((best, language) =>
+  count(language) > count(best) ? language : best,
+);
 const codeFiles = () => files().filter(isCode);
 const pathTo = (from: string, to: string) => {
   const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
@@ -435,7 +439,7 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
     return path;
   },
 };
-const PROJECT: Project = {
+const LANGUAGE_STEPS = stepsOf?.({
   next,
   pick,
   read,
@@ -447,13 +451,8 @@ const PROJECT: Project = {
   },
   remove: (path) => rmSync(at(path)),
   exists: (path) => existsSync(at(path)),
-};
-const PYTHON_STEPS = pythonSteps(PROJECT);
-const RUST_STEPS = rustSteps(PROJECT);
-const STEPS = {
-  ...SHARED,
-  ...(inPython ? PYTHON_STEPS : inRust ? RUST_STEPS : SCRIPT_STEPS),
-};
+});
+const STEPS = { ...SHARED, ...(LANGUAGE_STEPS ?? SCRIPT_STEPS) };
 if (isSmall) {
   STEPS["take another variant"] = () => {
     const path = pick(Object.keys(VARIANTS));
@@ -470,9 +469,10 @@ if (isSmall) {
     "add or delete an export with an everyday name",
     "hand on a module",
     "use a module that is handed on",
-    "import a module and call it",
-    "make or delete an `__init__.py`",
     "add or delete a name that many have",
+    "use a name of the same package",
+    "import a package and use it",
+    "move a definition to another file of the package",
   ].filter((name) => name in STEPS)) {
     for (let more = 0; more < 5; more++)
       STEPS[`${name} ${more}`] = STEPS[name]!;
@@ -523,11 +523,7 @@ for (const name of ["updated", "new"]) {
   const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
   writeFileSync(
     join(stateOf(name), "config.json"),
-    JSON.stringify({
-      clones,
-      ...(inPython && { python: true }),
-      ...(inRust && { rust: true }),
-    }),
+    JSON.stringify({ clones, ...(preview && { [preview]: true }) }),
   );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
@@ -542,7 +538,8 @@ try {
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
       // The edit before may have deleted the last one.
       if (codeFiles().length === 0) {
-        write("again.ts", "export const again = 1;\n");
+        if (preview === "go") write("again.go", "package again\n");
+        else write("again.ts", "export const again = 1;\n");
       }
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);

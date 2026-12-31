@@ -68,7 +68,7 @@ impl<'a> BaseFiles<'a> {
             // What it says about its names counts, also if the project leaves it out.
             let is_package =
                 self.start.is_none() && ["__init__.py", "__init__.pyi"].contains(&name);
-            if is_read || file.kind != FileKind::File || is_read_by_name(name) || is_package {
+            if is_read || file.kind != FileKind::File || is_read_by_name(&file.path) || is_package {
                 whole.push(file);
             } else if self.start.is_none() {
                 empty.push(&*file.path);
@@ -82,7 +82,7 @@ impl<'a> BaseFiles<'a> {
             self.commit
                 .files
                 .iter()
-                .filter(|file| is_read_by_name(name_of(&file.path)) && !is_own(&file.path)),
+                .filter(|file| is_read_by_name(&file.path) && !is_own(&file.path)),
         );
         self.write(whole)?;
         let forbidden =

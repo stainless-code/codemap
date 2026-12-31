@@ -100,6 +100,7 @@ impl<'a> Walk<'a> {
             is_type_only: false,
             line_start: lines.0,
             line_end: lines.1,
+            target: None,
         });
     }
 
@@ -139,6 +140,7 @@ impl<'a> Walk<'a> {
                 is_type_only: false,
                 line_start: line,
                 line_end: line,
+                target: None,
             })
             .collect();
         self.facts.imports.extend(imports);

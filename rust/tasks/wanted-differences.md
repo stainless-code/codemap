@@ -19,6 +19,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - codemap query > asks Git for the status beside its other work: The second command knows from the first one that nothing has changed, so it asks Git for nothing. `commands_in_a_row.rs` checks when it has to ask again.
 - codemap query > with nothing special, checks once and stays quiet: The same.
+- codemap query > reads the history after a commit only for an answer about it: The same. The history itself is right.
+- codemap query > works in a folder whose name has a line break: The same.
 - codemap query > with a hint, checks once and stays quiet: The same.
 - codemap query > with a line-ending warning, checks once and stays quiet: The same.
 - codemap query > with an fsmonitor error, checks once and stays quiet: The same.

@@ -77,12 +77,12 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
             &function.map(|_| symbol.line_end - symbol.line_start + 1),
             &number(|function| count(function.params)),
             &number(|function| function.nesting),
-            &function.and_then(|function| function.return_type),
+            &function.map_or(symbol.return_type, |function| function.return_type),
             &flag(|function| function.is_async),
             &flag(|function| function.is_generator),
             &function.and_then(|function| function.body_hash.as_ref()),
             &symbol.class_scope,
-            &NULL,
+            &symbol.value_type,
             &NULL,
         ]);
     });
@@ -104,7 +104,11 @@ fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
             &import.is_type_only,
             &start,
             &end,
+            &import.target,
         ]);
+    });
+    rows.table(Table::Dependencies, &facts.dependencies, |row, (target, kind)| {
+        row.add(&[&path, target, &Cell::Fixed(kind)]);
     });
     rows.table(Table::ImportSpecifiers, &facts.names, |row, name| {
         let import = &facts.imports[name.import];
@@ -154,6 +158,7 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &NULL,
             &reference.is_qualifier,
             &reference.taken.map(|name| serde_json::json!([name]).to_string()),
+            &reference.receiver,
         ]);
     });
 }
@@ -339,7 +344,7 @@ fn add_dynamic_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
             &path,
             &import.at.line,
             &import.at.column,
-            &Cell::Fixed(if import.is_literal { "literal" } else { "expression" }),
+            &Cell::Fixed(import.kind),
             &&*import.source,
             &import.in_async,
             &import.scope,

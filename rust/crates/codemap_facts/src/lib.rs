@@ -61,6 +61,9 @@ pub struct Facts<'a> {
     pub dynamic_imports: Vec<DynamicImport<'a>>,
     pub suites: Vec<Suite<'a>>,
     pub metrics: Metrics,
+    /// Files that this one needs, and the `kind` of the link, for a language that knows
+    /// them once a file is read.
+    pub dependencies: Vec<(String, &'static str)>,
     /// Importing the file does more than to give names to things.
     pub has_side_effects: bool,
 }
@@ -117,6 +120,8 @@ pub struct Symbol<'a> {
     pub doc: Option<String>,
     /// Of a constant, if it is a plain one.
     pub value: Option<String>,
+    /// What a field or a variable holds, in the words of the language.
+    pub value_type: Option<String>,
     pub parent: Option<&'a str>,
     pub name_at: Position,
     pub name_end: u32,
@@ -126,6 +131,8 @@ pub struct Symbol<'a> {
     pub class_scope: Option<u32>,
     /// Others may use it: a name of the module without `_`, or one in `__all__`.
     pub is_public: bool,
+    /// Of a method that only an interface has.
+    pub return_type: Option<&'a str>,
     pub function: Option<Function<'a>>,
 }
 
@@ -270,7 +277,7 @@ pub enum ImportKind {
     Mod,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Import<'a> {
     /// As it is written, `..models`, or with the module that a name turned out to
     /// be: `..models.user` for `from ..models import user`.
@@ -282,6 +289,8 @@ pub struct Import<'a> {
     pub is_type_only: bool,
     pub line_start: u32,
     pub line_end: u32,
+    /// The file that it leads to, if reading this one was enough to know it.
+    pub target: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -328,14 +337,19 @@ pub struct Reference<'a> {
     pub is_qualifier: bool,
     /// `send` for the `api` in `patch.object(api, "send")`.
     pub taken: Option<&'a str>,
+    /// For a member that nobody calls there, `h.list` in `handle("/", h.list)`: what is
+    /// known about its object, as in [`Call::receiver`].
+    pub receiver: Option<String>,
 }
 
 #[derive(Debug)]
 pub struct DynamicImport<'a> {
     pub at: Position,
-    /// The name of a module, or `/tools/run.py` for a file from the root.
+    /// The name of a module, `/tools/run.py` for a file from the root, or a
+    /// `codemap_text::LoadPattern` as JSON.
     pub source: Cow<'a, str>,
-    pub is_literal: bool,
+    /// `literal`, `expression` or `pattern`.
+    pub kind: &'static str,
     pub in_async: bool,
     pub scope: u32,
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use codemap_disk::both;
-use codemap_text::{DENO_CONFIGS, is_python_manifest, js};
+use codemap_text::{DENO_CONFIGS, is_go_manifest, is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
@@ -259,7 +259,7 @@ fn find_manifests(
         {
             continue;
         }
-        let names = if config.previews.python {
+        let names = if config.previews.is_any() {
             "**/*"
         } else {
             "**/{package.json,tsconfig.json,deno.json,deno.jsonc,Cargo.toml}"
@@ -280,15 +280,19 @@ const RUST_MANIFEST: &str = "Cargo.toml";
 const MANIFESTS: [&str; 4] = ["package.json", "tsconfig.json", DENO_CONFIGS[0], DENO_CONFIGS[1]];
 
 fn is_manifest(path: &str, previews: Previews) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    MANIFESTS.contains(&name)
-        || previews.python && is_python_manifest(path)
-        || previews.rust && name == RUST_MANIFEST
+    path.rsplit('/').next().is_some_and(|name| MANIFESTS.contains(&name))
+        || is_manifest_of_preview(path, previews)
+}
+
+fn is_manifest_of_preview(path: &str, previews: Previews) -> bool {
+    previews.python && is_python_manifest(path)
+        || previews.go && is_go_manifest(path)
+        || previews.rust && path.rsplit('/').next() == Some(RUST_MANIFEST)
 }
 
 /// Git may spell the name differently than the disk.
 fn may_be_manifest(path: &str, previews: Previews) -> bool {
-    if previews.python && is_python_manifest(&path.to_ascii_lowercase()) {
+    if previews.is_any() && is_manifest_of_preview(&path.to_ascii_lowercase(), previews) {
         return true;
     }
     let path = path.as_bytes();

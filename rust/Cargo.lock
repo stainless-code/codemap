@@ -433,6 +433,7 @@ dependencies = [
  "codemap_index",
  "codemap_loads",
  "codemap_lockfiles",
+ "codemap_mentions",
  "codemap_modules",
  "codemap_names",
  "codemap_project",
@@ -569,6 +570,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_crates",
  "codemap_db",
+ "codemap_go",
  "codemap_text",
  "indexmap",
  "rusqlite",

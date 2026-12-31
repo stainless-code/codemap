@@ -221,11 +221,11 @@ impl Modules {
         let said: FxHashMap<String, String> =
             said.and_then(|said| serde_json::from_str(&said).ok()).unwrap_or_default();
         let says = self.store_what_sources_say(db)?;
-        let mut came: FxHashSet<&str> = moves.added.iter().map(String::as_str).collect();
-        let mut gone: FxHashSet<&str> = moves.removed.iter().map(String::as_str).collect();
+        let mut came: Vec<&str> = moves.added.iter().map(String::as_str).collect();
+        let mut gone: Vec<&str> = moves.removed.iter().map(String::as_str).collect();
         for path in moves.other_commit.into_iter().flat_map(|commit| &commit.moved) {
             let is_there = codemap_disk::exists(&self.root.join(path));
-            if is_there { &mut came } else { &mut gone }.insert(path);
+            if is_there { &mut came } else { &mut gone }.push(path);
         }
         let mut moved = Vec::new();
         for modules in &self.resolver.languages {

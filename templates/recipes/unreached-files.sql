@@ -130,6 +130,8 @@ CROSS JOIN files f ON f.path = j.path
 CROSS JOIN params p
 LEFT JOIN names n ON n.path = f.path AND n.position = 1
 WHERE j.used != 'yes'
+  -- Of Go, nobody has compared this list yet.
+  AND f.path NOT GLOB '*.go'
   AND substr(f.path, 1, length(p.path_prefix)) = p.path_prefix
   AND (p.include_uncertain = 1 OR j.used = 'no')
 ORDER BY j.used != 'no', named_in IS NOT NULL, unreached_importers > 0, f.line_count DESC, f.path

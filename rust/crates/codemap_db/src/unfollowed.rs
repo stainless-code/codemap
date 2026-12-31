@@ -30,7 +30,7 @@ struct Language {
 }
 
 const LANGUAGES: [Language; 3] = [
-    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false, is_moved: false },
+    Language { name: "go", shown: "Go", endings: &["go"], is_followed: true, is_moved: false },
     Language {
         name: "python",
         shown: "Python",
@@ -55,6 +55,18 @@ impl FileCounts {
     /// The same for all files that aren't scripts.
     pub fn others_below(db: &Connection, prefix: &str) -> rusqlite::Result<Option<Self>> {
         Self::below(db, OTHER_LANGUAGES, prefix)
+    }
+
+    /// Those of one language.
+    pub fn of_language_below(
+        db: &Connection,
+        language: &str,
+        prefix: &str,
+    ) -> rusqlite::Result<Option<Self>> {
+        let found = Self::others_below(db, prefix)?;
+        let shown = name_of(language);
+        let found = found.and_then(|all| all.0.into_iter().find(|(name, _)| *name == shown));
+        Ok(found.map(|one| Self(vec![one])))
     }
 
     fn below(db: &Connection, paths: &str, prefix: &str) -> rusqlite::Result<Option<Self>> {
@@ -125,6 +137,28 @@ pub fn unmoved_language(db: &Connection, path: &str) -> rusqlite::Result<Option<
     Ok(language.map(|language| language.shown))
 }
 
+/// Whether the index knows who imports a file that isn't JavaScript.
+pub fn is_followed(db: &Connection, path: &str) -> rusqlite::Result<bool> {
+    Ok(find_language(db, path)?.is_some_and(|language| language.is_followed))
+}
+
+/// `TypeScript and JavaScript`, and the other languages of the project whose
+/// imports lead somewhere.
+pub fn followed_languages(db: &Connection) -> rusqlite::Result<String> {
+    let mut names = vec!["TypeScript", "JavaScript"];
+    for language in LANGUAGES.iter().filter(|language| language.is_followed) {
+        if is_read(db, language)? {
+            names.push(language.shown);
+        }
+    }
+    let last = names.pop().unwrap_or_default();
+    Ok(format!("{} and {last}", names.join(", ")))
+}
+
+fn is_read(db: &Connection, language: &Language) -> rusqlite::Result<bool> {
+    db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([language.name])
+}
+
 fn find_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'static Language>> {
     let language: Option<String> = db
         .prepare_cached("SELECT language FROM files WHERE path = ?")?
@@ -139,9 +173,7 @@ fn find_language(db: &Connection, path: &str) -> rusqlite::Result<Option<&'stati
         .find(|language| language.endings.iter().any(|one| one.eq_ignore_ascii_case(ending)));
     let Some(language) = by_ending else { return Ok(None) };
     // With the language switched off, such a file is only a text.
-    let is_read =
-        db.prepare_cached("SELECT 1 FROM files WHERE language = ?")?.exists([language.name])?;
-    Ok(is_read.then_some(language))
+    Ok(is_read(db, language)?.then_some(language))
 }
 
 fn name_of(language: &str) -> &'static str {

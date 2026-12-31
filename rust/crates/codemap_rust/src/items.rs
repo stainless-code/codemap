@@ -135,6 +135,8 @@ impl<'a> Walk<'a> {
             scope,
             class_scope,
             is_public: named.reach == Reach::Public,
+            return_type: None,
+            value_type: None,
             function,
         });
         let is_at_top = scope == 0;

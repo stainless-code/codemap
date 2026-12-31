@@ -50,6 +50,12 @@ taken(module, name, why, place) AS MATERIALIZED (
   CROSS JOIN bindings b ON b.resolved_symbol_id = t.id
   WHERE f.language = 'python'
   UNION
+  -- Another module can import any package of Go but these.
+  SELECT f.path, '*', 'called_from_outside', NULL
+  FROM files f CROSS JOIN scopes o ON o.file_path = f.path AND o.local_id = 0
+  WHERE f.language = 'go' AND o.owner_symbol_name IS NOT 'main'
+    AND '/' || f.path NOT GLOB '*/internal/*' AND f.path NOT GLOB '*_test.go'
+  UNION
   SELECT module, '*',
     CASE
       WHEN file_path IN (SELECT path FROM import_only_files) THEN 'not_followed'
@@ -86,6 +92,18 @@ taken(module, name, why, place) AS MATERIALIZED (
   FROM exports e
   WHERE e.file_path IN (SELECT path FROM unread_files)
   GROUP BY e.file_path
+),
+-- In Go, a package can have a function once for each system, in a file each. All uses
+-- lead to one of them.
+twins_in_use(file_path, name) AS MATERIALIZED (
+  SELECT s.file_path, s.name
+  FROM files f
+  CROSS JOIN symbols s ON s.file_path = f.path AND s.kind = 'function' AND s.scope_local_id = 0
+  CROSS JOIN symbols t ON t.name = s.name AND t.kind = 'function' AND t.scope_local_id = 0
+    AND t.file_path != s.file_path
+    AND rtrim(t.file_path, replace(t.file_path, '/', '')) = rtrim(s.file_path, replace(s.file_path, '/', ''))
+  CROSS JOIN bindings b ON b.resolved_symbol_id = t.id
+  WHERE f.language = 'go'
 ),
 -- `import * as x` and `export { x }`, or `export * as x from`
 whole_modules(file_path, name, module) AS MATERIALIZED (
@@ -217,7 +235,7 @@ uncalled AS MATERIALIZED (
   FROM symbols s
   CROSS JOIN params p
   LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
-  LEFT JOIN open_calls o ON o.name = s.name
+  LEFT JOIN open_calls o ON o.name = s.name AND s.file_path NOT GLOB '*.go'
   LEFT JOIN coverage c
     ON  c.file_path  = s.file_path
     AND c.name       = s.name
@@ -228,7 +246,15 @@ uncalled AS MATERIALIZED (
     AND (sup.line_number = 0 OR sup.line_number = s.line_start)
   WHERE s.kind = 'function'
     AND s.body_line_count IS NOT NULL
-    AND s.is_exported = 1
+    AND (
+      s.is_exported = 1
+      -- In Go, a package is one unit, and others see only a name with a capital.
+      OR s.file_path GLOB '*.go' AND s.scope_local_id = 0 AND s.name NOT IN ('main', 'init', '_')
+    )
+    -- `go test` calls these.
+    AND NOT (s.file_path GLOB '*_test.go'
+      AND (s.name GLOB 'Test*' OR s.name GLOB 'Benchmark*' OR s.name GLOB 'Fuzz*' OR s.name GLOB 'Example*'))
+    AND (s.file_path, s.name) NOT IN (SELECT file_path, name FROM twins_in_use)
     AND s.file_path NOT GLOB '*.pyi'
     AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
@@ -303,7 +329,7 @@ judged AS MATERIALIZED (
         PARTITION BY uncalled.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
     FROM uncalled
-    WHERE outside IS NULL OR outside > '1'
+    WHERE outside IS NULL OR outside > '1' OR file_path GLOB '*.go'
   )
 ),
 ranked AS MATERIALIZED (

@@ -101,6 +101,8 @@ pub(crate) struct OpenCalls<'db> {
     pub(crate) property: Vec<WalkStep>,
     pub(crate) creators: Vec<Creator>,
     pub(crate) own_versions: Vec<OwnVersion>,
+    /// Lines of texts that may mean the target, `{{.Title}}` for a method of Go.
+    pub(crate) in_texts: Vec<Place>,
 }
 
 impl OpenCalls<'_> {
@@ -254,7 +256,8 @@ pub(crate) fn find_possible_calls(
         .map(|UseWithoutCall { step, place, .. }| StepUse { step, place })
         .collect();
     let targets: Vec<_> = steps.iter().filter(|step| step.is_target).collect();
-    let passed_on_from_object = names::find_passed_on_from_object(db, &targets)?;
+    let in_texts = std::mem::take(&mut open.in_texts);
+    let passed_on_from_object = names::find_passed_on_from_object(db, &targets, in_texts)?;
     let mut list =
         not_checked::List::new(db, steps, targets.iter().map(|step| &*step.name).collect());
     list.same_name(uses_of_names.others(&placed_calls, &passed_on_from_object));
@@ -342,9 +345,9 @@ fn find_passed_on(
     steps: &[WalkStep],
 ) -> rusqlite::Result<Vec<(UseWithoutCall, bool)>> {
     let ids = steps.iter().map(|WalkStep { ids, holder, .. }| match holder.as_deref() {
-        None => PassedOnIds { ids, unnamed_ids: &[] },
         Some("") => PassedOnIds { ids: &[], unnamed_ids: ids },
-        Some(_) => PassedOnIds { ids: &[], unnamed_ids: &[] },
+        // Of members, only those of Go are bound where they are a value.
+        _ => PassedOnIds { ids, unnamed_ids: &[] },
     });
     rows(db, &PASSED_ON, [json(&ids.collect::<Vec<_>>())], |row| {
         let found = UseWithoutCall {

@@ -1,6 +1,6 @@
 import { basename, dirname, join } from "node:path";
 
-import type { Project } from "./python-steps";
+import type { Project } from "./go-steps";
 
 const DEFINED =
   /^(?:pub(?:\([a-z]+\))? )?(?:async )?(?:fn|struct|enum|trait|const|type) (\w+)/gm;

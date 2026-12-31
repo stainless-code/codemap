@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-use crate::index::{Group, Index, Kind, Modules, Need, Symbol, Thing};
+use crate::index::{Binding, Group, Index, Kind, Modules, Need, Symbol, Thing};
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
@@ -14,7 +14,9 @@ const HERITAGE: &str = "
            child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name,
            base_file_path, base_symbol_id, resolution_kind
     FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'
-      AND child_file_path NOT IN (SELECT path FROM other_language_files WHERE language <> 'python')";
+      AND child_file_path NOT IN (SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go'))
+      -- In Go, nobody writes this down: see `implementers.rs`.
+      AND (relation = 'extends' OR child_kind = 'class')";
 
 const UPDATE: &str = "
     UPDATE type_heritage SET base_file_path = ?, base_symbol_id = ?, resolution_kind = ?
@@ -30,6 +32,8 @@ struct Clause {
     qualified: Option<(Name, Vec<Name>)>,
     /// `A.B` of it. In Python, `import A.B` makes a module known by that name.
     longer_roots: Vec<Name>,
+    /// `A.B.C`
+    written: Option<Name>,
     /// What the index says so far.
     stored: (Option<File>, Option<i64>, String),
 }
@@ -160,6 +164,7 @@ fn load_clauses(
             base: row.name(4, texts)?,
             qualified,
             longer_roots,
+            written: row.optional_text(5)?.map(|text| texts.name(text)),
             stored: (row.optional_file(6, texts)?, row.get(7)?, row.get(8)?),
         };
         clauses.push((row.get(0)?, clause));
@@ -182,6 +187,9 @@ impl Resolver<'_> {
     fn base_of(&self, clause: &Clause) -> Base {
         if self.index.python.has(clause.file) {
             return self.python(clause);
+        }
+        if self.index.go.has(clause.file) {
+            return self.go(clause);
         }
         match &clause.qualified {
             Some((root, members)) => self.qualified(clause, *root, members),
@@ -223,6 +231,16 @@ impl Resolver<'_> {
             Some(Thing::Symbol(symbol)) => Base::imported(symbol.file, Some(symbol.id)),
             Some(Thing::Module(module)) => not_found(Some(module)),
             Some(Thing::Outside(..) | Thing::Missing) | None => not_found(None),
+        }
+    }
+
+    /// `struct { Base; *store.Store }`
+    fn go(&self, clause: &Clause) -> Base {
+        match self.index.resolve_go(clause.file, clause.base, clause.written) {
+            Binding::SameFile(symbol) => Base::same_file(clause.file, symbol.id),
+            Binding::Imported(Some(symbol)) => Base::imported(symbol.file, Some(symbol.id)),
+            _ if clause.qualified.is_some() => Base::unresolved_qualified(None),
+            _ => Base::unresolved(),
         }
     }
 

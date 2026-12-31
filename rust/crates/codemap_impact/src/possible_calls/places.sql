@@ -33,6 +33,7 @@ candidates(step, call_id, file_path, object) AS MATERIALIZED (
   CROSS JOIN steps s ON s.name = named.key
   CROSS JOIN json_each(named.value) call
   CROSS JOIN calls c ON c.id = call.value
+    AND (c.callee_resolution_kind IS NOT 'library' OR c.file_path NOT GLOB '*.go')
     AND (c.callee_symbol_id IS NULL OR s.may_replace_others
       OR instr(c.callee_name, '.') = 0)
 ),
@@ -119,6 +120,7 @@ possible(step, call_id) AS (
   CROSS JOIN calls c ON c.file_path = r.file_path
     AND c.line_start = r.line_start AND c.column_start = r.column_start
     AND c.callee_symbol_id IS NULL
+    AND (c.callee_resolution_kind IS NOT 'library' OR c.file_path NOT GLOB '*.go')
   WHERE NOT s.is_listed
   UNION
   -- `import { save as store }` from a package that can't be followed.
@@ -135,7 +137,8 @@ SELECT p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name,
        COUNT(*) AS calls,
        -- Another call of the same function may be in the list already.
        COUNT(*) FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_calls,
-       MIN(c.line_start) FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_line,
+       json_group_array(DISTINCT c.line_start)
+         FILTER (WHERE c.id NOT IN (SELECT value FROM json_each(?))) AS open_lines,
        EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = c.file_path) AS is_test
 FROM possible p CROSS JOIN calls c ON c.id = p.call_id
 GROUP BY p.step, c.file_path, c.caller_name, c.caller_symbol_id, c.callee_name

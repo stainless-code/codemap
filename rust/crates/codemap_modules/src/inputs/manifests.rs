@@ -97,7 +97,7 @@ pub(super) fn find_manifests(
                 }
             } else if !kind.is_symlink()
                 && (is_manifest(name)
-                    || project.languages.iter().any(|language| (language.is_manifest)(name)))
+                    || project.languages.iter().any(|language| (language.is_manifest)(&path)))
             {
                 paths.push(path);
             }

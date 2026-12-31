@@ -26,6 +26,7 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
     let mut rows = references.query([])?;
     // One file's references follow each other.
     let mut file = None;
+    let mut before = Before::default();
     while let Some(row) = rows.next()? {
         let path = row.text(1)?;
         if is_rust(path) {
@@ -38,7 +39,11 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
         // The index holds all files. A name that isn't in it is one that nothing
         // declares or imports.
         let binding = match texts.known_name(row.text(2)?) {
-            Some(name) => Reference::read(row, file, name)?.bind(index),
+            Some(name) => {
+                let mut reference = Reference::read(row, file, name)?;
+                reference.written = before.written_with(&reference, index, texts);
+                reference.bind(index)
+            }
             None => Binding::Unresolved,
         };
         insert.add(row.get(0)?, binding)?;
@@ -50,6 +55,8 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
 struct Reference {
     id: i64,
     site: Site,
+    /// `store.New` in Go, for the `New` in it.
+    written: Option<Name>,
     /// The line and the column where a link can stand: neither a type nor a name
     /// that is written to is one.
     link_at: Option<(u32, u32)>,
@@ -62,6 +69,7 @@ impl Reference {
         let may_be_link = space == Space::Value && !is_write;
         Ok(Self {
             id: row.get(0)?,
+            written: None,
             site: Site {
                 hidden_from: row.get(8)?,
                 is_qualifier: row.get(9)?,
@@ -76,8 +84,36 @@ impl Reference {
         if index.python.has(file) {
             return index.resolve_python(file, name, scope.unwrap_or_default());
         }
+        if index.go.has(file) {
+            return index.resolve_go(file, name, self.written);
+        }
         let link = self.link_at.and_then(|(line, column)| index.links.at(file, line, column));
         index.resolve(Site { link, ..self.site })
+    }
+}
+
+/// The package that stood before a name of Go. The parser writes the two behind each
+/// other.
+#[derive(Default)]
+struct Before(Option<(File, Name)>);
+
+impl Before {
+    fn written_with(
+        &mut self,
+        reference: &Reference,
+        index: &Index,
+        texts: &Texts,
+    ) -> Option<Name> {
+        let Site { file, name, is_qualifier, .. } = reference.site;
+        if !index.go.has(file) {
+            return None;
+        }
+        let package = self.0.take().filter(|(other, _)| *other == file);
+        self.0 = is_qualifier.then_some((file, name));
+        let package = texts.name_text(package?.1);
+        // An unknown one is no name of the own package.
+        let written = texts.known_name(&format!("{package}.{}", texts.name_text(name)));
+        written.or(Some(Name::DEFAULT))
     }
 }
 
@@ -120,9 +156,11 @@ pub(crate) fn update(
     let mut open = Vec::new();
     for path in files.iter().filter(|path| !is_rust(path)) {
         let file = texts.file(path);
+        let mut before = Before::default();
         let mut rows = references.query([path])?;
         while let Some(row) = rows.next()? {
-            let reference = Reference::read(row, file, row.name(2, texts)?)?;
+            let mut reference = Reference::read(row, file, row.name(2, texts)?)?;
+            reference.written = before.written_with(&reference, index, texts);
             let stored = Stored {
                 symbol: row.get(10)?,
                 kind: row.optional_text(11)?,

@@ -99,6 +99,7 @@ impl<'a> Walk<'a> {
             is_write: self.is_write && !is_qualifier,
             is_qualifier,
             taken: None,
+            receiver: None,
         });
     }
 
@@ -119,6 +120,7 @@ impl<'a> Walk<'a> {
                 is_type_only: false,
                 line_start: line,
                 line_end: line,
+                target: None,
             });
         }
     }

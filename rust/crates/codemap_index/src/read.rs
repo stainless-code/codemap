@@ -15,7 +15,7 @@ use codemap_text::{CloneTokens, hash, markers, suppressions};
 use crate::languages::{Extracted, SourceFile, add_failure, language_of};
 use crate::now;
 use crate::pool::Work;
-use crate::python::PythonProject;
+use crate::projects::Projects;
 use crate::rows::{add_loads, add_markers, add_suppressions};
 
 /// The longest text that JavaScript can hold.
@@ -55,8 +55,7 @@ pub(crate) struct Files {
 #[derive(Clone)]
 pub(crate) struct Wants {
     pub(crate) clone_tokens: bool,
-    /// With the setting `python`.
-    pub(crate) python: Option<Arc<PythonProject>>,
+    pub(crate) projects: Projects,
     pub(crate) previews: Previews,
 }
 
@@ -128,7 +127,7 @@ pub(crate) fn read(
                 path,
                 source: &source,
                 wants_clone_tokens,
-                python: wants.python.as_deref(),
+                projects: &wants.projects,
                 add_to: &add_file,
             };
             language.extract(&file, &mut rows)

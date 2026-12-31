@@ -234,24 +234,30 @@ impl<'a> Finder<'a> {
         if let Some(modules) = self.resolver.language_of(file) {
             if !is_indexed {
                 let looked_in = modules.folders_of(file, source);
-                folders.extend(looked_in.iter().map(|folder| join(".", folder)));
+                // One that isn't there would look changed with each question.
+                let there = looked_in.iter().map(|folder| self.nearest_folder(&join(".", folder)));
+                folders.extend(there);
             }
             return;
         }
-        let (places, sources) = self.places_of(file, importer, without_query(source));
+        let (places, mut sources) = self.places_of(file, importer, without_query(source));
         // Nothing goes before it.
         let is_settled = |place: &str| {
             is_indexed
                 && target.is_some_and(|target| importer.takes_first(place, target))
                 && !self.resolver.has_module_suffixes(file)
         };
+        // `#name` leads to the file that its line names, or to the source behind it.
+        if source.starts_with('#') && places.iter().any(|place| is_settled(place)) {
+            sources.clear();
+        }
         // A source of a package only counts if there is no second one.
         let open = places.into_iter().filter(|place| !is_settled(place)).chain(sources);
         for place in open {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
-            // One that isn't there would look changed with each question.
+            // For the same reason.
             folders.insert(self.nearest_folder(folder_of(target)));
         }
     }
@@ -275,8 +281,8 @@ impl<'a> Finder<'a> {
         if Path::new(source).has_root() {
             return (vec![self.relative(Path::new(source))], Vec::new());
         }
-        let by_deno = self.resolver.packages().mapped_by_deno(file, source);
-        let source = match &by_deno {
+        let mapped_to = self.resolver.packages().mapped(file, source);
+        let source = match &mapped_to {
             Some(Mapped::Place(place)) => return (vec![place.clone()], Vec::new()),
             Some(Mapped::Package(name)) => name,
             Some(Mapped::Elsewhere) | None => source,
@@ -288,7 +294,11 @@ impl<'a> Finder<'a> {
         places.extend(framework_names::places_of(self.resolver.packages(), file, source));
         let mut sources = Vec::new();
         if source.starts_with('#') {
-            places.extend(self.resolver.packages().private_import_places(folder, source));
+            let packages = self.resolver.packages();
+            places.extend(packages.private_import_places(folder, source));
+            if let Some(package) = packages.own_package_json(folder) {
+                sources = self.resolver.sources().places_of(&package, source);
+            }
         } else if is_package(source)
             && let Some(package) = self.resolver.packages().package_of_import(file, source)
         {

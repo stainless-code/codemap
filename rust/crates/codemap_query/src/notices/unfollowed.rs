@@ -38,6 +38,10 @@ const COLUMNS: [&str; 9] = [
 const SCRIPTS_ONLY: [&str; 4] =
     ["migrate-deprecated", "migrate-import-source", "package-usage", "rename-preview"];
 
+/// They leave out files of Go, although codemap follows its names: nobody has compared
+/// these lists with another judge.
+const WITHOUT_GO: [&str; 2] = ["unimported-exports", "unreached-files"];
+
 /// Parameters with a file that the question is about.
 const FILES: [&str; 5] = ["target", "file_path", "define_in", "entry", "module"];
 const PREFIXES: [&str; 3] = ["path_prefix", "in_file", "in"];
@@ -56,6 +60,16 @@ pub(super) fn find(question: &Question, db: &Connection) -> rusqlite::Result<Opt
     let reads = |tables: &[&str]| tables.iter().any(|table| sql::reads(question.sql, table));
     if SCRIPTS_ONLY.contains(&question.bundled_id()) || reads(&["package_imports"]) {
         return about_scripts(question, db);
+    }
+    if WITHOUT_GO.contains(&question.bundled_id())
+        && let Some(files) = FileCounts::of_language_below(db, "go", prefix(question))?
+    {
+        return Ok(Some(Missing {
+            message: format!(
+                "This list leaves out {files}. For functions of Go that nobody calls, ask `exported-functions-without-callers`."
+            ),
+            is_blind: !has_rows(db, CODE)?,
+        }));
     }
     if !reads(&TABLES) && !names(&COLUMNS) {
         return Ok(None);

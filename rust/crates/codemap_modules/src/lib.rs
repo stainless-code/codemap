@@ -11,6 +11,7 @@ mod door;
 mod export_graph;
 mod fingerprint;
 mod framework_names;
+mod go;
 mod gone;
 mod import_folders;
 mod imports;
@@ -56,12 +57,13 @@ pub use deno::compared_fields;
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
+pub use go::{GoModules, is_go_file};
 pub use gone::{GonePaths, Loads};
 pub use import_folders::ImportFolders;
 pub use inputs::{
     Project, ResolverInputs, find_manifests_of, is_lockfile, is_read_by_name, tsconfigs_behind,
 };
-pub use language::{Earlier, Language, LanguageModules, PYTHON, Target};
+pub use language::{Earlier, GO, Language, LanguageModules, PYTHON, Target};
 pub use loading_links::Brought;
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};

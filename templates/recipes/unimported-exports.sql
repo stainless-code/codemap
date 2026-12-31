@@ -156,6 +156,15 @@ reads(path, name, reader, place) AS (
   )
   GROUP BY module, reader
   UNION
+  -- `import text from "./a.ts" with { type: "text" }`, or a module of Node: what is
+  -- no export of the file is all of it.
+  SELECT i.resolved_path, '*', 'whole object', i.file_path || ':' || i.line_number
+  FROM import_specifiers s
+  CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
+  WHERE s.kind = 'default'
+    AND i.file_path NOT IN (SELECT path FROM ignored_files)
+    AND i.resolved_path NOT IN (SELECT file_path FROM exports WHERE name IN ('default', '*'))
+  UNION
   SELECT p.path, s.imported_name, 'import', NULL
   FROM platform_files p
   CROSS JOIN imports i ON i.file_path = p.file_path
@@ -275,6 +284,8 @@ unimported AS (
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
     AND e.file_path NOT IN (SELECT path FROM structure_only_files)
+    -- Of Go, nobody has compared this list yet.
+    AND e.file_path NOT GLOB '*.go'
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix

@@ -1,0 +1,78 @@
+//! What the files of a project have to know about each other while they are read, for
+//! each language beside JavaScript that the config asks for.
+
+use std::sync::Arc;
+
+use codemap_crates::Crates;
+use codemap_db::rusqlite::{self, Connection};
+use codemap_modules::{GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules};
+use codemap_project::Config;
+
+use crate::changes::Changes;
+use crate::go::GoProject;
+use crate::python::PythonProject;
+
+/// For one run. A copy knows the same.
+#[derive(Clone, Default)]
+pub(crate) struct Projects {
+    pub(crate) python: Option<Arc<PythonProject>>,
+    pub(crate) go: Option<Arc<GoProject>>,
+    pub(crate) rust: Option<Arc<RustModules>>,
+}
+
+impl Projects {
+    /// `manifests` gives those of a language, and may have to look for them.
+    pub(crate) fn new(
+        config: &Config,
+        manifests: impl Fn(&'static Language) -> Vec<String>,
+    ) -> Self {
+        let root = &config.root;
+        let python = config.previews.python.then(|| {
+            let modules = Arc::new(PythonModules::new(root, &manifests(&PYTHON)));
+            Arc::new(PythonProject::new(root.clone(), modules))
+        });
+        let go = config.previews.go.then(|| {
+            let modules = Arc::new(GoModules::new(root, &manifests(&GO)));
+            Arc::new(GoProject::new(root.clone(), modules))
+        });
+        let rust =
+            config.previews.rust.then(|| Arc::new(RustModules::new(root, &manifests(&RUST))));
+        Self { python, go, rust }
+    }
+
+    /// Once the imports are resolved.
+    pub(crate) fn crates(&self) -> Option<&Crates> {
+        Some(&**self.rust.as_ref()?.crates()?)
+    }
+
+    /// So that the imports of these languages are followed, too.
+    pub(crate) fn known_to(&self, mut modules: Modules) -> Modules {
+        if let Some(python) = &self.python {
+            modules = modules.with_language(Arc::clone(&python.modules) as _);
+        }
+        if let Some(go) = &self.go {
+            modules = modules.with_language(Arc::clone(&go.modules) as _);
+        }
+        if let Some(rust) = &self.rust {
+            modules = modules.with_language(Arc::clone(rust) as _);
+        }
+        modules
+    }
+
+    /// Files with the same text as before whose rows are other ones now.
+    pub(crate) fn files_to_read_again(
+        &self,
+        db: &Connection,
+        changes: &Changes,
+        is_of_commit: bool,
+    ) -> rusqlite::Result<Vec<String>> {
+        let mut again = Vec::new();
+        if let Some(python) = &self.python {
+            again.extend(python.files_to_read_again(db, changes, is_of_commit)?);
+        }
+        if let Some(go) = &self.go {
+            again.extend(go.files_to_read_again(db, changes)?);
+        }
+        Ok(again)
+    }
+}

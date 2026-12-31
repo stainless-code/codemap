@@ -259,12 +259,14 @@ impl<'a> Walk<'a> {
             signature: String::new(),
             doc: None,
             value: None,
+            value_type: None,
             parent: (around.kind != AroundKind::Module).then_some(around.name),
             name_at: codemap_text::Position { line: 0, column: 0 },
             name_end: 0,
             scope: around.scope,
             class_scope: (around.kind == AroundKind::Class).then_some(around.scope),
             is_public: false,
+            return_type: None,
             function: None,
         }
     }
