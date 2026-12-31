@@ -201,5 +201,23 @@
         "is": ["cypress/support/lost.ts"]
       }
     ]
+  },
+  {
+    "name": "Fresh loads routes and islands",
+    "write": {
+      "www/fresh.config.ts": "export const x = 1;\n",
+      "www/routes/docs/[slug].tsx": "export const x = 1;\n",
+      "www/islands/Counter.tsx": "export const x = 1;\n",
+      "www/dev.ts": "export const x = 1;\n",
+      "www/main.ts": "export const x = 1;\n",
+      "www/components/Lost.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["www/components/Lost.tsx"]
+      }
+    ]
   }
 ]

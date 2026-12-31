@@ -139,6 +139,7 @@ An entry file is one that something loads without an import: in the places below
   | Cypress                | `cypress/e2e/`, `cypress/integration/`, `cypress/support/` and `cypress/plugins/` (what Cypress loads there), `*.cy.*`                              |
   | Docusaurus             | `src/pages/`, `src/theme/`                                                                                                                          |
   | Expo, React Native     | `App`, `index`; with Expo Router `app/`, `src/app/`                                                                                                 |
+  | Fresh                  | `routes/`, `islands/`, `main`, `dev`, `client`                                                                                                      |
   | Gatsby                 | `src/pages/`, `src/api/`, `gatsby-node`, `gatsby-browser`, `gatsby-ssr`                                                                             |
   | Nitro, also in Nuxt    | in `server/`: `api/`, `routes/`, `middleware/`, `plugins/`, `tasks/`, `modules/`, `utils/`                                                          |
   | Nuxt                   | `app`, `error`, `pages/`, `layouts/`, and the top of `plugins/` and `middleware/`, each also in `app/`; the top of `modules/`; `app/router.options` |

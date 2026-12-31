@@ -7,11 +7,12 @@ WITH apps(dir, sign) AS (
   SELECT rtrim(path, replace(path, '/', '')), path
   FROM files WHERE path GLOB 'nuxt.config.*' OR path GLOB '*/nuxt.config.*'
 ),
-folders(folder, is_deep) AS (
-  VALUES ('components/', 1), ('composables/', 0), ('types/', 0), ('utils/', 0)
+-- Its config often names folders below these.
+folders(folder) AS (
+  VALUES ('components/'), ('composables/'), ('types/'), ('utils/')
 ),
-roots(folder, is_deep, sign) AS (
-  SELECT a.dir || i.dir || f.folder, f.is_deep, MIN(a.sign)
+roots(folder, sign) AS (
+  SELECT a.dir || i.dir || f.folder, MIN(a.sign)
   FROM apps a CROSS JOIN (SELECT '' AS dir UNION ALL SELECT 'app/' UNION ALL SELECT 'shared/') i
   CROSS JOIN folders f
   GROUP BY 1
@@ -20,12 +21,7 @@ SELECT f.path, 'possibly', 'loaded_by_framework', r.sign
 FROM roots r
 -- The paths in a folder sort between "folder/" and "folder0".
 CROSS JOIN files f ON f.path > r.folder AND f.path < rtrim(r.folder, '/') || '0'
-WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-  AND (
-    r.is_deep
-    OR instr(substr(f.path, length(r.folder) + 1), '/') = 0
-    OR substr(f.path, length(r.folder) + 1) GLOB '*/index.*'
-  );
+WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');
 
 -- What a test reads as a file.
 CREATE TEMP TABLE IF NOT EXISTS test_data (path PRIMARY KEY);
