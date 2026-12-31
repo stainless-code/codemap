@@ -57,7 +57,7 @@ A command finds out in the same way whether anything has changed, but it goes by
 
 - Another run has written to the index since. Each run gives it a random number (`run` in `meta`).
 - The file or the index is another file of the disk (`dev` and `inode`) than when it was written: a copy, a checkout, the folder of another worktree. So nobody can check in a file that says "nothing has changed".
-- A variable is different that begins with `GIT_` or `CODEMAP_`, or `HOME`, `XDG_CONFIG_HOME`, `DEVELOPER_DIR` or `SUDO_UID`, or it is another `git`, another user, another version of codemap, or another setting.
+- A variable is different that begins with `GIT_` or `CODEMAP_`, or `HOME`, `XDG_CONFIG_HOME`, `DEVELOPER_DIR` or `SUDO_UID`, or it is another `git`, another user, another version of codemap, or another setting. The file has only a hash of the variables, because CI hands tokens to Git in them.
 - It is damaged, or can't be read. Nobody hears of that, nor if it can't be written.
 
 It is written elsewhere and then renamed, so two commands at once don't mix. On Windows there is none, because Rust doesn't tell the number of a file there.

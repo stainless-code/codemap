@@ -41,8 +41,8 @@ type FileNumber = (u64, u64);
 struct Surroundings {
     version: String,
     config: String,
-    /// Those that are set, by name
-    variables: Vec<(String, String)>,
+    /// Of those that are set, and never what they say: CI hands tokens to Git in them.
+    variables_hash: String,
     /// The program that `git` starts, and when somebody changed it
     git: Option<String>,
     user: u32,
@@ -62,7 +62,7 @@ impl Surroundings {
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             config: settings_text(config),
-            variables,
+            variables_hash: codemap_text::hash(&format!("{variables:?}")),
             git: find_git(),
             user: user(),
         }
@@ -198,7 +198,7 @@ mod tests {
             surroundings: Surroundings {
                 version: String::new(),
                 config: "all".to_owned(),
-                variables: vec![("GIT_DIR".to_owned(), "a".to_owned())],
+                variables_hash: "a".to_owned(),
                 git: None,
                 user: 1,
             },

@@ -81,6 +81,21 @@ fn another_environment_takes_another_look() {
     }
 }
 
+/// CI hands tokens to Git in such variables.
+#[test]
+fn no_value_of_a_variable_lies_on_the_disk() {
+    let (mut world, starts) = indexed();
+    let token = "a-token-that-nobody-may-read";
+    world.variables.push(("GIT_SOMETHING_SECRET", token.to_owned()));
+    world.files_as_usual();
+    assert_eq!(looks_during(&starts, || drop(world.files_as_usual())), 0, "it is written");
+    for entry in fs::read_dir(world.at("app/.codemap")).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = fs::read(&path).unwrap_or_default();
+        assert!(!String::from_utf8_lossy(&bytes).contains(token), "{}", path.display());
+    }
+}
+
 #[test]
 fn the_rules_of_another_home_count() {
     let (mut world, _) = indexed();
