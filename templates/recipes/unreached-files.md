@@ -68,11 +68,11 @@ Every text file of the project is searched for names of the files that no import
 Code and commands that load files by a pattern or a folder count too:
 
 - `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
-- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
+- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it. Only `` `./${slug.join("/")}` `` means every file below it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
 - Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
 - A command in a document that runs a file: `node scripts/seed.js` or `k6 run load/smoke.js` in a README.
-- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, and the like.
+- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, `component: ./Example.tsx` in the front matter, and the like.
 - `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.

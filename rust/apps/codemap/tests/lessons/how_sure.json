@@ -452,5 +452,43 @@
         "is": ["lib/routes/a.ts", "www/parts/lost.ts"]
       }
     ]
+  },
+  {
+    "name": "the front matter of a page names the file beside it",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const a = 1;\n",
+      "examples/picker/README.md": "---\ntitle: Picker\ncomponent: ./Picker.tsx\n---\n\nAlso look at ./Other.tsx.\n",
+      "examples/picker/Picker.tsx": "import { b } from \"./part\";\nexport default b;\n",
+      "examples/picker/part.ts": "export const b = 1;\n",
+      "examples/picker/Other.tsx": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["examples/picker/Other.tsx"]
+      }
+    ]
+  },
+  {
+    "name": "parts that are joined with a slash can be several folders, and one name is one",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import \"./many/page\";\nimport \"./one/page\";\n",
+      "many/page.ts": "export const load = (slug: string[]) => import(`./parts/${slug.join(\"/\")}.tsx`);\n",
+      "one/page.ts": "export const load = (name: string) => import(`./parts/${name}.tsx`);\n",
+      "many/parts/a.tsx": "export const a = 1;\n",
+      "many/parts/deep/er/a.tsx": "export const a = 1;\n",
+      "one/parts/a.tsx": "export const a = 1;\n",
+      "one/parts/deep/a.tsx": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["one/parts/deep/a.tsx"]
+      }
+    ]
   }
 ]
