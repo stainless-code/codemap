@@ -27,8 +27,11 @@ use rusqlite::{
 };
 pub use store::FileStore;
 
-/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files.
+/// Written from `src/db.ts` by `src/rust-schema.test.ts`. Don't edit these files,
+/// only `views.sql`.
 const TABLES: &str = include_str!("schema/tables.sql");
+/// Tables that this version stores in another way than `src/db.ts`.
+const VIEWS: &str = include_str!("schema/views.sql");
 const INDEXES: &str = include_str!("schema/indexes.sql");
 const LINK_INDEXES: &str = include_str!("schema/link_indexes.sql");
 /// Tables that exist for one query only, and only if it reads them.
@@ -175,9 +178,20 @@ pub fn words_of(error: &rusqlite::Error) -> String {
     }
 }
 
+/// The table with the rows of a view that shows the paths of files instead of
+/// their numbers, or the table itself.
+pub fn rows_of(table: &str) -> &str {
+    match table {
+        "calls" => "call_rows",
+        "references" => "reference_rows",
+        _ => table,
+    }
+}
+
 pub fn create_tables(db: &Connection) -> rusqlite::Result<()> {
     own::mark(db)?;
-    db.execute_batch(TABLES)
+    db.execute_batch(TABLES)?;
+    db.execute_batch(VIEWS)
 }
 
 /// After all rows of the files: sorting once is faster than keeping them up to date.

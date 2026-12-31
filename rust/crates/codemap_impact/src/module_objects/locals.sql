@@ -63,7 +63,7 @@ loads(module, file_path, line_start, column_start, scope_local_id, source, retur
          IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
-  LEFT JOIN "references" r ON r.file_path = i.file_path
+  LEFT JOIN reference_rows r ON r.file = (SELECT id FROM file_numbers WHERE path = i.file_path)
     AND r.line_start = i.line_number AND r.name = 'require'
   GROUP BY i.id
 ),

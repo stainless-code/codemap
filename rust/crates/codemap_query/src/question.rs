@@ -107,7 +107,7 @@ impl<'a> Prepared<'a> {
         let Self { question, db, config, .. } = self;
         sql::check(question.sql)?;
         let (sql, values) = question.rows_sql.unwrap_or((question.sql, question.values));
-        let mut rows = Rows::read_at_most(db, sql, values, question.most_megabytes)
+        let mut rows = tables::views::read(db, sql, values, question.most_megabytes)
             .map_err(|error| errors::explain(&error, db, sql, question.recipe.is_none()))?;
         if let Some(files) = question.changed_files {
             let is_touched = touches(&rows.columns, files);

@@ -31,7 +31,7 @@ if (seconds === undefined) {
 const CLEAR = readFileSync(
   join(import.meta.dir, "../../crates/codemap_names/tests/clear.sql"),
   "utf8",
-);
+).replace("call_rows", "calls");
 const FILES = 60;
 const TABLES = ["bindings", "type_heritage", "calls", "call_sources"];
 

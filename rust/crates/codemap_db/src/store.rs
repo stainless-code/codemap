@@ -10,6 +10,7 @@ pub struct FileStore<'db> {
     /// By number of the table.
     inserts: Vec<Insert<'db>>,
     ids: Ids,
+    number: Statement<'db>,
     replacing: Option<Replacing<'db>>,
 }
 
@@ -23,8 +24,8 @@ struct Replacing<'db> {
 }
 
 /// They are written for the whole project at once. The history of a file stays
-/// true when its content changes.
-const OTHER_TABLES: &str = "'symbols', 're_export_chains', 'module_cycles', 'package_entries', \
+/// true when its content changes, and its number stays too.
+const OTHER_TABLES: &str = "'symbols', 'file_numbers', 're_export_chains', 'module_cycles', 'package_entries', \
      'declared_packages', 'file_churn'";
 
 impl<'db> FileStore<'db> {
@@ -33,8 +34,9 @@ impl<'db> FileStore<'db> {
             .iter()
             .map(|table| Insert::new(db, table.name(), table.columns()))
             .collect::<Result<Vec<_>, _>>()?;
-        let ids = Ids { first: vec![0; inserts.len()], symbols: Vec::new() };
-        Ok(Self { db, inserts, ids, replacing: None })
+        let ids = Ids { first: vec![0; inserts.len()], ..Ids::default() };
+        let number = db.prepare("SELECT id FROM file_numbers WHERE path = ?")?;
+        Ok(Self { db, inserts, ids, number, replacing: None })
     }
 
     /// A file that the index doesn't have.
@@ -111,6 +113,10 @@ impl<'db> FileStore<'db> {
                 self.ids.first[table as usize] = insert.next_id();
                 insert.cells(&rows.cells[start..end], &rows.texts, &self.ids)?;
             }
+            if table == Table::Files {
+                let [path] = rows.read(table, ["path"]).next().expect("the row of the file");
+                self.ids.file = self.number.query_row([path.text()], |row| row.get(0))?;
+            }
             start = end;
         }
         Ok(())
@@ -121,10 +127,11 @@ impl<'db> Replacing<'db> {
     fn new(db: &'db Connection) -> rusqlite::Result<Self> {
         let clear = db
             .prepare(&format!(
-                "SELECT DISTINCT format('DELETE FROM \"%w\" WHERE \"%w\" = ?', t.name, k.\"from\")
+                "SELECT DISTINCT format('DELETE FROM \"%w\" WHERE \"%w\" = %s', t.name, k.\"from\",
+                   iif(k.\"table\" = 'files', '?', '(SELECT id FROM file_numbers WHERE path = ?)'))
                  FROM sqlite_schema t, pragma_foreign_key_list(t.name) k
-                 WHERE t.type = 'table' AND k.\"table\" = 'files' AND k.on_delete = 'CASCADE'
-                   AND t.name NOT IN ({OTHER_TABLES})"
+                 WHERE t.type = 'table' AND k.\"table\" IN ('files', 'file_numbers')
+                   AND k.on_delete = 'CASCADE' AND t.name NOT IN ({OTHER_TABLES})"
             ))?
             .query_map([], |row| row.get::<_, String>(0))?
             .map(|sql| db.prepare(&sql?))
@@ -223,6 +230,52 @@ mod tests {
         assert_eq!(count("parent_suite_id = id - 1 AND line_start > 0"), 78);
         assert_eq!(count("parent_suite_id IS NULL AND line_start = 0"), 2);
         assert_eq!(count("file_path = 'b.test.ts' AND id > 40"), 40);
+    }
+
+    /// A number says nothing about a file that is gone, even if another one gets
+    /// it. A file that stays keeps its number.
+    #[test]
+    fn the_calls_of_a_deleted_file_never_go_to_another_one() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::create_tables(&db).unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        let mut store = FileStore::new(&db).unwrap();
+        let file = |path: &str, callee: &str| {
+            let mut rows = Rows::default();
+            let path = rows.text(path);
+            rows.table(Table::Files, [()], |row, ()| {
+                row.add(&[&path, &"", &0_i64, &1_u32, &"ts", &0_i64, &0_i64, &false]);
+            });
+            rows.table(Table::Calls, [()], |row, ()| {
+                row.add(&[&path, &"caller", &"caller", &callee, &1_u32, &0_u32, &1_u32]);
+                row.add(&[&0_u32, &false, &false, &false, &false, &"ast"]);
+                row.add(&[&Cell::Null, &false, &Cell::Null, &Cell::Null, &Cell::Null]);
+            });
+            rows
+        };
+        let calls = || -> String {
+            let sql = "SELECT group_concat(file_path || ' ' || callee_name, ', ' ORDER BY id)
+                       FROM calls";
+            db.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        let numbers = || -> String {
+            let sql = "SELECT group_concat(id || path, ' ' ORDER BY id) FROM file_numbers";
+            db.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+
+        store.add(&file("a.ts", "a")).unwrap();
+        store.add(&file("b.ts", "b")).unwrap();
+        db.execute("DELETE FROM files WHERE path = 'b.ts'", []).unwrap();
+        assert_eq!(calls(), "a.ts a");
+        store.add(&file("c.ts", "c")).unwrap();
+        store.add(&file("b.ts", "new")).unwrap();
+        store.replace("a.ts", &file("a.ts", "other"), &[]).unwrap();
+
+        assert_eq!(calls(), "c.ts c, b.ts new, a.ts other");
+        assert_eq!(numbers(), "1a.ts 2c.ts 3b.ts");
+        let of_nobody = "SELECT count(*) FROM call_rows
+                         WHERE file NOT IN (SELECT id FROM file_numbers)";
+        assert_eq!(db.query_row(of_nobody, [], |row| row.get::<_, i64>(0)).unwrap(), 0);
     }
 
     #[test]
