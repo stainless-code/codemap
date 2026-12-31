@@ -96,8 +96,7 @@ pub(super) fn find_manifests(
                     open.push(path);
                 }
             } else if !kind.is_symlink()
-                && (is_manifest(name)
-                    || project.python && codemap_text::is_python_manifest(name))
+                && (is_manifest(name) || project.python && codemap_text::is_python_manifest(name))
             {
                 paths.push(path);
             }
@@ -159,9 +158,7 @@ pub(super) fn beside_tracked_files(
             folder = folder_of(folder);
         }
     }
-    let paths = left_out
-        .iter()
-        .flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
+    let paths = left_out.iter().flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
     paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 

@@ -235,7 +235,8 @@ impl ImportMap {
             let is_folder = key.ends_with('/') && target.ends_with('/') && is_relative(target);
             let folder = is_folder.then(|| join(&self.folder, target))?;
             let folder = folder.trim_end_matches('/');
-            let below = if folder == "." { path } else { path.strip_prefix(folder)?.strip_prefix('/')? };
+            let below =
+                if folder == "." { path } else { path.strip_prefix(folder)?.strip_prefix('/')? };
             Some(format!("{key}{below}"))
         };
         entries.filter_map(name).collect()

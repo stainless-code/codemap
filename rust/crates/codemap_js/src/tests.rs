@@ -212,9 +212,7 @@ fn text_of<'a>(cx: &Context<'a>, title: &'a Expression<'a>) -> Option<&'a str> {
 /// `Deno.test`, `Deno.test.ignore`, `Deno.test.only`
 fn flags_of_deno_test(callee: &Expression<'_>) -> Option<Flags> {
     let Expression::StaticMemberExpression(member) = callee else { return None };
-    let is_deno = |object: &Expression| {
-        matches!(object, Expression::Identifier(name) if name.name.as_str() == "Deno")
-    };
+    let is_deno = |object: &Expression| matches!(object, Expression::Identifier(name) if name.name.as_str() == "Deno");
     let flags = match member.property.name.as_str() {
         "test" => return is_deno(&member.object).then(Flags::default),
         "ignore" => Flags { skip: true, ..Flags::default() },

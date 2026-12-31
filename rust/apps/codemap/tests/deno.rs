@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -33,16 +33,20 @@ impl Project {
         fs::write(path, text).unwrap();
     }
 
-    fn say(&self, args: &[&str]) -> String {
+    fn run(&self, args: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
         command.current_dir(&self.root).env_remove("CODEMAP_STATE_DIR").args(args);
-        let output = command.output().unwrap();
+        command.output().unwrap()
+    }
+
+    fn say(&self, args: &[&str]) -> String {
+        let output = self.run(args);
         String::from_utf8([output.stdout, output.stderr].concat()).unwrap()
     }
 
     fn rows(&self, sql: &str) -> Vec<Value> {
-        let answer = self.say(&["query", sql, "--json"]);
-        serde_json::from_str(&answer).unwrap_or_else(|error| panic!("{error}: {answer}"))
+        let output = self.run(&["query", sql, "--json"]);
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {output:?}"))
     }
 
     /// Where the import leads.

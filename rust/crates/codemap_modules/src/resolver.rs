@@ -245,9 +245,7 @@ impl Resolver {
 
     fn find_mapped_by_deno(&self, query: &Query, file: &str, source: &str) -> Option<String> {
         match self.packages.mapped_by_deno(file, source)? {
-            Mapped::Place(path) => {
-                self.find(query, &text(&self.root.join(path)), false).path()
-            }
+            Mapped::Place(path) => self.find(query, &text(&self.root.join(path)), false).path(),
             Mapped::Package(name) => {
                 let package = self.packages.package_of_import(file, &name)?;
                 self.find_own(query, &name, &package, None)

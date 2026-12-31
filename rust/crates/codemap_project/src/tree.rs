@@ -255,7 +255,11 @@ fn find_manifests(
         {
             continue;
         }
-        let names = if config.python { "**/*" } else { "**/{package.json,tsconfig.json,deno.json,deno.jsonc}" };
+        let names = if config.python {
+            "**/*"
+        } else {
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc}"
+        };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
         found.retain(|path| is_manifest(path, config.python));
         found.sort_unstable_by(|a, b| js::compare(a, b));
