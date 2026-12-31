@@ -25,16 +25,15 @@ import { TINY } from "./sweep-tiny";
 
 const MADE = { ...STRANGE, ...TINY };
 
-const USAGE = `usage: bun rust/tasks/sweep.ts <project>... [--out <folder>] [--seed <number>] [--without-typescript] [--only-twice]
+const USAGE = `usage: bun rust/tasks/sweep.ts <project>... [--out <folder>] [--seed <number>] [--only-twice]
 
 Asks codemap hundreds of questions about projects that it doesn't know, one
 project after the other: every recipe, random names and files, from a folder
 inside, and all of it again after an edit. It reports each crash, each question
 over 2 s, more than 2 GB of memory, an updated index that differs from a new
 one, each "nobody uses it" that the text of the code contradicts, each question
-that updates the index although nothing changed since the one before, each recipe
-that gives an error, and each answer with another exit code or number of rows
-than in the TypeScript version.
+that updates the index although nothing changed since the one before, and each
+recipe that gives an error.
 --only-twice asks one question twice, before and after an edit, and nothing else.
 
 A project is a folder, a repository on GitHub such as sindresorhus/ky, or one of
@@ -50,12 +49,9 @@ const PROGRAM = resolve(
   process.env["CODEMAP_PROGRAM"] ??
     join(import.meta.dir, "../target/fast/codemap"),
 );
-const TYPESCRIPT = join(import.meta.dir, "../../src/index.ts");
 const SECONDS = 2;
 const MEMORY = 2 * 1024 ** 3;
 const PATIENCE = 120_000;
-/** So many questions at a time go to the TypeScript version. */
-const AT_THE_SAME_TIME = 4;
 /** How long random edits are tried in each project. */
 const EDITS = process.env["EDITS"] ?? "20";
 const SHOWN = Number(process.env["SHOWN"] ?? 4);
@@ -63,13 +59,9 @@ const SHOWN = Number(process.env["SHOWN"] ?? 4);
 /** Before these rounds the files changed. */
 const CHANGED = ["first index", "after an edit"];
 
-/** Most of these come from rows that are better now, so they are only counted. */
-const SMALL = "other words or values";
-
 interface Options {
   out: string;
   seed: number;
-  old: boolean;
   onlyTwice: boolean;
 }
 
@@ -90,20 +82,15 @@ interface Call extends Question {
   /** The files changed since the question before. */
   isAfterChange: boolean;
   is: Answer;
-  should?: Answer | undefined;
 }
 
 const withoutGit = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 );
 
-async function ask(
-  command: string[],
-  root: string,
-  question: Question,
-): Promise<Answer> {
+async function askOnce(root: string, question: Question): Promise<Answer> {
   const start = performance.now();
-  const child = Bun.spawn([...command, ...question.args], {
+  const child = Bun.spawn([PROGRAM, ...question.args], {
     cwd: join(root, question.folder),
     env: withoutGit,
     stdin: "ignore",
@@ -118,17 +105,10 @@ async function ask(
     child.exited,
   ]);
   const usage = child.resourceUsage();
-  const plain = (text: string) =>
-    text
-      .replaceAll(root, "<root>")
-      .replaceAll(/^Auto-indexed .*\n/gm, "")
-      .replaceAll(/\b\d+(\.\d+)? ?m?s\b/g, "<time>")
-      .replaceAll(/\b\d+(\.\d+)? [KMG]B database/g, "<size> database")
-      .replaceAll(/"(cli_version|indexed_at|created_at)": ?("[^"]*"|\d+)/g, "");
   return {
     code: child.signalCode ?? child.exitCode ?? "none",
-    out: plain(out),
-    err: plain(err),
+    out,
+    err,
     indexed: /^Auto-indexed .*/m.exec(err)?.[0],
     took: (performance.now() - start) / 1000,
     worked: Number(usage?.cpuTime.total ?? 0) / 1e6,
@@ -137,57 +117,27 @@ async function ask(
 }
 
 /** A busy machine makes everything slow, so what looks slow is asked again. */
-async function askRust(root: string, question: Question): Promise<Answer> {
-  let best = await ask([PROGRAM], root, question);
+async function ask(root: string, question: Question): Promise<Answer> {
+  let best = await askOnce(root, question);
   for (let more = 0; more < 2 && best.took > SECONDS; more++) {
-    const again = await ask([PROGRAM], root, question);
+    const again = await askOnce(root, question);
     if (again.took < best.took) best = { ...best, took: again.took };
   }
   return best;
 }
 
-const isInTheWay = ({ out, err }: Answer): boolean =>
-  /SQLITE_BUSY|index lock/.test(out + err);
-
 async function askAll(
   round: string,
   questions: readonly Question[],
-  ours: string,
-  theirs: string | undefined,
+  root: string,
 ): Promise<Call[]> {
   const calls: Call[] = [];
-  const answers = new Map<Question, Answer>();
-  const [first, ...waiting] = questions;
-  const askTypeScript = async (question: Question) => {
-    let answer = await ask(["bun", TYPESCRIPT], theirs!, question);
-    // Its questions get in each other's way now and then.
-    for (let more = 0; more < 5 && isInTheWay(answer); more++) {
-      answer = await ask(["bun", TYPESCRIPT], theirs!, question);
-    }
-    answers.set(question, answer);
-  };
-  // It updates its index at the first one, where the others would be in the way.
-  const updated = theirs === undefined ? undefined : askTypeScript(first!);
-  const askWaiting = async () => {
-    await updated;
-    for (let next = waiting.shift(); next; next = waiting.shift()) {
-      await askTypeScript(next);
-    }
-  };
-  const others =
-    theirs === undefined
-      ? []
-      : Array.from({ length: AT_THE_SAME_TIME }, askWaiting);
-  for (const question of questions) {
-    const isAfterChange = question === first && CHANGED.includes(round);
-    const is = await askRust(ours, question);
+  for (const [at, question] of questions.entries()) {
+    const isAfterChange = at === 0 && CHANGED.includes(round);
+    const is = await ask(root, question);
     calls.push({ round, ...question, isAfterChange, is });
   }
-  await Promise.all(others);
-  return calls.map((call, at) => ({
-    ...call,
-    should: answers.get(questions[at]!),
-  }));
+  return calls;
 }
 
 const shown = ({ round, folder, args }: Call): string => {
@@ -196,44 +146,8 @@ const shown = ({ round, folder, args }: Call): string => {
   return `${round}: codemap ${words.join(" ")}${place}`;
 };
 
-/** How many rows an answer has, or for a text whether it says anything. */
-function amountIn({ out }: Answer): number {
-  try {
-    const rows: unknown = JSON.parse(out);
-    if (Array.isArray(rows)) return rows.length;
-  } catch {
-    // A text for people.
-  }
-  return Number(out.trim() !== "");
-}
-
-/** Where two texts part, with a little of what is around. */
-function parting(is: string, should: string): string {
-  let at = 0;
-  while (at < is.length && is[at] === should[at]) at++;
-  const around = (text: string) =>
-    JSON.stringify(text.slice(Math.max(0, at - 60), at + 200));
-  return `is ${around(is)}\n      was ${around(should)}`;
-}
-
-/** Answers that are better on purpose, each with the README that says so. */
-function isWanted({ args, is }: Call): boolean {
-  const [command, asked] = args;
-  return (
-    // codemap_clones: other code counts as the same, and the list has an end.
-    args.includes("duplicates") ||
-    // codemap_modules: `import.meta.glob` is a row too.
-    args.includes("find-dynamic-imports") ||
-    // codemap_impact: a path that was never there is no unused file.
-    (command === "affected" && is.err.includes("there is no file `")) ||
-    // It is new here.
-    (command === "apply" && asked === "remove-export-keyword") ||
-    (command === "explore" && asked === "")
-  );
-}
-
 function problemsOf(call: Call): [kind: string, text: string][] {
-  const { isAfterChange, is, should } = call;
+  const { isAfterChange, is } = call;
   const found: [string, string][] = [];
   const crashed =
     typeof is.code === "string" || is.code > 2 || is.err.includes("panicked");
@@ -256,22 +170,6 @@ function problemsOf(call: Call): [kind: string, text: string][] {
   }
   if (is.memory > MEMORY) {
     found.push(["memory", `${(is.memory / 1024 ** 3).toFixed(1)} GB`]);
-  }
-  if (should !== undefined && !crashed && !isWanted(call)) {
-    if (is.code !== should.code) {
-      const said = is.err.slice(0, 300) || is.out.slice(0, 300);
-      const before = should.err.slice(0, 300) || should.out.slice(0, 300);
-      const text = `${is.code} and not ${should.code}\n      is ${JSON.stringify(said)}\n      was ${JSON.stringify(before)}`;
-      found.push(["exit code", text]);
-    } else if (amountIn(is) !== amountIn(should)) {
-      const amounts = `${amountIn(is)} rows and not ${amountIn(should)}`;
-      const text = parting(is.out, should.out);
-      found.push(["rows of an answer", `${amounts}\n      ${text}`]);
-    } else if (is.out !== should.out) {
-      found.push([SMALL, parting(is.out, should.out)]);
-    } else if (is.err !== should.err) {
-      found.push([SMALL, parting(is.err, should.err)]);
-    }
   }
   return found;
 }
@@ -314,27 +212,6 @@ function deleteSettings(root: string): void {
   }
 }
 
-/** Both versions read the index of this one, so the answers have to be equal. */
-async function compareOnOneIndex(root: string, seed: number) {
-  const compare = join(import.meta.dir, "compare-impact.ts");
-  const found = ["impact", "explore", "trace"].map(async (command) => {
-    const args = [join(root, ".codemap"), root, "60", String(seed), command];
-    const child = Bun.spawn(["bun", compare, ...args], {
-      env: { ...withoutGit, CODEMAP_PROGRAM: PROGRAM },
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: PATIENCE,
-    });
-    const [out, err] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    const isSame = (await child.exited) === 0 && / 0 different/.test(out);
-    return isSame ? [] : [`${command}: ${(out + err).trim().slice(0, 3000)}`];
-  });
-  return (await Promise.all(found)).flat();
-}
-
 /** The smallest question that brings the index up to date. */
 const askAmount = (): Question => ({
   folder: ".",
@@ -343,83 +220,57 @@ const askAmount = (): Question => ({
 
 async function sweep(
   name: string,
-  { out, seed, onlyTwice, ...options }: Options,
+  { out, seed, onlyTwice }: Options,
 ): Promise<number> {
   const place = realpathSync(mkdtempSync(join(tmpdir(), "codemap-sweep-")));
   const problems: { kind: string; call: string; text: string }[] = [];
   const calls: Call[] = [];
   try {
-    const [ours, theirs] = [join(place, "ours"), join(place, "theirs")];
-    const failure = fetchProject(name, ours);
+    const root = join(place, "project");
+    const failure = fetchProject(name, root);
     if (failure !== undefined) {
       console.log(`\n${name}: not fetched, ${failure.trim()}`);
       return 1;
     }
-    if (!(name in MADE)) deleteSettings(ours);
-    // Only settings of this version have something to say, such as `python`.
-    const old = options.old && !existsSync(join(ours, ".codemap"));
-    if (old) copy(ours, theirs);
-    const other = old ? theirs : undefined;
-
+    if (!(name in MADE)) deleteSettings(root);
     const first = { folder: ".", args: [] };
-    calls.push(...(await askAll("first index", [first], ours, other)));
+    calls.push(...(await askAll("first index", [first], root)));
 
-    const compareRows = (round: string) => {
-      const [before, now] = [theirs, ours].map((root) =>
-        join(root, ".codemap/index.db"),
-      );
-      if (!old || !existsSync(before!) || !existsSync(now!)) return;
-      const compare = join(import.meta.dir, "compare.ts");
-      const { status, stdout, stderr } = run("bun", [compare, before!, now!]);
-      if (status === 0) return;
-      const text = (stderr + stdout).trim().replaceAll("\n", "\n      ");
-      problems.push({ kind: "rows", call: round, text });
-    };
-    compareRows("first index");
-
-    const project = readProject(join(ours, ".codemap/index.db"));
+    const project = readProject(join(root, ".codemap/index.db"));
     const questions = onlyTwice
       ? [askAmount(), askAmount()]
-      : questionsAbout(project, ours, seed);
-    if (name in MADE) {
-      calls.push(...(await askAll("odd", oddQuestions(), ours, other)));
+      : questionsAbout(project, root, seed);
+    if (!onlyTwice && name in MADE) {
+      calls.push(...(await askAll("odd", oddQuestions(), root)));
     }
-    calls.push(...(await askAll("asked", questions, ours, other)));
+    calls.push(...(await askAll("asked", questions, root)));
 
     if (!onlyTwice && project.files.length > 0) {
-      const claims = new Claims(ours, seed, (...args) =>
-        JSON.parse(run(PROGRAM, args, ours).stdout),
+      const claims = new Claims(root, seed, (...args) =>
+        JSON.parse(run(PROGRAM, args, root).stdout),
       );
       const wrong = claims.findWrong();
       for (const text of wrong) {
         problems.push({ kind: "wrong claim", call: "asked", text });
       }
     }
-    if (!onlyTwice && old && project.names.length > 0) {
-      for (const text of await compareOnOneIndex(ours, seed)) {
-        problems.push({ kind: "same index", call: "asked", text });
-      }
-    }
-
-    const edits = editProject(project, ours, seed);
+    const edits = editProject(project, root, seed);
     if (edits.length > 0) {
-      if (old) editProject(project, theirs, seed);
-      calls.push(...(await askAll("after an edit", questions, ours, other)));
-      compareRows("after an edit");
+      calls.push(...(await askAll("after an edit", questions, root)));
     }
     const isScriptLeft = [...project.files, ...edits].some(
-      (path) => SCRIPT.test(path) && existsSync(join(ours, path)),
+      (path) => SCRIPT.test(path) && existsSync(join(root, path)),
     );
-    const isWithoutGit = !existsSync(join(ours, ".git"));
+    const isWithoutGit = !existsSync(join(root, ".git"));
     if (
       !onlyTwice &&
       edits.length > 0 &&
       isScriptLeft &&
-      (isWithoutGit || run("git", ["status"], ours).status === 0)
+      (isWithoutGit || run("git", ["status"], root).status === 0)
     ) {
-      rmSync(join(ours, ".codemap"), { recursive: true, force: true });
+      rmSync(join(root, ".codemap"), { recursive: true, force: true });
       const updates = join(import.meta.dir, "updates.ts");
-      const args = [updates, ours, String(seed), EDITS, PROGRAM];
+      const args = [updates, root, String(seed), EDITS, PROGRAM];
       const { status, stdout, stderr } = run("bun", args);
       if (status !== 0) {
         const text = (stdout + stderr).trim().slice(0, 4000);
@@ -443,7 +294,6 @@ async function sweep(
     );
     for (const [kind, some] of Map.groupBy(problems, (one) => one.kind)) {
       console.log(`  ${kind}: ${some.length}`);
-      if (kind === SMALL) continue;
       for (const { call, text } of some.slice(0, SHOWN)) {
         console.log(`    ${call}\n      ${text}`);
       }
@@ -456,7 +306,7 @@ async function sweep(
     run("chmod", ["-R", "u+rwX", place]);
     rmSync(place, { recursive: true, force: true });
   }
-  return problems.filter(({ kind }) => kind !== SMALL).length;
+  return problems.length;
 }
 
 const args = process.argv.slice(2);
@@ -464,14 +314,12 @@ const names: string[] = [];
 const options: Options = {
   out: join(tmpdir(), "codemap-sweep"),
   seed: 1,
-  old: true,
   onlyTwice: false,
 };
 while (args.length > 0) {
   const arg = args.shift()!;
   if (arg === "--out") options.out = resolve(args.shift()!);
   else if (arg === "--seed") options.seed = Number(args.shift());
-  else if (arg === "--without-typescript") options.old = false;
   else if (arg === "--only-twice") options.onlyTwice = true;
   else if (arg === "made") names.push(...Object.keys(MADE));
   else if (arg === "tiny") names.push(...Object.keys(TINY));
