@@ -100,6 +100,7 @@ impl<'a> Walk<'a> {
             is_method: false,
             scope: Some(around.scope),
             receiver: None,
+            is_constructor: false,
             is_fixture: true,
         };
         self.facts.calls.push(call);

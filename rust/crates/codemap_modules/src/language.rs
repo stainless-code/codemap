@@ -131,8 +131,17 @@ pub static GO: Language = Language {
     has_edges_from_names: false,
 };
 
+pub static JAVA: Language = Language {
+    name: "java",
+    has: |path| codemap_text::has_java_ending(path),
+    is_manifest: |_| false,
+    what_counts: |_, _| String::new(),
+    resolves_while_reading: false,
+    has_edges_from_names: false,
+};
+
 /// All of them, whatever a project asks for.
-pub(crate) static LANGUAGES: [&Language; 3] = [&PYTHON, &GO, &RUST];
+pub(crate) static LANGUAGES: [&Language; 4] = [&PYTHON, &GO, &RUST, &JAVA];
 
 impl PartialEq for Language {
     fn eq(&self, other: &Self) -> bool {

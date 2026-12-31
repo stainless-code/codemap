@@ -248,7 +248,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
         let class = &facts.symbols[base.class];
         let body = class.class_scope.unwrap_or(0);
         let child = (class.name, class.kind, class.line_start, class.scope, body);
-        (child, "extends", base.name, base.qualified, base.type_args)
+        (child, base.relation, base.name, base.qualified, base.type_args)
     });
     let implementations = facts.implementations.iter().map(|one| {
         let kind = one.symbol.map_or("impl", |symbol| facts.symbols[symbol].kind);
@@ -284,8 +284,7 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &call.end,
             &call.args.map(count),
             &call.is_method,
-            // A call of a class looks like one of a function.
-            &false,
+            &call.is_constructor,
             &false,
             &false,
             &Cell::Fixed(if call.is_fixture { "fixture" } else { "ast" }),
