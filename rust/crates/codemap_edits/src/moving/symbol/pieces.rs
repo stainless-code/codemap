@@ -157,7 +157,7 @@ pub(super) fn with_empty_lines(text: &str, gone: Range<usize>) -> Range<usize> {
 }
 
 /// With the spaces in front of it. Nothing if something else comes first.
-fn line_break(text: &str) -> usize {
+pub(super) fn line_break(text: &str) -> usize {
     let line = text.find('\n').map_or(text.len(), |end| end + 1);
     if is_blank(&text[..line]) { line } else { 0 }
 }

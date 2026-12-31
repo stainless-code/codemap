@@ -349,7 +349,7 @@ fn a_type_that_a_decorator_reads_is_a_value() {
         ("src/tools.ts", "export const injectable = (it: unknown): void => void it;\n"),
         (
             "src/a.ts",
-            "import { injectable } from \"./tools\";\n\nexport class Tracker {}\nexport class Plain {}\n\n@injectable\nexport class Service {\n  constructor(readonly tracker: Tracker, plain?: Plain | null) {\n    void plain;\n  }\n}\n",
+            "import { injectable } from \"./tools\";\n\nexport class Tracker {}\nexport class Plain {}\n\n@injectable\nexport class Service {\n  constructor(readonly tracker: Tracker, plain?: Plain | null) {\n    void plain;\n  }\n}\nconst field = (_it: unknown): any => () => {};\nconst label = 1;\nexport class Other {\n  @field(label) save() {}\n}\n",
         ),
     ];
     let config = tsconfig(
@@ -366,6 +366,9 @@ fn a_type_that_a_decorator_reads_is_a_value() {
     let back = done.check_symbol(&["src/new.ts#Tracker", "src/a.ts"]).project;
     let text = back.read("src/a.ts");
     assert!(text.find("class Tracker") < text.find("class Service"), "{text}");
+    let label = back.check_symbol(&["src/a.ts#label", "src/late.ts"]).project;
+    let text = label.check_symbol(&["src/late.ts#label", "src/a.ts"]).project.read("src/a.ts");
+    assert!(text.find("const label") < text.find("class Other"), "{text}");
 }
 
 #[test]
@@ -744,6 +747,62 @@ fn an_import_that_leaves_its_package_is_named() {
             "packages/two/there.js: dep (no package.json around the new place names dep)",
         ]
     );
+}
+
+#[test]
+fn what_a_published_package_offers_is_named() {
+    let files = [
+        (
+            "package.json",
+            "{ \"name\": \"prices\", \"version\": \"1.0.0\", \"type\": \"module\", \"exports\": { \"./a\": \"./a.js\" } }\n",
+        ),
+        ("a.js", "export const one = 1;\nexport const two = 2;\n"),
+    ];
+    let moved = Project::new(&files).check_symbol(&["a.js#one", "new.js"]);
+    assert_eq!(
+        moved.left_alone(),
+        [
+            "package.json: prices/a (a.js is an entry of this package, so others may import one from it. --keep-export keeps that working)"
+        ]
+    );
+    let moved = Project::new(&files).check_symbol(&["a.js#one", "new.js", "--keep-export"]);
+    assert_eq!(moved.left_alone(), [""; 0]);
+    // The code comes back to the line where it was handed on.
+    assert_eq!(
+        moved.project.read("a.js"),
+        "export { one } from \"./new.js\";\n\nexport const two = 2;\n"
+    );
+    let back = moved.project.check_symbol(&["new.js#one", "a.js"]);
+    assert_eq!(back.project.read("a.js"), "export const two = 2;\n\nexport const one = 1;\n");
+}
+
+#[test]
+fn a_package_that_names_its_files_one_by_one_needs_a_new_name() {
+    let files = [
+        ("package.json", "{ \"workspaces\": [\"packages/*\"] }\n"),
+        (
+            "packages/ui/package.json",
+            "{ \"name\": \"ui\", \"private\": true, \"exports\": { \"./button\": \"./button.js\" } }\n",
+        ),
+        ("packages/ui/button.js", "\"use client\";\n\nexport const button = () => 1;\n"),
+        (
+            "packages/web/package.json",
+            "{ \"name\": \"web\", \"dependencies\": { \"ui\": \"*\" } }\n",
+        ),
+        ("packages/web/page.js", "import { button } from \"ui/button\";\n\nbutton();\n"),
+    ];
+    let project = Project::new(&files);
+    assert_eq!(
+        project.refuses(&["packages/ui/button.js#button", "packages/ui/new.js"]),
+        "not everybody can follow. packages/web/page.js imports \"ui/button\", and for packages/ui/new.js a package.json would need such a name too. With --keep-export, the old file still exports it, and these places stay as they are."
+    );
+    let kept = ["packages/ui/button.js#button", "packages/ui/new.js", "--keep-export"];
+    let project = project.check_symbol(&kept).project;
+    assert_eq!(project.read("packages/web/page.js"), files[4].1);
+    let handed_on = "\"use client\";\n\nexport { button } from \"./new.js\";\n";
+    assert_eq!(project.read("packages/ui/button.js"), handed_on);
+    let back = project.check_symbol(&["packages/ui/new.js#button", "packages/ui/button.js"]);
+    assert_eq!(back.project.read("packages/ui/button.js"), files[2].1);
 }
 
 #[test]

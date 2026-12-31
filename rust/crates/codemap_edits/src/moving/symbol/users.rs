@@ -451,7 +451,7 @@ impl Users<'_> {
         }
     }
 
-    fn list(&self) -> String {
+    pub(super) fn list(&self) -> String {
         let names: Vec<&str> = self.exported.iter().map(|it| &*it.name).collect();
         names.join(", ")
     }

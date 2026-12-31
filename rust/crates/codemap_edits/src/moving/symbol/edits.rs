@@ -6,7 +6,7 @@ use codemap_js::Lines;
 use codemap_js::oxc::span::Span;
 use codemap_text::count;
 
-use super::pieces::{is_blank, with_empty_lines};
+use super::pieces::with_empty_lines;
 use crate::apply::with_edits;
 use crate::line_edits::Claim;
 
@@ -36,23 +36,28 @@ impl Edits {
                 && is_line_start(claim.place.end)
         });
         gone.sort_by_key(|claim| claim.place.start);
-        gone.dedup_by(|next, claim| {
-            // Two that only empty lines keep apart are one gap.
-            let between = claim.place.end..=next.place.start;
-            let is_one = !rest.iter().any(|other| between.contains(&other.place.start))
-                && is_blank(&text[claim.place.end..next.place.start])
-                && (claim.place.end == next.place.start || is_beside_space(text, claim, next));
-            if is_one {
-                claim.place.end = next.place.end;
+        let is_new_text_in = |place: &Range<usize>| {
+            rest.iter().any(|it| it.place.start <= place.end && place.start <= it.place.end)
+        };
+        // Two gaps that grow together can take one more empty line along.
+        loop {
+            let before = gone.clone();
+            for claim in gone.iter_mut().filter(|claim| !is_new_text_in(&claim.place)) {
+                let wider = with_empty_lines(text, claim.place.clone());
+                if !is_new_text_in(&wider) {
+                    claim.place = wider;
+                }
             }
-            is_one
-        });
-        for claim in &mut gone {
-            let is_new_text = |other: &Claim| {
-                other.place.start <= claim.place.end && claim.place.start <= other.place.end
-            };
-            if !rest.iter().any(is_new_text) {
-                claim.place = with_empty_lines(text, claim.place.clone());
+            gone.dedup_by(|next, claim| {
+                let is_one = next.place.start <= claim.place.end
+                    && !is_new_text_in(&(claim.place.end..claim.place.end));
+                if is_one {
+                    claim.place.end = claim.place.end.max(next.place.end);
+                }
+                is_one
+            });
+            if gone == before {
+                break;
             }
         }
         self.0 = rest;
@@ -102,13 +107,6 @@ impl Edits {
     }
 }
 
-/// Whether an empty line is left above or below, once both have gone.
-fn is_beside_space(text: &str, first: &Claim, second: &Claim) -> bool {
-    let around = first.place.start..second.place.end;
-    let below = text[around.end..].split('\n').next().unwrap_or_default();
-    is_blank(below) || with_empty_lines(text, around.clone()) != around || around.start == 0
-}
-
 pub(super) const fn range(span: Span) -> Range<usize> {
     span.start as usize..span.end as usize
 }
@@ -156,6 +154,7 @@ mod tests {
             (&["a", "-b", "", "-c", "", "d"], "a\n\nd\n"),
             (&["a", "-b", "", "-c", "d"], "a\n\nd\n"),
             (&["-a", "", "-b", "", "-c", "", "d"], "d\n"),
+            (&["a", "", "-b", "", "-c", "-d", "", "-e"], "a\n"),
             (&["-a", "", "-b"], ""),
             (&["a", "", "-b", "", "-c"], "a\n"),
         ] {

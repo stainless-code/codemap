@@ -18,7 +18,7 @@ use super::links::{
     lists_of,
 };
 use super::names::Names;
-use super::pieces::{line_start, pieces_of, settings_of};
+use super::pieces::{line_break, line_start, pieces_of, settings_of};
 use super::plan::Plan;
 use super::source::{Leaving, check_module};
 use crate::Problem;
@@ -334,9 +334,17 @@ impl Arriving {
             edits.insert(place, format!("{moved}{end}{end}"));
         } else {
             let last = js::trim_end(text).len();
-            let before = if last == 0 { String::new() } else { end.repeat(2) };
-            let after = if last == text.len() { end } else { "" };
-            edits.insert(last, format!("{before}{moved}{after}"));
+            let last = last + line_break(&text[last..]);
+            // An import that goes can be the last line.
+            let above = edits.text_at(text, 0..last);
+            let before = match js::trim_end(&above).len() {
+                0 => String::new(),
+                stays => {
+                    let lines = above[stays..].matches('\n').count();
+                    end.repeat(2_usize.saturating_sub(lines))
+                }
+            };
+            edits.insert(last, format!("{before}{moved}{end}"));
         }
         Ok(Arrived { edits, added: added.into_iter().map(|text| (at, text)).collect() })
     }

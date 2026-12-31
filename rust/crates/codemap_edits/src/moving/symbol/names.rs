@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::path::Path;
 
 use codemap_modules::paths::{folder_of, join, name_of};
-use codemap_modules::{Example, ImportKind, Modules, split_ending};
+use codemap_modules::{Example, ImportKind, Modules, Unnamed, split_ending};
 use codemap_project::paths::{resolve, way};
 
 use super::super::mentions::is_code;
@@ -48,16 +48,30 @@ impl Names<'_> {
         kind: ImportKind,
     ) -> Result<String, String> {
         let like = |example: Example| self.modules.name_like(example, file, target, kind).ok();
-        if let Some(name) = example.and_then(like) {
-            return Ok(name);
+        if let Some(example) = example {
+            let found = self.modules.name_like(example, file, target, kind);
+            // A way through the folders into another package is no answer to that.
+            let is_far = self.modules.package_folder(file) != self.modules.package_folder(target);
+            match found {
+                Ok(name) => return Ok(name),
+                Err(Unnamed::Fixed) if is_far => {
+                    return Err(format!(
+                        "{file} imports \"{}\", and for {target} a package.json would need such a name too",
+                        example.specifier
+                    ));
+                }
+                Err(_) => {}
+            }
         }
         let others = self.examples(file, target);
         let others =
             others.iter().map(|(file, specifier, target)| Example { file, specifier, target });
-        // A project without a single import has no style yet.
-        let stem = |path: &str| split_ending(path).0.to_owned();
-        let own =
-            [stem(file), format!("{}.js", stem(file))].map(|path| format!("./{}", name_of(&path)));
+        // A project without a single import has no style yet. Node needs the ending.
+        let (stem, ending) = split_ending(name_of(file));
+        let mut own = [format!("./{stem}"), format!("./{stem}.js")];
+        if ending.ends_with("js") {
+            own.reverse();
+        }
         let own = own.iter().map(|specifier| Example { file, specifier, target: file });
         others
             .chain(own)

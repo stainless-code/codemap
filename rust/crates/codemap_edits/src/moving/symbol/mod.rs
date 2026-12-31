@@ -125,6 +125,9 @@ pub(super) fn move_symbols(
     let sides = Sides { names: &names, plan: &plan, leaving: &leaving, target: target.as_ref() };
     left_alone.extend(loading::check(&ask, &plan, &sides, &added, &removed)?);
     left_alone.extend(computed(&leaving, &plan));
+    if !keeps_export && !users.exported.is_empty() {
+        left_alone.extend(published(&ask, &plan, &users.list()));
+    }
     left_alone.extend(mentions::find(config, &root, &plan, &left_alone)?);
 
     let conflicts = conflicts_of(&ask, &texts);
@@ -340,6 +343,27 @@ fn computed(leaving: &Leaving, plan: &Plan) -> Vec<LeftAlone> {
             reason: format!("it runs when this file loads now, not {}", plan.from),
         })
         .collect()
+}
+
+/// Nobody here sees who imports a name from a published package.
+fn published(ask: &Ask, plan: &Plan, names: &str) -> Vec<LeftAlone> {
+    let from = &plan.from;
+    ask.list(
+        "SELECT DISTINCT declared_in, package_name || ltrim(subpath, '.') FROM package_entries
+         WHERE file_path = ? AND kind = 'export' AND is_private = 0
+           AND package_name <> '' AND subpath IS NOT NULL",
+        [from],
+        |row| {
+            Ok(LeftAlone {
+                file_path: row.get(0)?,
+                line_start: 1,
+                text: row.get(1)?,
+                reason: format!(
+                    "{from} is an entry of this package, so others may import {names} from it. --keep-export keeps that working"
+                ),
+            })
+        },
+    )
 }
 
 fn conflicts_of(ask: &Ask, texts: &[(&Changed, String)]) -> Vec<Conflict> {

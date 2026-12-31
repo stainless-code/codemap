@@ -305,20 +305,27 @@ fn is_metadata(nodes: &AstNodes, id: NodeId) -> bool {
         )
 }
 
-/// Whether the node is in a function that isn't called right there.
+/// Whether the node is in a function that isn't called right there. A decorator
+/// runs with its class, also at a method.
 fn waits_for_a_call(nodes: &AstNodes, id: NodeId, place: Span) -> bool {
+    let mut is_in_decorator = false;
     nodes.ancestors(id).any(|node| {
         match node.kind() {
+            AstKind::Decorator(_) => is_in_decorator = true,
+            AstKind::Class(_) => is_in_decorator = false,
+            _ if is_in_decorator => {}
             AstKind::Function(_) | AstKind::ArrowFunctionExpression(_) => {
-                !is_called_at_once(nodes, node.id())
+                return !is_called_at_once(nodes, node.id());
             }
             // The field of an object, not of the class itself.
             AstKind::PropertyDefinition(field) => {
                 let value = field.value.as_ref().map(GetSpan::span);
-                !field.r#static && value.is_some_and(|value| value.contains_inclusive(place))
+                return !field.r#static
+                    && value.is_some_and(|value| value.contains_inclusive(place));
             }
-            _ => false,
+            _ => {}
         }
+        false
     })
 }
 
