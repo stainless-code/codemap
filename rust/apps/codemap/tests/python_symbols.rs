@@ -645,3 +645,26 @@ fn a_test_that_puts_something_else_into_the_old_file_is_named() {
         ]
     );
 }
+
+/// Sphinx shows only the end of a name with `~` in front. A docstring has such names too.
+#[test]
+fn a_moved_module_is_named_in_the_docs() {
+    let project = Project::new(&[
+        (".codemap/config.json", "{ \"python\": true }"),
+        ("app/__init__.py", ""),
+        ("app/words.py", "def told():\n    pass\n"),
+        ("app/use.py", "\"\"\"See :func:`~app.words.told`.\"\"\"\nfrom app.words import told\n"),
+        (
+            "docs/how.rst",
+            "Call :func:`app.words.told`,\nor :func:`~app.words.told`,\nin ~app.words.told.\n",
+        ),
+    ]);
+    let answer = project.json(&["move", "--dry-run", "--json", "app/words.py", "app/texts.py"]);
+    let places: Vec<String> = answer["left_alone"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| format!("{}:{}", it["file_path"].as_str().unwrap(), it["line_start"]))
+        .collect();
+    assert_eq!(places, ["app/use.py:1", "docs/how.rst:1", "docs/how.rst:2"], "{answer}");
+}
