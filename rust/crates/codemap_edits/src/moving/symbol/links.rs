@@ -10,6 +10,7 @@ use codemap_js::oxc::ast::ast::{
 };
 use codemap_js::oxc::semantic::SymbolId;
 use codemap_js::oxc::span::GetSpan;
+use codemap_js::oxc::syntax::identifier::is_identifier_name;
 use codemap_js::{Allocator, string};
 use codemap_text::js;
 
@@ -159,7 +160,10 @@ fn link_of(arena: &Allocator, code: &Code, at: usize, statement: &Statement) -> 
     let link =
         |way, kind: ImportOrExportKind, source: &StringLiteral, with: Option<&WithClause>| {
             let place = range(code.statements[at]);
-            let attributes = with.map(|with| format!(" {}", with.span.source_text(code.text())));
+            // With the word in front of the brackets, `with` or `assert`.
+            let attributes = with.map(|with| {
+                code.text()[source.span.end as usize..with.span.end as usize].to_owned()
+            });
             Link {
                 way,
                 names: Vec::new(),
@@ -233,6 +237,10 @@ impl Name {
 }
 
 impl Link {
+    fn quote(&self, text: &str) -> char {
+        text[self.module_place.start..].chars().next().unwrap_or('"')
+    }
+
     /// The names as a wish for the same names of another module.
     pub(super) fn wanted(&self, name: &Name, module: &str) -> Wanted {
         Wanted {
@@ -344,7 +352,8 @@ impl Open<'_> {
     }
 
     fn extend(&self, wanted: &[&Wanted], text: &str, edits: &mut Edits) {
-        let names: Vec<_> = wanted.iter().map(|one| one.text(self.link.is_type)).collect();
+        let names: Vec<_> =
+            wanted.iter().map(|one| one.text(self.link.is_type, self.link.quote(text))).collect();
         let Some(last) = self.stays().next_back() else { return };
         if !last.is_named() {
             edits.insert(last.place.end, format!(", {{ {} }}", names.join(", ")));
@@ -366,15 +375,25 @@ impl Wanted {
     }
 
     /// `is_in_types`: the statement says already that it is about types.
-    fn text(&self, is_in_types: bool) -> String {
+    fn text(&self, is_in_types: bool, quote: char) -> String {
         let word = if self.is_type && !is_in_types { "type " } else { "" };
+        let own = spelled(&self.own, quote);
         match &self.taken {
-            Taken::Default => self.own.clone(),
-            Taken::All => format!("* as {}", self.own),
-            Taken::Name(name) if *name == self.own => format!("{word}{name}"),
-            Taken::Name(name) => format!("{word}{name} as {}", self.own),
+            Taken::Default => own,
+            Taken::All => format!("* as {own}"),
+            Taken::Name(name) if *name == self.own => format!("{word}{own}"),
+            Taken::Name(name) => format!("{word}{} as {own}", spelled(name, quote)),
         }
     }
+}
+
+/// `export { a as "a-b" }`: any text can be a name for others.
+fn spelled(name: &str, quote: char) -> String {
+    if is_identifier_name(name) {
+        return name.to_owned();
+    }
+    let escaped = name.replace('\\', "\\\\").replace(quote, &format!("\\{quote}"));
+    format!("{quote}{escaped}{quote}")
 }
 
 impl Style {
@@ -433,8 +452,10 @@ impl Style {
             .iter()
             .copied()
             .partition(|wanted: &&Wanted| matches!(wanted.taken, Taken::Name(_)));
-        let others: Vec<String> = others.iter().map(|wanted| wanted.text(is_type)).collect();
-        let named: Vec<String> = named.iter().map(|wanted| wanted.text(is_type)).collect();
+        let others: Vec<String> =
+            others.iter().map(|wanted| wanted.text(is_type, self.quote)).collect();
+        let named: Vec<String> =
+            named.iter().map(|wanted| wanted.text(is_type, self.quote)).collect();
         let (quote, end) = (self.quote, if self.has_semicolon { ";" } else { "" });
         let Wanted { module, attributes, note, .. } = first;
         let note = if note.is_empty() { String::new() } else { format!("{note}{}", self.line_end) };
@@ -455,9 +476,10 @@ impl Style {
     }
 
     /// `export { a as b };`
-    pub(super) fn own_exports(self, names: &[String]) -> String {
+    pub(super) fn own_exports(self, wanted: &[Wanted]) -> String {
         let space = if self.has_spaces { " " } else { "" };
         let end = if self.has_semicolon { ";" } else { "" };
+        let names: Vec<String> = wanted.iter().map(|one| one.text(false, self.quote)).collect();
         format!("export {{{space}{}{space}}}{end}", names.join(", "))
     }
 

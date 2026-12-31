@@ -30,10 +30,12 @@ pub(super) struct Use<'a> {
     pub(super) is_export: bool,
 }
 
-/// `a.name`, or `a` alone.
-pub(super) struct Member<'a> {
-    pub(super) name: Option<&'a str>,
-    pub(super) span: Span,
+/// What JSX a piece of code has.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct JsxIn {
+    pub(super) has_any: bool,
+    /// `<></>`, which becomes a call with one more name.
+    pub(super) has_fragment: bool,
 }
 
 pub(super) struct Code<'s, 'a> {
@@ -144,29 +146,29 @@ impl<'s, 'a> Code<'s, 'a> {
         kinds.filter(|kind| place.contains_inclusive(kind.span())).find(is_it)
     }
 
-    /// What the code takes from the object that it calls by this name.
-    pub(super) fn members_of(&self, symbol: SymbolId) -> Vec<Member<'a>> {
-        let nodes = self.semantic.nodes();
-        let mut members = Vec::new();
-        for node in nodes.iter() {
-            let AstKind::IdentifierReference(it) = node.kind() else { continue };
-            let reference = self.semantic.scoping().get_reference(it.reference_id());
-            if reference.symbol_id() != Some(symbol) {
-                continue;
-            }
-            let name = match nodes.parent_kind(node.id()) {
-                AstKind::StaticMemberExpression(member) => Some(member.property.name.as_str()),
-                AstKind::JSXMemberExpression(member) => Some(member.property.name.as_str()),
-                AstKind::TSQualifiedName(name) => Some(name.right.name.as_str()),
-                _ => None,
-            };
-            members.push(Member { name, span: it.span });
+    pub(super) fn jsx_in(&self, place: Span) -> JsxIn {
+        JsxIn {
+            has_any: self.first_jsx(place).is_some(),
+            has_fragment: self.has(place, |kind| matches!(kind, AstKind::JSXFragment(_))),
         }
-        members
     }
 
-    pub(super) fn has_jsx(&self, place: Span) -> bool {
-        self.has(place, |kind| matches!(kind, AstKind::JSXElement(_) | AstKind::JSXFragment(_)))
+    pub(super) fn first_jsx(&self, place: Span) -> Option<Span> {
+        self.find_node(place, |kind| {
+            matches!(kind, AstKind::JSXElement(_) | AstKind::JSXFragment(_))
+        })
+    }
+
+    /// All comments at the top, where a pragma can stand.
+    pub(super) fn comments_at_top(&self) -> String {
+        let first = self.statements.first().map_or(u32::MAX, |first| first.start);
+        let comments = self.program().comments.iter().filter(|it| it.span.start < first);
+        let texts: Vec<_> = comments.map(|it| it.content_span().source_text(self.text())).collect();
+        texts.join("\n")
+    }
+
+    pub(super) const fn semantic(&self) -> &Semantic<'a> {
+        &self.semantic
     }
 
     /// A `this` that no function and no class has as its own.
@@ -238,29 +240,52 @@ impl<'s, 'a> Code<'s, 'a> {
 
     /// Everything in the file that may be read while it loads: what its statements
     /// use, and what the functions use that they may call.
-    pub(super) fn needed_while_loading(
-        &self,
-        is_left_out: impl Fn(usize) -> bool,
-    ) -> Vec<&Use<'a>> {
-        let values = || self.uses.iter().filter(|it| !it.is_type && !it.is_export);
+    pub(super) fn needed_while_loading(&self, takes_part: impl Fn(usize) -> bool) -> Vec<&Use<'a>> {
+        let first = self.values().filter(|it| it.is_while_loading && takes_part(it.statement));
+        self.with_calls(first.collect())
+    }
+
+    /// What a call of these functions may read.
+    pub(super) fn needed_by(&self, symbols: &[SymbolId]) -> Vec<&Use<'a>> {
+        let statements: Vec<usize> =
+            symbols.iter().flat_map(|symbol| self.statements_of(*symbol)).collect();
+        let inner = self.values().filter(|it| statements.contains(&it.statement));
+        self.with_calls(inner.collect())
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Use<'a>> {
+        self.uses.iter().filter(|it| !it.is_type && !it.is_export)
+    }
+
+    fn with_calls<'u>(&'u self, mut needed: Vec<&'u Use<'a>>) -> Vec<&'u Use<'a>> {
         let behind = |it: &&Use| -> Vec<usize> {
             let own = it.symbol.filter(|symbol| !self.is_import(*symbol));
             own.map_or_else(Vec::new, |symbol| self.statements_of(symbol))
         };
-        let mut needed: Vec<&Use> =
-            values().filter(|it| it.is_while_loading && !is_left_out(it.statement)).collect();
         let mut open: Vec<usize> = needed.iter().flat_map(behind).collect();
         let mut called = vec![false; self.statements.len()];
         while let Some(statement) = open.pop() {
             if std::mem::replace(&mut called[statement], true) {
                 continue;
             }
-            let inner = values().filter(|it| it.statement == statement && !it.is_while_loading);
+            let inner =
+                self.values().filter(|it| it.statement == statement && !it.is_while_loading);
             let inner: Vec<&Use> = inner.collect();
             open.extend(inner.iter().flat_map(behind));
             needed.extend(inner);
         }
         needed
+    }
+
+    /// The first statement that reads one of these while the file loads, also
+    /// through a function that it may call.
+    pub(super) fn first_reader(&self, symbols: &[SymbolId]) -> Option<usize> {
+        if symbols.is_empty() {
+            return None;
+        }
+        let is_it = |it: &&Use| it.symbol.is_some_and(|own| symbols.contains(&own));
+        (0..self.statements.len())
+            .find(|at| self.needed_while_loading(|own| own == *at).iter().any(is_it))
     }
 }
 

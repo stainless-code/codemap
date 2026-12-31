@@ -100,9 +100,9 @@ This works in TypeScript and JavaScript files with `import` and `export`. Vue, S
 **When it says no,** nothing is written, and the output has the reason:
 
 - **Only the moved code uses a helper.** The output has the finished command that moves both: `codemap move src/a.ts#parsePrice,toCents src/price.ts`.
-- **Something would mean something else there:** a name that the other file already has, `this` of the file, `import.meta.url`, or another `"use client"`.
+- **Something would mean something else there:** a name that the other file already has, `this` of the file, `import.meta.url`, another `"use client"` or another `@jsx`. JSX itself needs a `.tsx` file.
 - **A value would be missing while the files load,** because both would import each other.
-- **A place can't follow,** such as `import * as a` with `a.parsePrice`. With `--keep-export` the old file still exports the name, and such places stay as they are.
+- **A place can't follow,** such as `import * as a` with `a.parsePrice`, or a `declare module "./a"` that adds to other types too. With `--keep-export` the old file still exports the name, and such places stay as they are.
 - **It is a default export,** or one of several in `const a = 1, b = 2`.
 
 **What it lists for you to check:** a call that runs when the new file loads now, two files that import each other from now on, mocks of the old file in tests, an entry of your published package that loses the name, and texts that name the function together with its old file.

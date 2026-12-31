@@ -5,23 +5,23 @@ use codemap_js::oxc::ast::AstKind;
 use codemap_js::oxc::semantic::SymbolId;
 use codemap_js::oxc::span::Span;
 use codemap_modules::paths::folder_of;
-use codemap_modules::{Example, ImportKind};
+use codemap_modules::{Example, ImportKind, split_ending};
 use codemap_text::{count, js};
 
 use super::super::answer::LeftAlone;
 use super::super::mentions::is_code;
 use super::super::plan::refuse;
-use super::code::{Code, Use};
+use super::code::{Code, JsxIn, Use};
 use super::edits::{Edits, range};
 use super::links::{
-    Link, Name, Open, Style, Taken, Wanted, Way, extend, insert_behind, line_end_of, links_of,
-    lists_of,
+    Link, Name, Open, Style, Taken, Wanted, Way, extend, insert_behind, links_of, lists_of,
 };
 use super::names::Names;
 use super::pieces::{line_break, line_start, pieces_of, settings_of};
 use super::plan::Plan;
 use super::source::{Leaving, check_module};
 use crate::Problem;
+use crate::jsx::{self, Calls};
 use crate::module_names::{By, names_in_code, names_in_comments};
 
 /// A file that is there already.
@@ -37,7 +37,7 @@ pub(super) struct Arriving {
     inner: Edits,
     pub(super) wanted: Vec<Wanted>,
     /// `export { a as b }`
-    aliases: Vec<String>,
+    aliases: Vec<Wanted>,
     /// What stays in the old file, is needed at the new place, and isn't exported yet.
     pub(super) to_export: Vec<SymbolId>,
     pub(super) doubts: Vec<LeftAlone>,
@@ -87,10 +87,10 @@ impl Arriving {
         plan: &Plan,
         leaving: &Leaving,
     ) -> Result<(), Problem> {
-        let jsx = JsxNeeds::of(names, plan, leaving);
+        let jsx = JsxNeeds::of(names, leaving);
         for link in leaving.links.iter().filter(|link| link.way == Way::Import) {
             let is_needed = |symbol: Option<SymbolId>, own: &str| {
-                leaving.uses().any(|it| it.symbol == symbol) || jsx.moved_code_needs(own)
+                leaving.uses().any(|it| it.symbol == symbol) || jsx.needs(jsx.in_moved_code, own)
             };
             let needed: Vec<_> =
                 link.names.iter().filter(|name| is_needed(name.symbol, &name.own)).collect();
@@ -140,9 +140,13 @@ impl Arriving {
         leaving: &Leaving,
     ) -> Result<(), Problem> {
         let code = leaving.code;
+        let jsx = JsxNeeds::of(names, leaving);
+        let in_jsx = |name: &str| jsx.needs(jsx.in_moved_code, name);
+        let for_jsx = jsx.names.iter().flatten().filter(|name| in_jsx(name));
         let mut known: Vec<SymbolId> = leaving
             .uses()
             .filter_map(|it| it.symbol)
+            .chain(for_jsx.filter_map(|name| code.find(name)))
             .filter(|symbol| !code.is_import(*symbol) && !leaving.symbols.contains(symbol))
             .collect();
         known.sort_unstable();
@@ -163,7 +167,7 @@ impl Arriving {
                 Taken::Name(own.clone())
             });
             let mut uses = leaving.uses().filter(|it| it.symbol == Some(symbol));
-            let is_type = code.is_only_a_type(symbol) || uses.all(|it| it.is_type);
+            let is_type = code.is_only_a_type(symbol) || !in_jsx(&own) && uses.all(|it| it.is_type);
             if !is_type && leaving.hides_value(symbol) {
                 return refuse(format!(
                     "{} exports {own} only as a type, and the moved code needs its value.",
@@ -246,8 +250,16 @@ impl Arriving {
                 if let Taken::Name(name) = taken
                     && name != own
                 {
-                    let word = if code.is_only_a_type(symbol) { "type " } else { "" };
-                    self.aliases.push(format!("{word}{own} as {name}"));
+                    self.aliases.push(Wanted {
+                        way: Way::Export,
+                        taken: Taken::Name(own.to_owned()),
+                        own: name.clone(),
+                        is_type: code.is_only_a_type(symbol),
+                        is_marked: true,
+                        module: String::new(),
+                        attributes: String::new(),
+                        note: String::new(),
+                    });
                 }
             }
             let has_own_name = exported.contains(&Taken::Name(own.to_owned()));
@@ -271,15 +283,21 @@ impl Arriving {
         if style.line_end == "\n" { text } else { text.replace('\n', style.line_end) }
     }
 
-    pub(super) fn new_file(&self, leaving: &Leaving) -> String {
+    pub(super) fn new_file(
+        &self,
+        names: &Names,
+        plan: &Plan,
+        leaving: &Leaving,
+    ) -> Result<String, Problem> {
         let code = leaving.code;
-        let style = Style::of(code, &leaving.links).unwrap_or_else(|| Style::of_text(code.text()));
+        check_jsx(names, plan, leaving, None)?;
+        let style = names.style(code, &leaving.links, None);
         let end = style.line_end;
         let settings = settings_of(code).join(end);
         let imports = style.statements(&self.wanted).join(end);
         let parts = [settings, imports, self.text(leaving, style)];
         let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-        parts.join(&end.repeat(2)) + end
+        Ok(parts.join(&end.repeat(2)) + end)
     }
 
     /// For a file that is there: the changes to it.
@@ -298,6 +316,7 @@ impl Arriving {
             check_module(code)?;
         }
         check_settings(leaving, code, plan)?;
+        check_jsx(names, plan, leaving, Some(code))?;
         let only_types = leave_out_known(names, plan, leaving, target, &mut wanted)?;
         let mut arriving = Vec::new();
         for link in &target.links {
@@ -310,10 +329,7 @@ impl Arriving {
             .flat_map(|(link, gone)| gone.iter().filter_map(|at| link.names[*at].symbol))
             .collect();
         check_free_names(leaving, target, &symbols, &wanted)?;
-        let style = Style::of(code, &target.links)
-            .or_else(|| Style::of(leaving.code, &leaving.links))
-            .unwrap_or_else(|| Style::of_text(leaving.code.text()));
-        let style = style.with_line_end(line_end_of(text));
+        let style = names.style(code, &target.links, Some((leaving.code, &leaving.links)));
 
         remove_own_exports(leaving, target, &mut edits);
         let without_note = |one: &Wanted| Wanted { note: String::new(), ..one.clone() };
@@ -334,7 +350,9 @@ impl Arriving {
 
         let moved = self.text(leaving, style);
         let end = style.line_end;
-        if let Some(statement) = first_reader(code, &symbols) {
+        let reader = code.first_reader(&symbols);
+        if let Some(statement) = reader {
+            check_order(names, plan, leaving, target, statement)?;
             let place = pieces_of(code, &[statement])[0].place.start;
             edits.insert(place, format!("{moved}{end}{end}"));
         } else {
@@ -416,7 +434,7 @@ fn check_free_names(
         }
     }
     for it in leaving.uses().filter(|it| it.symbol.is_none()) {
-        if new.find(it.name).is_some() {
+        if new.find(it.name).is_some_and(|own| !is_react(it, &target.links, own)) {
             return refuse(format!(
                 "{}:{} means the global {}, but {} has a {} of its own.",
                 old.path,
@@ -427,7 +445,7 @@ fn check_free_names(
             ));
         }
     }
-    let added = wanted.iter().map(|it| &*it.own);
+    let added = wanted.iter().filter(|it| it.module != "react").map(|it| &*it.own);
     let added: Vec<&str> = added.chain(leaving.symbols.iter().map(|it| old.name(*it))).collect();
     if let Some(it) = new.uses.iter().find(|it| it.symbol.is_none() && added.contains(&it.name)) {
         return refuse(format!(
@@ -438,6 +456,17 @@ fn check_free_names(
         ));
     }
     Ok(())
+}
+
+/// Types can say `React` without an import, and mean the package.
+fn is_react(it: &Use, links: &[Link], own: SymbolId) -> bool {
+    let mut links = links.iter().filter(|link| link.module == "react");
+    it.is_type
+        && it.name == "React"
+        && links.any(|link| {
+            let mut names = link.names.iter().filter(|name| !matches!(name.taken, Taken::Name(_)));
+            names.any(|name| name.symbol == Some(own))
+        })
 }
 
 fn taken(plan: &Plan, leaving: &Leaving, code: &Code, symbol: SymbolId) -> Problem {
@@ -477,7 +506,11 @@ fn names_that_arrive(
     let mut own = arrive.iter().map(|at| &link.names[*at]);
     if let Some(name) = own.find(|name| name.taken != Taken::Name(name.own.clone())) {
         let line = target.code.line(count(link.place.start));
-        return refuse(format!("{}:{line} calls it {}.", plan.to, name.own));
+        let Taken::Name(there) = &name.taken else { return Ok(Vec::new()) };
+        return refuse(format!(
+            "{}:{line} imports {there} as {}. Give it its own name there first.",
+            plan.to, name.own
+        ));
     }
     Ok(arrive)
 }
@@ -496,12 +529,84 @@ fn remove_own_exports(leaving: &Leaving, target: &Target, edits: &mut Edits) {
     }
 }
 
-/// The first statement that needs one of these while the file loads.
-fn first_reader(code: &Code, symbols: &[SymbolId]) -> Option<usize> {
-    let reads = |it: &&Use| {
-        it.is_while_loading && !it.is_type && it.symbol.is_some_and(|own| symbols.contains(&own))
+/// The moved code comes above the statement that reads it. So it can't read what
+/// the file declares only below that.
+fn check_order(
+    names: &Names,
+    plan: &Plan,
+    leaving: &Leaving,
+    target: &Target,
+    reader: usize,
+) -> Result<(), Problem> {
+    let (old, new) = (leaving.code, target.code);
+    let from_there = leaving.links.iter().filter(|link| {
+        link.way == Way::Import && names.led_by(&plan.from, link).as_ref() == Some(&plan.to)
+    });
+    let imported: Vec<&Name> = from_there.flat_map(|link| &link.names).collect();
+    let needed = old.needed_while_loading(|at| leaving.goes(at));
+    let known: Vec<SymbolId> = needed
+        .iter()
+        .filter_map(|it| imported.iter().find(|name| name.symbol == it.symbol))
+        .filter_map(|name| match &name.taken {
+            Taken::Name(name) => new.find(name),
+            _ => None,
+        })
+        .collect();
+    let is_too_late = |symbol: &SymbolId| {
+        !new.is_function(*symbol)
+            && !new.is_import(*symbol)
+            && new.statements_of(*symbol).iter().any(|at| *at >= reader)
     };
-    code.uses.iter().find(reads).map(|it| it.statement)
+    let behind = new.needed_by(&known).into_iter().filter_map(|it| it.symbol);
+    let late = known.iter().copied().chain(behind).find(is_too_late);
+    late.map_or(Ok(()), |symbol| {
+        refuse(format!(
+            "{}:{} needs the moved code while the file loads, and that needs {}, which {} declares only later.",
+            plan.to,
+            new.line(new.statements[reader].start),
+            new.name(symbol),
+            plan.to
+        ))
+    })
+}
+
+/// JSX is a call of something that the file or its tsconfig names. `target` is the
+/// file at the new place, if it is there.
+fn check_jsx(
+    names: &Names,
+    plan: &Plan,
+    leaving: &Leaving,
+    target: Option<&Code>,
+) -> Result<(), Problem> {
+    let code = leaving.code;
+    let Some(first) = leaving.moved.iter().find_map(|at| code.first_jsx(code.statements[*at]))
+    else {
+        return Ok(());
+    };
+    let (stem, ending) = split_ending(&plan.to);
+    if matches!(ending, ".ts" | ".mts" | ".cts") {
+        return refuse(format!(
+            "{}:{} has JSX, which only a .tsx file can have. Move it to {stem}.tsx.",
+            plan.from,
+            code.line(first.start)
+        ));
+    }
+    let (options, there) = (names.modules.jsx_for(&plan.from), names.modules.jsx_for(&plan.to));
+    let own = Calls::of(&code.comments_at_top(), &options);
+    // Comments about JSX go along to a new file.
+    let comments = target.unwrap_or(code).comments_at_top();
+    let new = Calls::of(&comments, &there);
+    let is_known = target.is_some() || options.mode.is_some() && there.mode.is_some();
+    if !is_known || own.is_like(&new) {
+        return Ok(());
+    }
+    refuse(format!(
+        "{} turns JSX into calls of {}, and {} into calls of {}.",
+        plan.from,
+        own.target(),
+        plan.to,
+        new.target()
+    ))
 }
 
 /// New imports, behind those that are there. Gives their place.
@@ -621,40 +726,37 @@ fn check_settings(leaving: &Leaving, target: &Code, plan: &Plan) -> Result<(), P
 
 /// `React` for JSX, which names it nowhere.
 pub(super) struct JsxNeeds {
-    names: Vec<String>,
-    is_in_moved_code: bool,
+    /// Nothing if the compiler brings the import.
+    names: Option<[String; 2]>,
+    pub(super) in_moved_code: JsxIn,
+    pub(super) in_rest: JsxIn,
 }
 
 impl JsxNeeds {
-    pub(super) fn of(names: &Names, plan: &Plan, leaving: &Leaving) -> Self {
+    pub(super) fn of(names: &Names, leaving: &Leaving) -> Self {
         let code = leaving.code;
-        let jsx = names.modules.jsx_for(&plan.from);
-        let is_classic = !matches!(jsx.mode.as_deref(), Some("react-jsx" | "react-jsxdev"));
-        let first = |name: &String| name.split('.').next().unwrap_or(name).to_owned();
-        let mut all: Vec<String> = [&jsx.factory, &jsx.fragment, &jsx.namespace]
-            .into_iter()
-            .flatten()
-            .map(first)
-            .collect();
-        if all.is_empty() {
-            all.push("React".to_owned());
+        let calls = Calls::of(&code.comments_at_top(), &names.modules.jsx_for(code.path));
+        let within = |goes: bool| {
+            let places = (0..code.statements.len()).filter(|at| leaving.goes(*at) == goes);
+            places.map(|at| code.jsx_in(code.statements[at])).fold(JsxIn::default(), |all, it| {
+                JsxIn {
+                    has_any: all.has_any || it.has_any,
+                    has_fragment: all.has_fragment || it.has_fragment,
+                }
+            })
+        };
+        Self {
+            names: (calls.way != jsx::Way::Automatic)
+                .then(|| calls.first_names().map(str::to_owned)),
+            in_moved_code: within(true),
+            in_rest: within(false),
         }
-        if !is_classic {
-            all.clear();
-        }
-        let is_in_moved_code = leaving.moved.iter().any(|at| code.has_jsx(code.statements[*at]));
-        Self { names: all, is_in_moved_code }
     }
 
-    fn moved_code_needs(&self, name: &str) -> bool {
-        self.is_in_moved_code && self.has(name)
-    }
-
-    pub(super) fn has(&self, name: &str) -> bool {
-        self.names.iter().any(|own| own == name)
-    }
-
-    pub(super) const fn is_in_moved_code(&self) -> bool {
-        self.is_in_moved_code
+    /// Whether this JSX is a call of `name`.
+    pub(super) fn needs(&self, jsx: JsxIn, name: &str) -> bool {
+        self.names.as_ref().is_some_and(|[factory, fragment]| {
+            jsx.has_any && factory == name || jsx.has_fragment && fragment == name
+        })
     }
 }

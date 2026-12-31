@@ -5,9 +5,9 @@ use codemap_js::oxc::semantic::SymbolId;
 use super::super::answer::LeftAlone;
 use super::super::plan::refuse;
 use super::Changed;
-use super::arriving::{Arriving, JsxNeeds, add_keyword, add_statements, name_between};
+use super::arriving::{Arriving, JsxNeeds, Target, add_keyword, add_statements, name_between};
 use super::edits::{Edits, range};
-use super::links::{Link, Open, Style, Taken, Wanted, Way, extend};
+use super::links::{Link, Open, Taken, Wanted, Way, extend};
 use super::names::Names;
 use super::pieces::{pieces_of, whole_lines};
 use super::plan::Plan;
@@ -19,6 +19,7 @@ pub(super) fn stay<'a>(
     plan: &Plan,
     leaving: &Leaving<'_, '_, 'a>,
     arriving: &Arriving,
+    target: Option<&Target>,
     keeps_export: bool,
 ) -> Result<(Changed<'a>, Option<LeftAlone>), Problem> {
     let code = leaving.code;
@@ -36,15 +37,12 @@ pub(super) fn stay<'a>(
             list.remove(&gone, text, &mut edits);
         }
     }
-    let jsx = JsxNeeds::of(names, plan, leaving);
-    let has_jsx_left =
-        (0..code.statements.len()).any(|at| !leaving.goes(at) && code.has_jsx(code.statements[at]));
+    let jsx = JsxNeeds::of(names, leaving);
     let is_idle = |symbol: SymbolId, own: &str| {
-        let is_in_jsx = jsx.has(own);
-        let was_needed = leaving.uses().any(|it| it.symbol == Some(symbol))
-            || is_in_jsx && jsx.is_in_moved_code();
+        let was_needed =
+            leaving.uses().any(|it| it.symbol == Some(symbol)) || jsx.needs(jsx.in_moved_code, own);
         let mut uses = code.uses.iter().filter(|it| it.symbol == Some(symbol));
-        was_needed && !uses.any(|it| !leaving.goes(it.statement)) && !(is_in_jsx && has_jsx_left)
+        was_needed && !uses.any(|it| !leaving.goes(it.statement)) && !jsx.needs(jsx.in_rest, own)
     };
     let mut open: Vec<Open> = Vec::new();
     for link in &leaving.links {
@@ -53,10 +51,10 @@ pub(super) fn stay<'a>(
         }
         let gone = link.places(|name| name.symbol.is_some_and(|symbol| is_idle(symbol, &name.own)));
         if !gone.is_empty() {
-            let names: Vec<Wanted> =
+            let all: Vec<Wanted> =
                 gone.iter().map(|at| link.wanted(&link.names[*at], &link.module)).collect();
-            let style = Style::of(code, &leaving.links).unwrap_or_else(|| Style::of_text(text));
-            let before = style.on_one_line().statements(&names).join(" ");
+            let style = names.style(code, &leaving.links, target.map(|it| (it.code, &*it.links)));
+            let before = style.on_one_line().statements(&all).join(" ");
             changes.push((link.place.start, before, String::new()));
             link.remove(&gone, text, &mut edits);
         }
@@ -69,7 +67,7 @@ pub(super) fn stay<'a>(
         Some(LeftAlone { file_path, line_start: 1, text, reason })
     });
     if !wanted.is_empty() {
-        let style = Style::of(code, &leaving.links).unwrap_or_else(|| Style::of_text(text));
+        let style = names.style(code, &leaving.links, target.map(|it| (it.code, &*it.links)));
         let added = style.on_one_line().statements(&wanted);
         let leads_there =
             |open: &&Open| names.led_by(&plan.from, open.link).as_ref() == Some(&plan.to);

@@ -130,13 +130,18 @@ pub(super) fn is_first_on_line(text: &str, at: usize) -> bool {
     is_blank(&text[line_start(text, at)..at])
 }
 
-/// With the line break, if nothing else is on these lines.
+/// With the line break, if nothing else is on these lines. What stands behind it
+/// takes its place on the line.
 pub(super) fn whole_lines(text: &str, place: Range<usize>) -> Range<usize> {
-    let line = line_break(&text[place.end..]);
-    if line > 0 && is_first_on_line(text, place.start) {
+    let rest = &text[place.end..];
+    let line = line_break(rest);
+    if !is_first_on_line(text, place.start) {
+        place
+    } else if line > 0 {
         line_start(text, place.start)..place.end + line
     } else {
-        place
+        let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        place.start..place.end + spaces
     }
 }
 

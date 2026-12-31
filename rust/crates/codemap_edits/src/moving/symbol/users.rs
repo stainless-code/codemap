@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use codemap_js::{Allocator, Lines, Source, has_script_parts};
 use codemap_modules::paths::name_of;
 use codemap_modules::{Example, ImportKind, split_ending};
-use codemap_text::count;
+use codemap_text::{count, js};
 use rayon::prelude::*;
 use regex::Regex;
 use rustc_hash::FxHashSet;
@@ -17,13 +17,17 @@ use super::super::mentions::is_code;
 use super::super::plan::refuse;
 use super::Changed;
 use super::arriving::Target;
-use super::code::{Code, Member};
+use super::code::Code;
 use super::edits::{Edits, range};
-use super::links::{Link, Open, Style, Taken, Wanted, Way, extend, insert_behind, links_of};
+use super::links::{
+    Link, Open, Style, Taken, Wanted, Way, extend, insert_behind, line_end_of, links_of,
+};
 use super::mentions::has_word;
 use super::names::{Names, kind_of};
+use super::pieces::line_start;
 use super::plan::Plan;
 use super::source::Leaving;
+use super::taken::{Member, TakenFrom};
 use crate::Problem;
 use crate::ask::Ask;
 use crate::module_names::{By, ModuleName, names_in_code, names_in_comments};
@@ -134,6 +138,10 @@ impl Users<'_> {
         target: Option<&Target>,
         left_alone: &mut Vec<LeftAlone>,
     ) -> Result<Vec<Changed<'a>>, Problem> {
+        if self.exported.is_empty() {
+            // Nobody outside could take it.
+            return Ok(Vec::new());
+        }
         let Names { ask, root, .. } = *self.names;
         let mut stuck = Vec::new();
         let mut changed = Vec::new();
@@ -177,13 +185,15 @@ impl Users<'_> {
         for link in &old {
             self.follow_link(code, link, &new, &mut edits, &mut found);
         }
-        let all = [names_in_code(arena, code.source), names_in_comments(code.source)].concat();
-        for name in all {
+        for name in names_in_code(arena, code.source) {
             let is_in_link =
                 links.iter().any(|link| link.place.contains(&(name.text.start as usize)));
             if !is_in_link {
                 self.follow_other(code, &name, &mut edits, &mut found);
             }
+        }
+        for name in names_in_comments(code.source) {
+            self.follow_comment(code, &name, &mut edits, &mut found);
         }
         found.changed.edits = if has_script_parts(path) {
             edits.moved_to(&code.source.lines, code.text(), &Lines::of(text), text)
@@ -380,14 +390,19 @@ impl Users<'_> {
         found: &mut Followed,
     ) {
         let Some(symbol) = symbol.filter(|_| !self.keeps_export) else { return };
-        for Member { name, span } in code.members_of(symbol) {
+        for Member { name, span, is_type } in code.members_of(symbol) {
             let line = code.line(span.start);
             let own = code.name(symbol);
             match name {
-                Some(name) if self.is_moved(name) => {
+                Some(name) if self.is_moved(&name) => {
                     found.stuck.push(format!("{}:{line} takes it as {own}.{name}", code.path));
                 }
                 Some(_) => {}
+                // An object has no types.
+                None if self.exported.iter().all(|it| it.is_type) => {}
+                None if is_type => {
+                    found.left_alone.push(self.left_alone(code, span.start, &link.module));
+                }
                 None => found.stuck.push(format!(
                     "{}:{line} hands on all of \"{}\" as {own}",
                     code.path, link.module
@@ -396,64 +411,161 @@ impl Users<'_> {
         }
     }
 
-    /// `import("./a")`, `require("./a")`, `vi.mock("./a")`, `declare module "./a"`,
-    /// and types in comments.
+    /// `import("./a")`, `require("./a")`, `vi.mock("./a")` and `declare module "./a"`.
     fn follow_other(&self, code: &Code, it: &ModuleName, edits: &mut Edits, found: &mut Followed) {
+        let By::Import(kind) = it.by else { return };
+        if self.names.led(code.path, it.name, kind).as_ref() != Some(&self.plan.from) {
+            return;
+        }
+        let place = format!("{}:{}", code.path, code.line(it.start));
+        let has_name = || self.exported.iter().any(|own| has_word(code.text(), &own.name));
+        let mut follow = |names: Vec<String>, both: &dyn Fn(&str, &str) -> String| {
+            let (moved, others): (Vec<_>, Vec<_>) =
+                names.into_iter().partition(|name| self.is_moved(name));
+            if moved.is_empty() || self.keeps_export && !others.is_empty() {
+                return;
+            }
+            let reason = if others.is_empty() {
+                self.rename(code, it, kind, edits, found).err()
+            } else {
+                Some(both(&moved.join(", "), &others.join(", ")))
+            };
+            found.stuck.extend(reason.filter(|_| !self.keeps_export));
+        };
+        match code.taken_from(it.text.start) {
+            TakenFrom::Names(names) => follow(names, &|moved, others| {
+                format!("{place} takes {moved} together with {others} from \"{}\"", it.name)
+            }),
+            TakenFrom::Adds(names) => follow(names, &|moved, others| {
+                format!("{place} adds to {moved} and {others} of {} in one block", self.plan.from)
+            }),
+            TakenFrom::Whole if kind != ImportKind::Type => {
+                // An object has no types.
+                if self.keeps_export || self.exported.iter().all(|own| own.is_type) {
+                    return;
+                }
+                if has_name() {
+                    found.stuck.push(format!("{place} takes the whole module \"{}\"", it.name));
+                } else {
+                    found.left_alone.push(self.left_alone(code, it.start, it.name));
+                }
+            }
+            TakenFrom::Whole | TakenFrom::Mention => {
+                if has_name() {
+                    found.left_alone.push(self.left_alone(code, it.start, it.name));
+                }
+            }
+        }
+    }
+
+    /// The module at `it` is the new one from now on.
+    fn rename(
+        &self,
+        code: &Code,
+        it: &ModuleName,
+        kind: ImportKind,
+        edits: &mut Edits,
+        found: &mut Followed,
+    ) -> Result<(), String> {
+        let place = range(it.text);
+        if it.is_sum {
+            found.left_alone.push(self.left_alone(code, it.start, it.name));
+            return Ok(());
+        }
+        let example = Example { file: code.path, specifier: it.name, target: &self.plan.from };
+        let module = self.names.name(Some(example), code.path, &self.plan.to, kind)?;
+        found.changed.changes.push((place.start, it.name.to_owned(), module.clone()));
+        edits.replace(place, module);
+        Ok(())
+    }
+
+    fn left_alone(&self, code: &Code, at: u32, module: &str) -> LeftAlone {
+        let Plan { from, to, .. } = self.plan;
+        LeftAlone {
+            file_path: code.path.to_owned(),
+            line_start: code.line(at),
+            text: module.to_owned(),
+            reason: format!("{} is in {to} now, and this names {from}", self.list()),
+        }
+    }
+
+    /// `import("./a").Name` and `@import { Name } from "./a"` in JSDoc.
+    fn follow_comment(
+        &self,
+        code: &Code,
+        it: &ModuleName,
+        edits: &mut Edits,
+        found: &mut Followed,
+    ) {
+        static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"^["']\s*\)\s*\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)"#)
+                .expect("a valid pattern")
+        });
+        static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"@import\s*\{([^{}]*)\}\s*from\s*["']$"#).expect("a valid pattern")
+        });
         let By::Import(kind) = it.by else { return };
         if self.names.led(code.path, it.name, kind).as_ref() != Some(&self.plan.from) {
             return;
         }
         let text = code.text();
         let place = range(it.text);
-        let line = code.line(it.start);
-        let is_mentioned = self.exported.iter().any(|own| has_word(text, &own.name));
-        if !is_mentioned {
-            return;
-        }
-        let taken = names_taken(text, place.clone());
-        let is_all_moved = !taken.is_empty() && taken.iter().all(|name| self.is_moved(name));
-        if is_all_moved && !it.is_sum {
-            let example = Example { file: code.path, specifier: it.name, target: &self.plan.from };
-            match self.names.name(Some(example), code.path, &self.plan.to, kind) {
-                Ok(module) => {
-                    let change = (place.start, it.name.to_owned(), module.clone());
-                    found.changed.changes.push(change);
-                    edits.replace(place, module);
-                }
-                Err(_) if self.keeps_export => {}
-                Err(reason) => found.stuck.push(reason),
+        if let Some(member) = MEMBER.captures(&text[place.end..]) {
+            if self.is_moved(&member[1])
+                && let Err(reason) = self.rename(code, it, kind, edits, found)
+                && !self.keeps_export
+            {
+                found.stuck.push(reason);
             }
             return;
         }
-        if !taken.is_empty() && !taken.iter().any(|name| self.is_moved(name)) {
+        let Some(list) = IMPORT.captures(&text[..place.start]).and_then(|found| found.get(1))
+        else {
+            if self.exported.iter().any(|own| has_word(text, &own.name)) {
+                found.left_alone.push(self.left_alone(code, it.start, it.name));
+            }
+            return;
+        };
+        let names = list.as_str().split(',').map(js::trim).filter(|name| !name.is_empty());
+        let is_moved =
+            |name: &&str| name.split_whitespace().next().is_some_and(|name| self.is_moved(name));
+        let (moved, others): (Vec<&str>, Vec<&str>) = names.partition(is_moved);
+        if moved.is_empty() {
             return;
         }
-        let call = &text[it.start as usize..];
-        let is_loading = kind == ImportKind::Type
-            || call.starts_with("import")
-            || call.starts_with("require")
-            || call.starts_with("declare");
-        let is_named = taken.iter().any(|name| self.is_moved(name));
-        if is_loading && (is_named || kind != ImportKind::Type) {
-            if self.keeps_export {
-                return;
+        if others.is_empty() {
+            if let Err(reason) = self.rename(code, it, kind, edits, found)
+                && !self.keeps_export
+            {
+                found.stuck.push(reason);
             }
-            found
-                .stuck
-                .push(format!("{}:{line} takes the whole module \"{}\"", code.path, it.name));
-        } else {
-            found.left_alone.push(LeftAlone {
-                file_path: code.path.to_owned(),
-                line_start: line,
-                text: it.name.to_owned(),
-                reason: format!(
-                    "{} is in {} now, and this names {}",
-                    self.list(),
-                    self.plan.to,
-                    self.plan.from
-                ),
-            });
+            return;
         }
+        let example = Example { file: code.path, specifier: it.name, target: &self.plan.from };
+        let module = match self.names.name(Some(example), code.path, &self.plan.to, kind) {
+            Ok(module) => module,
+            Err(_) if self.keeps_export => return,
+            Err(reason) => return found.stuck.push(reason),
+        };
+        // A line of its own, that starts and ends like this one.
+        let start = line_start(text, place.start);
+        let before = &text[start..list.start()];
+        let Some(word) = before.rfind("@import") else { return };
+        let end = place.end + text[place.end..].find('\n').unwrap_or(text.len() - place.end);
+        let quote = &text[place.end..=place.end];
+        let is_whole_comment = before[..word].contains("/*");
+        let end_of_line =
+            if is_whole_comment { js::trim_end(&text[place.end + 1..end]) } else { "" };
+        let names = moved.join(", ");
+        let line = format!(
+            "{}@import {{ {names} }} from {quote}{module}{quote}{end_of_line}",
+            &before[..word]
+        );
+        let at = place.end + 1 + js::trim_end(&text[place.end + 1..end]).len();
+        edits.replace(list.range(), format!(" {} ", others.join(", ")));
+        edits.insert(at, format!("{}{line}", line_end_of(text)));
+        let named = |module: &str| format!("@import {{ {names} }} from {quote}{module}{quote}");
+        found.changed.changes.push((place.start, named(it.name), named(&module)));
     }
 
     pub(super) fn list(&self) -> String {
@@ -477,33 +589,4 @@ fn check_stuck(stuck: &[String], keeps_export: bool) -> Result<(), Problem> {
         " With --keep-export, the old file still exports it, and these places stay as they are."
     };
     refuse(format!("not everybody can follow. {text}.{help}"))
-}
-
-/// The names that code takes from a module right where it loads it. Nothing if
-/// it may take any.
-fn names_taken(text: &str, place: std::ops::Range<usize>) -> Vec<String> {
-    static MEMBER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"^["'`]\s*\)\s*\)?\s*\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)"#)
-            .expect("a valid pattern")
-    });
-    static TAKEN_APART: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"\{([^{}]*)\}\s*=\s*(?:await\s+import|require)\s*\(\s*["'`]$"#)
-            .expect("a valid pattern")
-    });
-    static IN_COMMENT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"@import\s*\{([^{}]*)\}\s*from\s*["'`]$"#).expect("a valid pattern")
-    });
-    if let Some(member) = MEMBER.captures(&text[place.end..])
-        && &member[1] != "then"
-    {
-        return vec![member[1].to_owned()];
-    }
-    let before = &text[..place.start];
-    let list = TAKEN_APART.captures(before).or_else(|| IN_COMMENT.captures(before));
-    let Some(list) = list else { return Vec::new() };
-    let names = list[1].split(',').map(|name| {
-        let name = name.split([':', '=']).next().unwrap_or(name);
-        name.split_whitespace().next().unwrap_or_default().to_owned()
-    });
-    names.filter(|name| !name.is_empty()).collect()
 }

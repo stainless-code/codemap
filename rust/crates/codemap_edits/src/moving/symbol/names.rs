@@ -3,13 +3,16 @@
 use std::cmp::Reverse;
 use std::path::Path;
 
+use codemap_js::{Allocator, Source};
 use codemap_modules::paths::{folder_of, join, name_of};
 use codemap_modules::{Example, ImportKind, Modules, Unnamed, split_ending};
 use codemap_project::paths::{resolve, way};
 
 use super::super::mentions::is_code;
-use super::links::{Link, Way};
+use super::code::Code;
+use super::links::{Link, Style, Way, line_end_of, links_of};
 use crate::ask::Ask;
+use crate::sources::read_text;
 
 pub(super) struct Names<'a> {
     pub(super) ask: &'a Ask<'a>,
@@ -92,12 +95,7 @@ impl Names<'_> {
                 || !is_same_package
                 || self.modules.package_folder(led) == own_package
         });
-        // The folders around the file, and then the whole project.
-        let mut folders: Vec<&str> =
-            file.match_indices('/').rev().map(|(slash, _)| &file[..=slash]).collect();
-        folders.push("");
-        let around = folders.iter().map(|folder| self.imports_below(folder, is_near, false));
-        let around = around.into_iter().find(|all| !all.is_empty()).unwrap_or_default();
+        let around = self.imports_around(file, is_near);
         let endings: Vec<&str> = around.iter().map(|(_, name, _)| split_ending(name).1).collect();
         let times = |own: &str| endings.iter().filter(|ending| **ending == own).count();
         let mut ranked: Vec<(usize, usize)> =
@@ -105,6 +103,15 @@ impl Names<'_> {
         ranked.sort_by_key(|(times, at)| (Reverse(*times), *at));
         all.extend(ranked.iter().map(|(_, at)| around[*at].clone()));
         all
+    }
+
+    /// Those of the closest folder that has any.
+    fn imports_around(&self, file: &str, is_near: bool) -> Vec<Known> {
+        let mut folders: Vec<&str> =
+            file.match_indices('/').rev().map(|(slash, _)| &file[..=slash]).collect();
+        folders.push("");
+        let around = folders.iter().map(|folder| self.imports_below(folder, is_near, false));
+        around.into_iter().find(|all| !all.is_empty()).unwrap_or_default()
     }
 
     /// `start` is how the paths of the importing files start.
@@ -127,6 +134,38 @@ impl Names<'_> {
         let own = self.imports_below(file, false, false);
         let (_, specifier, led) = own.iter().find(|(from, ..)| from == file)?;
         self.modules.name_like(Example { file, specifier, target: led }, file, target, kind).ok()
+    }
+
+    /// How new imports of a file look: like its own, or else like those of `other`
+    /// or of a file nearby.
+    pub(super) fn style(
+        &self,
+        code: &Code,
+        links: &[Link],
+        other: Option<(&Code, &[Link])>,
+    ) -> Style {
+        let own = |code: &Code, links: &[Link]| {
+            let has_quotes = code.text().contains(['"', '\'']);
+            Style::of(code, links).or_else(|| has_quotes.then(|| Style::of_text(code.text())))
+        };
+        let of_other = || other.and_then(|(code, links)| own(code, links));
+        let style = own(code, links)
+            .or_else(of_other)
+            .or_else(|| self.style_near(code.path))
+            .unwrap_or_else(|| Style::of_text(code.text()));
+        let texts = [Some(code.text()), other.map(|(code, _)| code.text())];
+        let with_lines = texts.into_iter().flatten().find(|text| text.contains('\n'));
+        style.with_line_end(line_end_of(with_lines.unwrap_or_default()))
+    }
+
+    fn style_near(&self, file: &str) -> Option<Style> {
+        let around = self.imports_around(file, true);
+        let (path, ..) = around.first()?;
+        let text = read_text(self.root, path)?;
+        let arena = Allocator::default();
+        let source = Source::read(&arena, path, &text)?;
+        let code = Code::of(path, &source);
+        Style::of(&code, &links_of(&arena, &code))
     }
 
     /// What a person should know about an import that leads into another package.

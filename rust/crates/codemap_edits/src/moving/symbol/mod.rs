@@ -12,13 +12,14 @@ mod pieces;
 mod plan;
 mod source;
 mod staying;
+mod taken;
 mod users;
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use codemap_js::{Allocator, Source};
-use codemap_modules::Planned;
+use codemap_modules::{Planned, split_ending};
 use codemap_project::paths;
 use codemap_text::{count, hash, js};
 use rusqlite::Connection;
@@ -96,9 +97,10 @@ pub(super) fn move_symbols(
                 changes: added.collect(),
             });
         }
-        None => new_file = Some(arriving.new_file(&leaving)),
+        None => new_file = Some(arriving.new_file(&names, &plan, &leaving)?),
     }
-    let (stays, doubt) = staying::stay(&names, &plan, &leaving, &arriving, keeps_export)?;
+    let (stays, doubt) =
+        staying::stay(&names, &plan, &leaving, &arriving, target.as_ref(), keeps_export)?;
     changed.push(stays);
     left_alone.extend(doubt);
 
@@ -114,7 +116,7 @@ pub(super) fn move_symbols(
         end_with_one_line(text);
         left_alone.extend(keep_a_module(&arena, &plan.from, text));
     }
-    let after = After { arena: &arena, names: &names, exported: &users.exported };
+    let after = After { arena: &arena, names: &names, plan: &plan, exported: &users.exported };
     let (mut added, mut removed) = (Vec::new(), Vec::new());
     for (file, text) in &texts {
         after.compare(&file.path, file.before, text, &mut added, &mut removed)?;
@@ -268,6 +270,7 @@ fn keep_a_module(arena: &Allocator, path: &str, text: &mut String) -> Option<Lef
 struct After<'n> {
     arena: &'n Allocator,
     names: &'n Names<'n>,
+    plan: &'n Plan,
     exported: &'n [Exported],
 }
 
@@ -286,7 +289,14 @@ impl After<'_> {
         let read = |text| read_source(&arena, path, text);
         let (Some(before), Some(after)) = (read(before), read(after)) else { return Ok(()) };
         if after.has_errors && !before.has_errors {
-            return refuse(format!("{path} would have a syntax error."));
+            let is_tsx = |path: &str| split_ending(path).1 == ".tsx";
+            return refuse(if path == self.plan.to && is_tsx(path) && !is_tsx(&self.plan.from) {
+                format!(
+                    "{path} would have a syntax error: in a .tsx file, <T> starts a tag. Write <T,> for a function and x as T for a cast first."
+                )
+            } else {
+                format!("{path} would have a syntax error.")
+            });
         }
         let old = self.loaded(&Code::of(path, &before));
         let code = Code::of(path, &after);
@@ -325,7 +335,7 @@ impl After<'_> {
             links.filter(|link| self.names.led_by(code.path, link).as_deref() == Some(target));
         let symbols: Vec<_> =
             links.flat_map(|link| link.names.iter().map(|name| name.symbol)).collect();
-        let needed = code.needed_while_loading(|_| false);
+        let needed = code.needed_while_loading(|_| true);
         let first = needed.iter().find(|it| it.symbol.is_some() && symbols.contains(&it.symbol));
         first.map(|it| format!("{}:{}", code.path, code.line(it.span.start)))
     }
