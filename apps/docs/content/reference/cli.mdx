@@ -112,6 +112,7 @@ The first lines say how many callers there are, how sure that is, and where they
 - **In JSON,** `target.property_kind` says what a property is, and `target.is_private` marks a `#name`. `summary.uses` counts the lines, and `summary.uses_by_name` those where only the name fits.
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
+- **Nothing calls or uses it, but a line still names it:** an import that nothing uses, or `export { save } from "./save"`. The answer counts these lines, because they break when you delete the thing. In JSON they are in `still_named`.
 - **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}

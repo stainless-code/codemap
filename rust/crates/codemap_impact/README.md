@@ -121,6 +121,8 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
   `tests/never_complete.rs` combines 19 ways to hand out a function with 10 to get it and 23 to use it. In six projects, 274 of 14,898 answers are no longer called complete. Up to five uses of the name on unknown objects are named with their lines.
 
+- **An answer without a caller and without a use names the lines that break when somebody deletes the thing.** With `export { f } from "./a"` in `index.ts`, and an import in `b.ts` that nothing uses, the TypeScript version ends after `codemap knows of no place that may call it.` Here follows `2 lines in 2 files still import it or pass it on, and break without it, first b.ts:1.` In JSON it's `still_named`. That goes for functions, classes, constants, types and enums, also through several files. `export * from "./a"` still works without `f`, so it isn't named.
+
 - **`new Store()` calls the constructor of `Store`.** `impact Store.constructor` lists who creates the class or one below without a constructor of its own, and the steps behind a function go on through the constructors that call it. The TypeScript version ends there.
 
 - **A place that may call the function is named, also if its function is in the list already.** In `entry() { helper(); api.save(); }`, `helper` leads to `save` for certain, and `api.save()` may be another call of it. The TypeScript version leaves the second one out and calls the list complete.

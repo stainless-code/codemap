@@ -145,7 +145,9 @@ export class Claims {
       ...ENDINGS.map((ending) => named + ending),
       ...ENDINGS.map((ending) => join(named, `index${ending}`)),
       // TypeScript has it import `./a.js` for `a.ts`, but no `./a.mjs`.
-      ...(/\.jsx?$/.test(named) ? ENDINGS.map((ending) => stem + ending) : []),
+      ...(/\.jsx?$/.test(named)
+        ? [".ts", ".tsx", ".d.ts"].map((ending) => stem + ending)
+        : []),
     ].find((path) => this.#files.has(path));
   }
 
