@@ -39,6 +39,12 @@ pub(super) fn is_example(module: &str, target: &str) -> bool {
     is_code(target) && !module.contains('?')
 }
 
+/// `./a.js` for `a.js` doesn't say how a file in TypeScript is named.
+fn says_an_ending(module: &str, target: &str, new: &str) -> bool {
+    let is_script = |path: &str| matches!(split_ending(path).1, ".js" | ".jsx" | ".mjs" | ".cjs");
+    split_ending(module).1.is_empty() || is_script(target) == is_script(new)
+}
+
 impl Names<'_> {
     pub(super) fn led(&self, file: &str, module: &str, kind: ImportKind) -> Option<String> {
         self.modules.resolve(file, module, kind)
@@ -101,7 +107,9 @@ impl Names<'_> {
                 || !is_same_package
                 || self.modules.package_folder(led) == own_package
         });
-        let around = self.imports_around(file, is_near);
+        all.retain(|(_, name, led)| says_an_ending(name, led, target));
+        let around =
+            self.imports_around(file, is_near, |name, led| says_an_ending(name, led, target));
         let endings: Vec<&str> = around.iter().map(|(_, name, _)| split_ending(name).1).collect();
         let times = |own: &str| endings.iter().filter(|ending| **ending == own).count();
         let mut ranked: Vec<(usize, usize)> =
@@ -112,11 +120,20 @@ impl Names<'_> {
     }
 
     /// Those of the closest folder that has any.
-    fn imports_around(&self, file: &str, is_near: bool) -> Vec<Known> {
+    fn imports_around(
+        &self,
+        file: &str,
+        is_near: bool,
+        fits: impl Fn(&str, &str) -> bool,
+    ) -> Vec<Known> {
         let mut folders: Vec<&str> =
             file.match_indices('/').rev().map(|(slash, _)| &file[..=slash]).collect();
         folders.push("");
-        let around = folders.iter().map(|folder| self.imports_below(folder, is_near, false));
+        let around = folders.iter().map(|folder| {
+            let mut all = self.imports_below(folder, is_near, false);
+            all.retain(|(_, name, led)| fits(name, led));
+            all
+        });
         around.into_iter().find(|all| !all.is_empty()).unwrap_or_default()
     }
 
@@ -165,7 +182,7 @@ impl Names<'_> {
     }
 
     fn style_near(&self, file: &str) -> Option<Style> {
-        let around = self.imports_around(file, true);
+        let around = self.imports_around(file, true, |_, _| true);
         let (path, ..) = around.first()?;
         let text = read_text(self.root, path)?;
         let arena = Allocator::default();

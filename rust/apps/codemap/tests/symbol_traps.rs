@@ -443,6 +443,18 @@ fn a_new_import_looks_like_those_around() {
     assert_eq!(done.read("src/line.ts"), "export const b = 2; // both\n");
     let done = done.check_symbol(&["src/line.ts#b", "src/one.ts"]).project;
     assert_eq!(done.read("src/one.ts"), "export const a = 1;\n\nexport const b = 2; // both\n");
+    // A script beside them says nothing about the ending in TypeScript.
+    let script = [
+        ("src/tools/a.js", "import { b } from \"./b.js\";\n\nexport const a = b;\n"),
+        ("src/tools/b.js", "export const b = 1;\n"),
+        ("src/a.ts", "export const one = 1;\nexport const two = () => one;\n"),
+    ];
+    let new = moved(&script, "src/a.ts#one", "src/new.ts");
+    assert!(
+        new.read("src/a.ts").contains("import { one } from \"./new\";"),
+        "{}",
+        new.read("src/a.ts")
+    );
     // How a build loads one file says nothing about the next one.
     let worker = [
         (
