@@ -88,6 +88,9 @@ pub(crate) struct Walk<'a> {
     /// How many reasons there are to keep an import here that nothing uses: each `with`
     /// around it that waits for an error, and a `# flake8: noqa` for the whole file.
     kept: u32,
+    /// The words in the examples of its docstrings, which `doctest` runs with the names
+    /// of the file.
+    examples: FxHashSet<&'a str>,
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
@@ -117,6 +120,7 @@ impl<'a> Walk<'a> {
             is_outside: false,
             is_annotation: false,
             kept: u32::from(says_that_imports_stay(source)),
+            examples: words_in_examples(source),
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
@@ -228,12 +232,20 @@ impl<'a> Walk<'a> {
 
     /// An import that is there on purpose, whether or not the code uses its names. In
     /// `with pytest.raises(ImportError): import gone` it is what is tested,
-    /// `import a as a` passes it on, and `# noqa: F401` says so.
+    /// `import a as a` passes it on, an example in a docstring needs it, and
+    /// `# noqa: F401` says so.
     /// <https://typing.python.org/en/latest/spec/distributing.html#import-conventions>
     fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
         let is_passed_on =
             |alias: &Alias| alias.asname.as_ref().is_some_and(|local| local.id == alias.name.id);
-        if self.kept > 0 || names.iter().any(is_passed_on) || self.is_said_to_stay(import) {
+        let is_in_example = |alias: &Alias| {
+            let local = alias.asname.as_ref().unwrap_or(&alias.name);
+            self.examples.contains(local.split('.').next().unwrap_or(local))
+        };
+        if self.kept > 0
+            || names.iter().any(|alias| is_passed_on(alias) || is_in_example(alias))
+            || self.is_said_to_stay(import)
+        {
             self.mark("kept-import", import, None);
         }
     }
@@ -609,6 +621,19 @@ fn says_that_imports_stay(source: &str) -> bool {
                 is_for_imports(comment, "flake8: noqa") || is_for_imports(comment, "ruff: noqa")
             },
         )
+}
+
+/// `store` and `save` in `>>> store.save()`, and in the lines with `...` below.
+fn words_in_examples(source: &str) -> FxHashSet<&str> {
+    let mut words = FxHashSet::default();
+    if source.contains(">>> ") {
+        let lines = source.split('\n').map(str::trim_ascii_start);
+        let code = lines.filter_map(|line| line.strip_prefix(">>> ").or(line.strip_prefix("... ")));
+        for line in code {
+            words.extend(line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+        }
+    }
+    words
 }
 
 /// Whether a comment is this mark, for all rules or for the one about imports.

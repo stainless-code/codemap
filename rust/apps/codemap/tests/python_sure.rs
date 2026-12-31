@@ -220,6 +220,10 @@ const CASES: &[Sure] = &[
         (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
         ("cache", &["unknown called_from_outside"]), ("Point", OWN),
     ] },
+    Sure { what: "a function with two definitions", files: &[
+        ("keys.py", "try:\n    import fast\n    def load(): return fast.load()\nexcept ImportError:\n    def load(): return 1\ndef lost(): pass\n"),
+        ("main.py", "from keys import load\nload()\n"),
+    ], uses: &[("load", &[]), ("lost", &["no no_use_found"])] },
     Sure { what: "a name in __all__ that only its own file uses", files: &[
         ("shop/__init__.py", ""), ("shop/text.py", "__all__ = ['join', 'lost', 'taken']\ndef join(): pass\ndef lost(): pass\ndef taken(): pass\nSIZE = 1\nprint(join(), SIZE)\n"),
         ("main.py", "from shop.text import taken\ntaken()\n"),
@@ -341,6 +345,10 @@ fn an_import_can_be_there_for_what_it_does() {
         ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
         ("pack/_v.py", "__version__ = '1'\n"),
         (
+            "shown.py",
+            "\"\"\"\n    >>> handlers.append(1)\n\"\"\"\nfrom registry import handlers\nfrom registry import register\n",
+        ),
+        (
             "types_only.py",
             "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
         ),
@@ -357,6 +365,7 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
+        r#"shown.py ["register"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
         r#"types_only.py ["Dict"] no -"#,
     ];
@@ -366,8 +375,8 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 10);
-    assert_eq!(rows[8], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 11);
+    assert_eq!(rows[9], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]
