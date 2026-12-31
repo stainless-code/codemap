@@ -139,7 +139,14 @@ function fault(what: string, lines: readonly string[]): void {
   if (lines.length > 8) console.log(`  … ${lines.length - 8} more`);
 }
 
-const kinds = { renamed: 0, refused: 0, files: 0, named: 0, notTheSame: 0 };
+const kinds = {
+  renamed: 0,
+  refused: 0,
+  files: 0,
+  named: 0,
+  notTheSame: 0,
+  noWayBack: 0,
+};
 const refusals = new Map<string, number>();
 const sorts = only ? [only] : Object.keys(SORTS);
 for (let done = 0; done < Number(count); done++) {
@@ -196,7 +203,10 @@ for (let done = 0; done < Number(count); done++) {
 
   if (args.length > 2 && !isTaken) {
     const back = rename([newName, symbol.name, ...place]);
-    if (!back.applied) {
+    if (back.error?.includes("is already used at")) {
+      // Others had the old name as well, and it is there for all files.
+      kinds.noWayBack++;
+    } else if (!back.applied) {
       fault(`back: ${what}`, [JSON.stringify(back).slice(0, 300)]);
     } else {
       const lost = newErrors(before, files, named);
