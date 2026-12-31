@@ -49,7 +49,7 @@ pub(super) fn fill(
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_asked_for(db, "other_condition", uses_under_conditions(db, &config.root)?)?;
     add_asked_for(db, "import_leads_nowhere", lost_imports(db, &codemap_index::modules(config))?)?;
-    if !config.python {
+    if !config.previews.python {
         return Ok(());
     }
     db.execute_batch(MODULES)?;

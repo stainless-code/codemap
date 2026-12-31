@@ -232,9 +232,9 @@ fn find_manifests(
     let mut manifests: Vec<String> = Vec::new();
     let of_git = with_packages(&config.exclude_tracked_dir_names);
     for (paths, excluded, is_ignored) in [(files, &of_git, false), (ignored, &excluded, true)] {
-        for path in paths.iter().filter(|path| may_be_manifest(path, config.python)) {
+        for path in paths.iter().filter(|path| may_be_manifest(path, config.previews.python)) {
             let path = spell(path);
-            if is_manifest(&path, config.python)
+            if is_manifest(&path, config.previews.python)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
                 && !(is_ignored && is_in_cache(&path))
@@ -255,13 +255,13 @@ fn find_manifests(
         {
             continue;
         }
-        let names = if config.python {
+        let names = if config.previews.python {
             "**/*"
         } else {
             "**/{package.json,tsconfig.json,deno.json,deno.jsonc}"
         };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
-        found.retain(|path| is_manifest(path, config.python));
+        found.retain(|path| is_manifest(path, config.previews.python));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
         let found = found.iter().map(|path| format!("{folder}{path}"));

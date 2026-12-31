@@ -286,7 +286,7 @@ CREATE TABLE IF NOT EXISTS files (
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -931,9 +931,11 @@ built_in(path) AS (
     CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
     WHERE language IN ('python','go','rust');
 
-    -- Nobody follows their imports and names yet, so what they use is unknown.
+    -- Nobody follows their imports and names yet, so what they use is unknown. The
+    -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM files WHERE language IN ('python','go','rust') AND language <> 'python';
+    SELECT path FROM files
+    WHERE language IN ('python','go','rust') AND language <> 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');

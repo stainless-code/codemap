@@ -1,0 +1,24 @@
+{
+  "kind": "structure",
+  "question": "Which functions and methods, tests left out, have a parameter of the type `*Context`?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path, owner_name AS name FROM function_params WHERE type_text = '*Context' AND file_path NOT GLOB '*_test.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "getTyped",
+    "HandleContext",
+    "handleHTTPRequest",
+    "serveError",
+    "redirectTrailingSlash",
+    "redirectFixedPath",
+    "redirectRequest",
+    "defaultHandleRecovery"
+  ],
+  "found": "go/ast"
+}

@@ -1,0 +1,45 @@
+{
+  "kind": "structure",
+  "question": "Which interfaces does storage/interface.go declare?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'interface' AND s.file_path = 'storage/interface.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "Appendable",
+    "SampleAndChunkQueryable",
+    "Storage",
+    "ExemplarStorage",
+    "Queryable",
+    "Querier",
+    "ChunkQueryable",
+    "CostSamplingQueryable",
+    "CostStatsQueryable",
+    "ChunkQuerier",
+    "LabelQuerier",
+    "ExemplarQueryable",
+    "ExemplarQuerier",
+    "Filter",
+    "SearchResultSet",
+    "Searcher",
+    "Appender",
+    "GetRef",
+    "ExemplarAppender",
+    "HistogramAppender",
+    "MetadataUpdater",
+    "StartTimestampAppender",
+    "SeriesSet",
+    "Series",
+    "ChunkSeriesSet",
+    "ChunkSeries",
+    "Labels",
+    "SampleIterable",
+    "ChunkIterable"
+  ],
+  "found": "go/ast"
+}

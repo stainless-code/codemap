@@ -31,6 +31,8 @@ A file "names something" of another one by `use` or by a path. The `mod` line th
 
 **A case that was changed** after codemap had answered it says so in `changed`: when, what and why. All others are as they were before codemap saw the question.
 
+**Go** has its cases in `go/`, asked the same way. They ask for level 1 in cobra, gin, Prometheus and Hugo, and were written before the first line of the extractor. The judges are `go/ast` of Go 1.27 and `gocognit`.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.
