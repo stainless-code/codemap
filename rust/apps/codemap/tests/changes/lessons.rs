@@ -469,4 +469,18 @@ mod loaded_by_pattern {
         ]);
         assert_eq!(project.affected(&["pages/a.ts"]), ["List.test.ts"]);
     }
+
+    #[test]
+    fn a_component_can_have_an_import_in_its_markup() {
+        let project = project("");
+        project.write(&[
+            ("Map.svelte", "<p>Map</p>\n"),
+            (
+                "Page.svelte",
+                "{#await import('./Map.svelte') then { default: Map }}<Map />{/await}\n",
+            ),
+            ("Page.test.ts", "import Page from \"./Page.svelte\";\nit(\"shows\", () => Page);\n"),
+        ]);
+        assert_eq!(project.affected(&["Map.svelte"]), ["Page.test.ts"]);
+    }
 }

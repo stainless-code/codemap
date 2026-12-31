@@ -69,6 +69,8 @@ oxc = { version = "=0.155.0", features = [
 ] }
 oxc_data_structures = { version = "=0.155.0", features = ["code_buffer"] }
 oxc_estree = { version = "=0.155.0", features = ["serialize"] }
+# Reads the markup of components. It is young, and any version may change its tree.
+oxc-htmlish-parser = "=0.0.21"
 # The version that oxc-resolver 11.24.2 on npm is built from. Raise both together.
 oxc_resolver = "=11.24.2"
 percent-encoding = "2"
