@@ -70,7 +70,7 @@ const REASONS: [(&str, &str); 25] = [
     ("passed_on", "that a file passes on to nobody"),
     ("registered_by_base", "that their base class may register"),
     ("runs_when_loaded", "whose code runs when it's loaded"),
-    ("same_name_in_folder", "that most files of a folder have, so code may ask each for it"),
+    ("same_name_in_folder", "that several files have, so code may ask each for it"),
     ("syntax_error", "in a file with a syntax error"),
     ("test_data", "in folders with test data, which tests read as files"),
 ];

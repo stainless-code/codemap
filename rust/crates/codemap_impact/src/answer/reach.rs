@@ -356,7 +356,7 @@ impl Reach<'_> {
     fn next(&self) -> Option<String> {
         let (group, verb, what) = match self.walk.target.kind {
             Kind::File => (Group::Imports, "imports", "file"),
-            Kind::Symbol => (Group::Callees, "calls", "function"),
+            Kind::Symbol | Kind::Package => (Group::Callees, "calls", "function"),
         };
         let next = self.direct.of(group).len();
         let is_alone = self.walk.direction == Directions::Down;

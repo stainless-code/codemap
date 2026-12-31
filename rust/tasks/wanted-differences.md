@@ -227,6 +227,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-rename-report.test.ts
 
+- codemap rename refuses > a constructor property: `constructor(private size)` belongs to its class alone, so `rename` finds every use and takes it, as it takes other private members.
 - codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
 
 ### src/application/boundary-rules.test.ts

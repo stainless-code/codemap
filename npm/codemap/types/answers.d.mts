@@ -931,7 +931,7 @@ interface ImpactTarget {
   also_private_in?: string[];
 }
 
-type NodeKind = "symbol" | "file";
+type NodeKind = "symbol" | "file" | "package";
 
 type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
@@ -979,6 +979,7 @@ interface ImpactSummary {
   max_depth_reached: number;
   by_kind: {
     file?: number;
+    package?: number;
     symbol?: number;
   };
   terminated_by: ImpactEnd;
