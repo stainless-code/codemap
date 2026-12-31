@@ -135,6 +135,37 @@ fn an_import_that_only_the_template_uses_is_used() {
     );
 }
 
+/// Which tags set a prop, however it is written there.
+#[test]
+fn a_prop_knows_the_tags_that_set_it() {
+    let folder = shop();
+    let root = folder.path();
+    let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
+    write(
+        "FancyButton.vue",
+        "<script setup lang=\"ts\">\nconst { count, ariaLabel } = defineProps<{ count: number; ariaLabel?: string }>()\n</script>\n<template><b>{{ count }}</b></template>\n",
+    );
+    write(
+        "Page.vue",
+        "<script setup>\nimport FancyButton from './FancyButton.vue'\nimport Other from './Shop.vue'\n</script>\n<template>\n<FancyButton :count=\"1\" aria-label=\"a\" />\n<fancy-button v-bind=\"$attrs\" />\n<Other :count=\"2\" />\n</template>\n",
+    );
+    let answer = codemap(root, &["impact", "FancyButton.count"]);
+    assert!(answer.contains("`FancyButton.count` is a prop of a component"), "{answer}");
+    assert!(answer.contains("used in 2 lines of 2 files"), "{answer}");
+    assert!(answer.contains("6: <FancyButton :count=\"1\""), "{answer}");
+    assert!(!answer.contains("<Other"), "{answer}");
+    let spread = "1 more tag passes on an object that may hold `count`, first Page.vue:7.";
+    assert!(answer.contains(spread), "{answer}");
+    assert!(
+        answer.contains("Uses of `count` in FancyButton.vue itself are not listed"),
+        "{answer}"
+    );
+    let answer = codemap(root, &["impact", "FancyButton.ariaLabel"]);
+    assert!(answer.contains("used in 1 line of 1 file"), "{answer}");
+    let answer = codemap(root, &["show", "FancyButton.count"]);
+    assert!(answer.contains("is a prop of the component in FancyButton.vue:2"), "{answer}");
+}
+
 /// The import alone is no use, as in any other file.
 #[test]
 fn an_import_without_a_use_counts_for_nothing() {

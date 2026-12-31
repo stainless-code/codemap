@@ -225,6 +225,16 @@ pub(super) fn object_keys_note(name: &str) -> String {
     )
 }
 
+/// What the list of tags that set a prop doesn't have. `spreads` are the tags with
+/// `v-bind="rest"`.
+pub(super) fn props_note(name: &str, file: &str, spreads: &[Place]) -> String {
+    let own = format!("Uses of `{name}` in {file} itself are not listed.");
+    let Some(first) = spreads.first() else { return own };
+    let (tags, verb) =
+        (count(spreads.len(), "more tag"), by_count(spreads.len(), "passes", "pass"));
+    format!("{tags} {verb} on an object that may hold `{name}`, first {first}. {own}")
+}
+
 pub(crate) fn unfollowed_warning(rows: &[WalkedNode]) -> Option<String> {
     let mut unfollowed = rows.iter().filter(|row| row.not_followed);
     let first = unfollowed.next()?;

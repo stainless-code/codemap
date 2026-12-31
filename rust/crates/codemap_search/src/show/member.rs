@@ -27,16 +27,26 @@ struct Holder {
 /// `type Shape = { width: number }`, whose members are no symbols.
 fn member_of_type(db: &Connection, holder: &str, name: &str) -> Result<Option<String>> {
     db.prepare_cached(
-        "SELECT m.file_path, m.line_start, m.type FROM type_members m
+        "SELECT m.file_path, m.line_start, m.type, EXISTS (
+           SELECT 1 FROM symbols s
+           WHERE s.name = m.symbol_name AND s.kind = 'component' AND s.file_path = m.file_path
+         ) FROM type_members m
          WHERE m.name = ? AND m.symbol_name = ? ORDER BY m.file_path, m.line_start LIMIT 1",
     )?
     .query_map([name, holder], |row| {
         let (path, line): (String, u32) = (row.get(0)?, row.get(1)?);
         let written = row.get::<_, Option<String>>(2)?;
         let written = written.map_or_else(String::new, |written| format!(": {written}"));
-        Ok(format!(
-            "`{holder}.{name}` is a member of the type in {path}:{line}: `{name}{written}`. Show the whole type with the name `{holder}`."
-        ))
+        let what = format!("in {path}:{line}: `{name}{written}`");
+        Ok(if row.get(3)? {
+            format!(
+                "`{holder}.{name}` is a prop of the component {what}. `impact {holder}.{name}` lists the tags that set it."
+            )
+        } else {
+            format!(
+                "`{holder}.{name}` is a member of the type {what}. Show the whole type with the name `{holder}`."
+            )
+        })
     })?
     .next()
     .transpose()

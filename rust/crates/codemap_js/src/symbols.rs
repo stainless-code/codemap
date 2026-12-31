@@ -378,18 +378,7 @@ impl<'a> Symbols<'a> {
         row.signature = self.modules.mark_global(cx, cx.keep(&signature));
         row.value_type = aliased_type(cx, alias);
         cx.rows.symbols.push(row);
-        let whole = std::slice::from_ref(&alias.type_annotation);
-        let parts = match &alias.type_annotation {
-            TSType::TSIntersectionType(intersection) => &intersection.types[..],
-            // `{ kind: "a" } | { kind: "b" }`
-            TSType::TSUnionType(union) => &union.types[..],
-            _ => whole,
-        };
-        for part in parts {
-            if let TSType::TSTypeLiteral(literal) = part {
-                cx.push_type_members(&literal.members, name);
-            }
-        }
+        cx.push_members_of_type(&alias.type_annotation, name);
     }
 
     /// The row of the interface; its members follow once its scope is open.

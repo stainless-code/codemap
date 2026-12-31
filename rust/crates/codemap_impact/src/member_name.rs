@@ -68,16 +68,18 @@ pub(crate) fn find_enums(
     })
 }
 
-/// `type Shape = { … }` with that member.
+/// `type Shape = { … }` with that member, or a component with that prop.
 pub(crate) struct FoundType {
     pub(crate) id: i64,
     pub(crate) name: String,
     pub(crate) place: Place,
+    pub(crate) is_component: bool,
 }
 
-const TYPES: &str = "SELECT s.id, s.name, m.file_path, m.line_start
+const TYPES: &str = "SELECT s.id, s.name, m.file_path, m.line_start, s.kind = 'component'
   FROM type_members m
-  CROSS JOIN symbols s ON s.name = m.symbol_name AND s.file_path = m.file_path AND s.kind = 'type'
+  CROSS JOIN symbols s ON s.name = m.symbol_name AND s.file_path = m.file_path
+    AND s.kind IN ('component', 'type')
   WHERE m.name = ?1 AND (?2 IS NULL OR m.symbol_name = ?2)
   GROUP BY s.id
   ORDER BY m.file_path, m.line_start";
@@ -89,7 +91,12 @@ pub(crate) fn find_types_with(
     member: &str,
 ) -> rusqlite::Result<Vec<FoundType>> {
     rows(db, TYPES, (member, holder), |row| {
-        Ok(FoundType { id: row.get(0)?, name: row.get(1)?, place: Place::read(row, 2)? })
+        Ok(FoundType {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            place: Place::read(row, 2)?,
+            is_component: row.get(4)?,
+        })
     })
 }
 
@@ -146,8 +153,9 @@ pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Op
         return Ok(Some(answer));
     }
     if let Some(found) = find_types_with(db, Some(holder), name)?.first() {
+        let kind = if found.is_component { "prop of the component" } else { "member of the type" };
         return Ok(Some(format!(
-            "`{holder}.{name}` is a member of the type in {}, which has no callers. `impact {holder}.{name}` lists where code reads it.",
+            "`{holder}.{name}` is a {kind} in {}, which has no callers. `impact {holder}.{name}` lists where code reads it.",
             found.place
         )));
     }

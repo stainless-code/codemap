@@ -1,30 +1,26 @@
-//! The properties of a component that stand in its script without a type of
-//! their own: rows of `type_members` with the name of the component.
+//! The properties of a component: rows of `type_members` with its name.
 //! <https://vuejs.org/guide/components/props.html>
 
 use oxc::ast::ast::{
-    CallExpression, ExportDefaultDeclarationKind, Expression, ObjectPropertyKind, PropertyKey,
-    Statement, TSType,
+    CallExpression, Declaration, ExportDefaultDeclarationKind, Expression, ObjectPropertyKind,
+    Program, PropertyKey, Statement, TSType,
 };
 use oxc::span::{GetSpan, Span};
 
-use crate::ast::{first_argument, identifier, unwrap_types};
+use crate::ast::{first_argument, identifier, type_identifier, unwrap_types};
 use crate::context::Context;
 use crate::rows::TypeMemberRow;
 
 impl<'a> Context<'a> {
-    /// `inside` are the statements that run for each use of the component.
-    pub(super) fn push_props(
-        &mut self,
-        inside: impl Iterator<Item = &'a Statement<'a>>,
-        component: &'a str,
-    ) {
-        for statement in inside {
+    pub(super) fn push_props(&mut self, program: &'a Program<'a>, component: &'a str) {
+        for statement in &program.body {
             match statement {
-                Statement::ExpressionStatement(it) => self.defined_in(&it.expression, component),
+                Statement::ExpressionStatement(it) => {
+                    self.defined_in(program, &it.expression, component)
+                }
                 Statement::VariableDeclaration(it) => {
                     for init in it.declarations.iter().filter_map(|one| one.init.as_ref()) {
-                        self.defined_in(init, component);
+                        self.defined_in(program, init, component);
                     }
                 }
                 Statement::ExportDefaultDeclaration(it) => {
@@ -38,25 +34,62 @@ impl<'a> Context<'a> {
     }
 
     /// `defineProps<{ total: number }>()`, also in `withDefaults(…)`
-    fn defined_in(&mut self, expression: &'a Expression<'a>, component: &'a str) {
+    fn defined_in(
+        &mut self,
+        program: &'a Program<'a>,
+        expression: &'a Expression<'a>,
+        component: &'a str,
+    ) {
         let Expression::CallExpression(call) = unwrap_types(expression) else { return };
         match identifier(&call.callee) {
             Some("withDefaults") => {
                 if let Some(first) = first_argument(&call.arguments) {
-                    self.defined_in(first, component);
+                    self.defined_in(program, first, component);
                 }
             }
-            Some("defineProps") => self.of_call(call, component),
+            Some("defineProps") => self.of_call(program, call, component),
             _ => {}
         }
     }
 
-    fn of_call(&mut self, call: &'a CallExpression<'a>, component: &'a str) {
+    fn of_call(
+        &mut self,
+        program: &'a Program<'a>,
+        call: &'a CallExpression<'a>,
+        component: &'a str,
+    ) {
         let given = call.type_arguments.as_ref().and_then(|given| given.params.first());
-        if let Some(TSType::TSTypeLiteral(literal)) = given {
-            self.push_type_members(&literal.members, component);
-        } else if let Some(props) = first_argument(&call.arguments) {
-            self.written_in(props, component);
+        match given {
+            Some(TSType::TSTypeReference(named)) => {
+                if let Some(name) = type_identifier(&named.type_name) {
+                    self.of_named_type(program, name, component);
+                }
+            }
+            Some(written) => self.push_members_of_type(written, component),
+            None => {
+                if let Some(props) = first_argument(&call.arguments) {
+                    self.written_in(props, component);
+                }
+            }
+        }
+    }
+
+    /// `defineProps<Props>()`. Who imports the type has its members there.
+    fn of_named_type(&mut self, program: &'a Program<'a>, name: &str, component: &'a str) {
+        for statement in &program.body {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => Some(&export.declaration),
+                statement => statement.as_declaration(),
+            };
+            match declaration {
+                Some(Declaration::TSInterfaceDeclaration(it)) if it.id.name == name => {
+                    self.push_type_members(&it.body.body, component);
+                }
+                Some(Declaration::TSTypeAliasDeclaration(it)) if it.id.name == name => {
+                    self.push_members_of_type(&it.type_annotation, component);
+                }
+                _ => {}
+            }
         }
     }
 

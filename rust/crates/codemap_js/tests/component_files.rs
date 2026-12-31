@@ -175,6 +175,12 @@ fn the_props_of_a_component_have_its_name() {
         both
     );
     assert_eq!(setup("const { total } = defineProps(['total'])"), ["total?: -"]);
+    for named in [
+        "interface Props { total: number; open?: boolean }",
+        "export type Props = Base & { total: number; open?: boolean }",
+    ] {
+        assert_eq!(setup(&format!("{named}\nconst p = defineProps<Props>()")), both, "{named}");
+    }
     let runtime = ["total: Number", "open?: Boolean"];
     let object = "{ total: { type: Number, required: true }, open: Boolean }";
     assert_eq!(setup(&format!("defineProps({object})")), runtime);

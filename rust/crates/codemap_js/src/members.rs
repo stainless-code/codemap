@@ -378,6 +378,21 @@ impl<'a> Context<'a> {
     }
 
     /// What `type Shop = { … }` and `interface Shop { … }` hold.
+    /// Of `{ … }`, and of each one in `A & { … }`.
+    pub(crate) fn push_members_of_type(&mut self, written: &'a TSType<'a>, symbol_name: &'a str) {
+        let parts = match written {
+            TSType::TSIntersectionType(intersection) => &intersection.types[..],
+            // `{ kind: "a" } | { kind: "b" }`
+            TSType::TSUnionType(union) => &union.types[..],
+            whole => std::slice::from_ref(whole),
+        };
+        for part in parts {
+            if let TSType::TSTypeLiteral(literal) = part {
+                self.push_type_members(&literal.members, symbol_name);
+            }
+        }
+    }
+
     pub(crate) fn push_type_members(
         &mut self,
         members: &'a [TSSignature<'a>],

@@ -107,6 +107,35 @@ pub(crate) struct PropertyUses {
     pub(crate) is_cut: bool,
 }
 
+/// The tags of these components that have the attribute: `total` for the prop, and
+/// `…spread` for `v-bind="rest"`.
+const TAGS_WITH: &str = r#"
+  SELECT DISTINCT a.file_path, a.line, a.column_start FROM (
+    SELECT e.file_path, a.line, a.column_start
+    FROM json_each(?1) component
+    CROSS JOIN bindings b ON b.resolved_symbol_id = component.value
+    CROSS JOIN "references" r ON r.id = b.reference_id AND r.kind = 'jsx'
+    CROSS JOIN jsx_elements e ON e.file_path = r.file_path
+      AND e.line_start = r.line_start AND e.column_start = r.column_start
+    CROSS JOIN jsx_attributes a ON a.element_id = e.id AND a.name = ?2
+  ) a
+  ORDER BY 1, 2, 3
+  LIMIT ?3"#;
+
+pub(crate) fn find_tags_with(
+    db: &Connection,
+    components: &[i64],
+    attribute: &str,
+    limit: usize,
+) -> rusqlite::Result<PropertyUses> {
+    let mut uses = rows(db, TAGS_WITH, params![json(components), attribute, limit + 1], |row| {
+        Ok(PropertyUse { place: Place::read(row, 0)?, column_start: row.get(2)?, by_name: false })
+    })?;
+    let is_cut = uses.len() > limit;
+    uses.truncate(limit);
+    Ok(PropertyUses { uses, is_cut, ..PropertyUses::default() })
+}
+
 pub(crate) fn find_property_uses(
     db: &Connection,
     wanted: Wanted,

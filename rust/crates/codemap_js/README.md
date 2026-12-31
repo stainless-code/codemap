@@ -54,6 +54,8 @@ What the names in a template mean:
 - **`:total`** stands for `:total="total"`, `ref="input"` for the variable `input`, and `v-focus` for `vFocus`, the last two only if the script has the name. `v-bind(color)` in a style is a use too.
 - **Without `<script setup>`,** `{{ total }}` is a member of the component. The index says that nobody knows which one. `<Cart />` is the import of that name, because `components: { Cart }` registers it: so do all 341 places in uptime-kuma, praeco and element-plus.
 
+**Its props are its members:** rows of `type_members` with the name of the component, from `defineProps` with a type, also with one that has a name in the same file, from an object or a list, and from `props:`. `impact Shop.total` lists the tags that set `total`, and says how many pass on an object with `v-bind="rest"`, which may hold it too. A type from another file has its members there, so such a component has none here.
+
 **Not read:** a file with broken markup, a template in Pug, a script in another file or language, and more than 256 elements in each other. `extract_script_parts` has the imports of such a file, and the answers say that its calls aren't read. Of 1,493 files in elk, koel, directus and uptime-kuma, all can be read. In code, a character reference such as `&quot;` is a syntax error in that place, which occurs once in them.
 
 ### What shows that Vue is right
@@ -94,10 +96,9 @@ Measured on 31 December 2026 in koel, elk, directus and element-plus.
 
 **What is next:**
 
-1. The props of a component as its members.
-2. `@click="save"` with `methods: { save() {} }`, and `v-if="ready"` with `computed`, in the same file.
-3. A tag of `defineAsyncComponent(() => import("./Shop.vue"))` as a use of `Shop`.
-4. The markup of Svelte, then of Astro.
+1. `@click="save"` with `methods: { save() {} }`, and `v-if="ready"` with `computed`, in the same file.
+2. A tag of `defineAsyncComponent(() => import("./Shop.vue"))` as a use of `Shop`.
+3. The markup of Svelte, then of Astro.
 
 ## Checks
 
