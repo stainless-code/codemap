@@ -29,17 +29,19 @@ process.env["CODEMAP_IN_RUST"] = "1";
 noteEachTest();
 
 /** Rust reads Go too, so an index of the TypeScript version would be an old one for it. */
-(DEFAULT_INCLUDE_PATTERNS as unknown as string[]).push(
-  "**/*.go",
-  "!**/vendor/*/**/*.go",
-);
+const patterns = JSON.stringify(DEFAULT_INCLUDE_PATTERNS).slice(0, -1);
+const withGo = `${patterns},"**/*.go","!**/vendor/*/**/*.go"`;
 const { hashContent } = hash;
 const isOfSettings = (text: string): boolean =>
   text.startsWith(`[${SCHEMA_VERSION},[`);
 mock.module("../../src/hash", () => ({
   ...hash,
   hashContent: (text: string) =>
-    hashContent(isOfSettings(text) ? `${text.slice(0, -1)},["go"]]` : text),
+    hashContent(
+      isOfSettings(text)
+        ? `${text.slice(0, -1).replace(patterns, withGo)},["go"]]`
+        : text,
+    ),
 }));
 
 type Command = readonly string[];
