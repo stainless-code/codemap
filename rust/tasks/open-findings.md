@@ -61,7 +61,7 @@ Why a row was wrong in the third round, all open:
 | A word with `app` in it after the name of a module, in a file that isn't Python, as `jax.…app…` in a notebook or `shop.a.wrapper` in a config: the whole package counts as an application that a server runs, and no name of it as public | 2    | 1        |
 | A fixture of pytest with a second name, `live_service = tasks_live_service`, which a test gets by the name of a parameter                                                                                                                 | 1    | 1        |
 
-What the lists don't show. Of the names that stand in one place of the whole project, without tests, decorators, bases and the public names of a package, about 250 aren't shown, and `unimported-exports` has 189 right rows:
+What the lists don't show. Of the names that stand in one place of the whole project, without tests, decorators, bases and the public names of a package, about 250 aren't shown, and `unimported-exports` had 186 right rows in the first round:
 
 | Codemap's reason                | Names | What it is                                                                                                                                       |
 | ------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
