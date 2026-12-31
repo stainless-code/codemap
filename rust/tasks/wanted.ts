@@ -190,6 +190,9 @@ const namespaceNames = new Set<string>();
 /** What stands in a function, a class or a block. */
 const innerNames = new Set<string>();
 
+const isExportedNow: Column = (before, after) =>
+  !Number(before ?? 0) && Number(after) === 1;
+
 /** By the file with the call, where `import { all } from "./barrel"` leads. */
 const filesOfCalledModules = new Set<string>();
 
@@ -693,6 +696,23 @@ export const WANTED: readonly Wanted[] = [
           before === null && String(after).includes('{"import":null}'),
       ]),
     ),
+  },
+  {
+    name: "A value is not the type of the same name",
+    added: {
+      exports: ({ kind, local_line }) =>
+        kind === "value" && local_line !== null,
+    },
+    gone: {
+      exports: ({ is_re_export, is_type_only, re_export_imported_name }) =>
+        Boolean(is_re_export) &&
+        Boolean(is_type_only) &&
+        re_export_imported_name !== null,
+    },
+    columns: {
+      "symbols.is_default_export": isExportedNow,
+      "symbols.is_exported": isExportedNow,
+    },
   },
   {
     name: "What a default value may replace is known",
