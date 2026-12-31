@@ -17,11 +17,10 @@ import type { CodemapDatabase } from "./db";
 
 const SCHEMA = join(import.meta.dir, "../rust/crates/codemap_db/src/schema");
 
-/**
- * Rust stores the rows of these tables with the number of their file instead of
- * its path. `views.sql` shows them under their old names, with the path.
- */
-const NUMBERED = { references: "reference_rows", calls: "call_rows" };
+const TABLE_WITH_FILE_NUMBERS_OF_VIEW = {
+  references: "reference_rows",
+  calls: "call_rows",
+};
 
 function sqlOf(create: (db: CodemapDatabase) => void): string {
   const statements: string[] = [];
@@ -33,7 +32,7 @@ function sqlOf(create: (db: CodemapDatabase) => void): string {
 
 function withNumbers(sql: string): string {
   let numbered = sql;
-  for (const [name, rows] of Object.entries(NUMBERED)) {
+  for (const [name, rows] of Object.entries(TABLE_WITH_FILE_NUMBERS_OF_VIEW)) {
     numbered = numbered
       .replace(
         new RegExp(
@@ -72,7 +71,7 @@ test.each([
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 
-test.each(Object.keys(NUMBERED))(
+test.each(Object.keys(TABLE_WITH_FILE_NUMBERS_OF_VIEW))(
   "the Rust version shows `%s` with the same columns",
   (name) => {
     const columnsIn = (sql: string) => {
