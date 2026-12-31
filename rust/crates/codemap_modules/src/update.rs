@@ -12,9 +12,7 @@ use crate::paths::folder_of;
 use crate::resolver::{ImportKind, Resolver};
 use crate::specifier::{is_in_node_modules, is_package, package_name, without_query};
 use crate::suffixes::for_other_platforms;
-use crate::{
-    Modules, ResolverInputs, SAID_BY_SOURCES, barrels, given, imports, packages, store_inputs,
-};
+use crate::{Modules, ResolverInputs, SAID_BY_SOURCES, barrels, imports, packages, store_inputs};
 
 /// What has happened around the files that weren't read again.
 pub struct Moves<'a> {
@@ -121,12 +119,6 @@ impl Modules {
     /// Fills `resolved_path` and `dependencies` for files whose rows are new.
     pub fn resolve_imports_of(&self, db: &Connection, files: &[String]) -> rusqlite::Result<()> {
         imports::resolve_imports(db, &self.resolver, Some(files))
-    }
-
-    /// Writes the imports that a framework makes, and says for which files they
-    /// are others than before. After all other imports lead somewhere.
-    pub fn update_given(&self, db: &Connection) -> rusqlite::Result<Vec<String>> {
-        given::update(db)
     }
 
     /// Resolves the imports of all other files that can lead elsewhere now.

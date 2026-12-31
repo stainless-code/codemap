@@ -58,7 +58,7 @@ pub(crate) struct Name<'a> {
 
 pub(crate) struct Element<'a> {
     /// What the script may call the component, the best one first. Nothing for
-    /// an element of HTML.
+    /// an element of HTML, and for `<Form.Item>`, whose name is one of `parts`.
     pub names: Vec<&'a str>,
     pub written: &'a str,
     pub name_span: Span,

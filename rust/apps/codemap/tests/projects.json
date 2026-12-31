@@ -5320,11 +5320,11 @@
       {
         "before": {
           "table": "references",
-          "row": "[1,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[1,\"src/App.vue\",\"Card\",7,7,11,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"src/App.vue\",\"Card\",7,7,11,\"value\",0,0,0,0,null,0,null,null]"
         }
       },
       {
@@ -5418,31 +5418,31 @@
       {
         "after": {
           "table": "references",
-          "row": "[2,\"src/App.vue\",\"go\",8,9,11,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"src/App.vue\",\"go\",8,9,11,\"value\",0,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[3,\"src/App.vue\",\"Lazy\",9,6,10,\"value\",1,1,0,0,null,0,null]"
+          "row": "[3,\"src/App.vue\",\"Lazy\",9,6,10,\"value\",1,1,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[4,\"src/App.vue\",\"Card\",1,11,15,\"jsx\",1,0,0,0,null,0,null]"
+          "row": "[4,\"src/App.vue\",\"Card\",1,11,15,\"jsx\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[5,\"src/App.vue\",\"go\",1,24,26,\"value\",1,0,0,0,null,0,null]"
+          "row": "[5,\"src/App.vue\",\"go\",1,24,26,\"value\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[6,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null]"
+          "row": "[6,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null,null]"
         }
       },
       {
@@ -9976,201 +9976,201 @@
       {
         "before": {
           "table": "references",
-          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[42,\"src/c.vue\",\"orders\",2,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[42,\"src/c.vue\",\"orders\",2,18,24,\"value\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[43,\"src/c.vue\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[43,\"src/c.vue\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[44,\"src/c.vue\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[44,\"src/c.vue\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[45,\"src/c.vue\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[45,\"src/c.vue\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[46,\"src/c.vue\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[46,\"src/c.vue\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         },
         "after": {
           "table": "references",
-          "row": "[47,\"src/c.vue\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[47,\"src/c.vue\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[48,\"src/c.vue\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[48,\"src/c.vue\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[49,\"src/c.vue\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[49,\"src/c.vue\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[50,\"src/c.vue\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[50,\"src/c.vue\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[51,\"src/c.vue\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[51,\"src/c.vue\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[52,\"src/c.vue\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[52,\"src/c.vue\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[53,\"src/c.vue\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[53,\"src/c.vue\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[54,\"src/c.vue\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[54,\"src/c.vue\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[55,\"src/c.vue\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[55,\"src/c.vue\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[56,\"src/c.vue\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[56,\"src/c.vue\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[57,\"src/c.vue\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[57,\"src/c.vue\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[58,\"src/c.vue\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[58,\"src/c.vue\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[59,\"src/c.vue\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[59,\"src/c.vue\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[60,\"src/c.vue\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[60,\"src/c.vue\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[61,\"src/c.vue\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[61,\"src/c.vue\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null,null]"
         }
       },
       {
@@ -10370,121 +10370,121 @@
       {
         "after": {
           "table": "references",
-          "row": "[62,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[62,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[63,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[63,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[64,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[64,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[65,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[65,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[66,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[66,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[67,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[67,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[68,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[68,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[69,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[69,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[70,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[70,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[71,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[71,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[72,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[72,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[73,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[73,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[74,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[74,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[75,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[75,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[76,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[76,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[77,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[77,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[78,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[78,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[79,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[79,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[80,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[80,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null,null]"
         }
       },
       {
         "after": {
           "table": "references",
-          "row": "[81,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[81,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null,null]"
         }
       },
       {

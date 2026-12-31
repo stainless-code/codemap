@@ -2,8 +2,8 @@
 //!
 //! When Nuxt builds an app, it writes `import { useCart } from "#imports"` into
 //! each file that uses the name. Here, each such import is a row of `imports` too.
-//! Its `kind` is `given`, and its place is the first use, since nobody has written
-//! it. So everything that follows imports follows these.
+//! Its `kind` is `given`, and it stands right behind the first use without any width,
+//! since nobody has written it. So everything that follows imports follows these.
 
 mod nuxt;
 
@@ -13,6 +13,7 @@ use codemap_text::js;
 use rusqlite::{Connection, params};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::paths::name_of;
 use crate::update::write_edges;
 use nuxt::{Gives, Side};
 
@@ -31,13 +32,24 @@ struct Giver {
     is_component: bool,
 }
 
+impl Giver {
+    /// Whether no other file at the same place gives the name to the same uses.
+    fn is_alone_in(&self, givers: &[Self]) -> bool {
+        let mut same = givers
+            .iter()
+            .filter(|other| other.root == self.root && other.is_component == self.is_component);
+        same.all(|other| other.file == self.file)
+    }
+}
+
 /// One name that a file takes. In the order of the rows.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Taken {
     target: String,
     line: u32,
-    column_start: u32,
-    column_end: u32,
+    /// Behind the first use, where no other name can begin. A place that a use has
+    /// would make it look like a part of the import.
+    column: u32,
     name: String,
     export: String,
     is_type: bool,
@@ -74,9 +86,10 @@ fn inside(path: &str) -> &str {
     path.split_once("components/").map_or("", |(_, inside)| inside)
 }
 
-/// Writes the rows as they have to be, and says for which files that made a
-/// difference. Costs one look at the paths where no framework does this.
-pub(crate) fn update(db: &Connection) -> rusqlite::Result<Vec<String>> {
+/// Writes the imports that a framework makes, and says for which files they are
+/// others than before. After all other imports lead somewhere. Costs one look at the
+/// paths where no framework does this.
+pub fn update_given(db: &Connection) -> rusqlite::Result<Vec<String>> {
     let configs = configs(db)?;
     let stored = stored(db)?;
     if configs.is_empty() && stored.is_empty() {
@@ -103,24 +116,23 @@ pub(crate) fn update(db: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(changed)
 }
 
+/// Whether a framework may give names to the files of a project.
+pub fn has_given_names(paths: &[String]) -> bool {
+    paths.iter().any(|path| name_of(path).starts_with("nuxt.config."))
+}
+
 /// The files whose names are followed to every use. Not those that give a name which
 /// another file gives too, and none that only the config of the app would name.
 pub fn followed_files(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
     let mut followed = FxHashSet::default();
     for app in nuxt::apps(&configs(db)?) {
         let names = names_of(db, &app)?;
-        followed.extend(names.values().flatten().map(|giver| giver.file.clone()));
-        for givers in names.values() {
-            for giver in givers {
-                let is_other = |other: &Giver| {
-                    (other.root, other.is_component) == (giver.root, giver.is_component)
-                        && other.file != giver.file
-                };
-                if givers.iter().any(is_other) {
-                    followed.remove(&giver.file);
-                }
-            }
-        }
+        let each = names.values().flat_map(|givers| givers.iter().map(move |one| (one, givers)));
+        let is_open = |(giver, givers): &(&Giver, &Vec<Giver>)| !giver.is_alone_in(givers);
+        let open: FxHashSet<&str> =
+            each.clone().filter(is_open).map(|(giver, _)| giver.file.as_str()).collect();
+        let files = each.map(|(giver, _)| giver.file.as_str());
+        followed.extend(files.filter(|file| !open.contains(file)).map(str::to_owned));
     }
     Ok(followed)
 }
@@ -199,7 +211,7 @@ fn take(
     wanted: &mut Wanted,
 ) -> rusqlite::Result<()> {
     let mut uses = db.prepare(
-        r#"SELECT file_path, line_start, column_start, column_end, kind, scope_local_id
+        r#"SELECT file_path, line_start, column_end, kind, scope_local_id
            FROM "references"
            WHERE name = ?1 AND kind <> 'member' AND unindexed_scope_local_id IS NULL
              AND file_path >= ?2 AND file_path < ?2 || char(1114111)
@@ -211,13 +223,13 @@ fn take(
         let found = uses.query_map([name, &app.folder], |row| {
             Ok((
                 row.get::<_, String>(0)?,
-                (row.get(1)?, row.get(2)?, row.get(3)?),
-                row.get::<_, String>(4)?,
-                row.get::<_, u32>(5)?,
+                (row.get(1)?, row.get(2)?),
+                row.get::<_, String>(3)?,
+                row.get::<_, u32>(4)?,
             ))
         })?;
         for one in found {
-            let (file, (line, column_start, column_end), kind, scope) = one?;
+            let (file, (line, column), kind, scope) = one?;
             let is_type = kind == "type";
             let is_server = app.roots.iter().any(|root| {
                 file.strip_prefix(root.as_str()).is_some_and(|path| path.starts_with("server/"))
@@ -237,8 +249,7 @@ fn take(
             of_file.push(Taken {
                 target: giver.file.clone(),
                 line,
-                column_start,
-                column_end,
+                column,
                 name: name.clone(),
                 export: giver.export.clone(),
                 is_type,
@@ -286,7 +297,7 @@ fn is_declared(db: &Connection, file: &str, name: &str, scope: u32) -> rusqlite:
 fn stored(db: &Connection) -> rusqlite::Result<Wanted> {
     let mut found = Wanted::new();
     let mut rows = db.prepare(
-        "SELECT i.file_path, i.resolved_path, p.line, p.column_start, p.column_end,
+        "SELECT i.file_path, i.resolved_path, p.line, p.column_start,
                 p.local_name, p.imported_name, p.is_type_only, i.source = '#components'
          FROM imports i CROSS JOIN import_specifiers p ON p.import_id = i.id
          WHERE i.kind = 'given'",
@@ -295,12 +306,11 @@ fn stored(db: &Connection) -> rusqlite::Result<Wanted> {
         let taken = Taken {
             target: row.get(1)?,
             line: row.get(2)?,
-            column_start: row.get(3)?,
-            column_end: row.get(4)?,
-            name: row.get(5)?,
-            export: row.get(6)?,
-            is_type: row.get(7)?,
-            is_component: row.get(8)?,
+            column: row.get(3)?,
+            name: row.get(4)?,
+            export: row.get(5)?,
+            is_type: row.get(6)?,
+            is_component: row.get(7)?,
         };
         Ok((row.get::<_, String>(0)?, taken))
     })?;
@@ -357,8 +367,8 @@ fn write(db: &Connection, file: &str, taken: &[Taken]) -> rusqlite::Result<()> {
                 import,
                 source,
                 one.line,
-                one.column_start,
-                one.column_end,
+                one.column,
+                one.column,
                 one.export,
                 one.name,
                 kind,

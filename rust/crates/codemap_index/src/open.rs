@@ -162,17 +162,26 @@ pub fn open_imports(
     if need.no_update || !config.auto_index || has_all(config)? {
         return open_current(config, need, report);
     }
-    Ok(open_only_imports(config, &|| false)?.expect("nothing ends it"))
+    match open_only_imports(config, &|| false)? {
+        Some(opened) => Ok(opened),
+        None => open_current(config, need, report),
+    }
 }
 
-/// The part of [`open_imports`] without a complete index. Nothing if `is_over`
-/// says so on the way, for a server, whose clients come and go.
+/// The part of [`open_imports`] without a complete index.
+///
+/// Nothing if `is_over` says so on the way, for a server, whose clients come and go.
+/// And nothing for a project with names that nobody imports: only their uses tell
+/// who takes them.
 pub fn open_only_imports(
     config: &Config,
     is_over: &dyn Fn() -> bool,
 ) -> Result<Option<Opened>, Problem> {
     let started = Instant::now();
     let paths = find_files(config)?.paths;
+    if codemap_modules::has_given_names(&paths) {
+        return Ok(None);
+    }
     let files = paths.len();
     let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);

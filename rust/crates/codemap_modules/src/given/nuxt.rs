@@ -76,12 +76,13 @@ pub(super) fn gives(path: &str, has_app_folder: bool) -> Option<Gives<'_>> {
         };
         is_code && is_top
     };
-    let in_shared = path.strip_prefix("shared/utils/").or(path.strip_prefix("shared/types/"));
+    let in_shared =
+        path.strip_prefix("shared/utils/").or_else(|| path.strip_prefix("shared/types/"));
     if in_shared.is_some_and(is_scanned) {
         return Some(Gives::Exports(&[Side::App, Side::Server]));
     }
     let source = if has_app_folder { path.strip_prefix("app/")? } else { path };
-    let scanned = source.strip_prefix("composables/").or(source.strip_prefix("utils/"));
+    let scanned = source.strip_prefix("composables/").or_else(|| source.strip_prefix("utils/"));
     if scanned.is_some_and(is_scanned) {
         return Some(Gives::Exports(&[Side::App]));
     }

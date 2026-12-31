@@ -39,7 +39,7 @@ const HAS_TAKEN_MEMBERS: Marks = 1 << 10;
 pub(crate) struct References<'a> {
     marks: Vec<Marks>,
     pub unindexed: UnindexedNames<'a>,
-    /// Names from outside of this scope aren't seen, whatever they are.
+    /// Names from outside of this scope aren't seen, except those of tags.
     hidden_outside_of: Option<u32>,
     /// The names of `import * as api`.
     module_objects: Vec<&'a str>,
@@ -106,7 +106,8 @@ impl<'a> References<'a> {
         let unindexed_scope_local_id = if self.has(span.start, IS_OF_OTHER_MODULE) {
             Some(scope_local_id)
         } else {
-            self.unindexed.scope_of(name, space).or(self.hidden_outside_of)
+            let hidden = self.hidden_outside_of.filter(|_| kind != ReferenceKind::Jsx);
+            self.unindexed.scope_of(name, space).or(hidden)
         };
         let taken_members = if self.has(span.start, HAS_TAKEN_MEMBERS) {
             self.taken_members.get(&span.start).copied()

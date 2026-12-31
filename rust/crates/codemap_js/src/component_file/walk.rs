@@ -45,6 +45,7 @@ impl<'a> Walk<'a> {
         let declared = self.declared();
         if file.setup.is_none() {
             // `{{ total }}` is a member of the component, never a name of the script.
+            // `<Cart />` is what `components: { Cart }` has.
             self.references.hide_all(self.cx.scopes.lookup_id());
         }
         self.parts(&file.template, &declared);
@@ -133,7 +134,7 @@ impl<'a> Walk<'a> {
     fn element(&mut self, element: &Element<'a>, declared: &Declared<'a>) {
         let known = element.names.iter().find(|name| declared.0.contains(**name));
         let name = known.or_else(|| element.names.first()).copied();
-        self.jsx.enter_tag(&mut self.cx, element, name.unwrap_or(element.written), name.is_none());
+        self.jsx.enter_tag(&mut self.cx, element, name);
         if let Some(name) = name {
             for span in std::iter::once(element.name_span).chain(element.end_name_span) {
                 self.references.jsx_name(&mut self.cx, name, span);

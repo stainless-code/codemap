@@ -135,6 +135,111 @@ fn an_import_that_only_the_template_uses_is_used() {
     );
 }
 
+/// The import alone is no use, as in any other file.
+#[test]
+fn an_import_without_a_use_counts_for_nothing() {
+    let folder = shop();
+    let root = folder.path();
+    let page = "<script setup>\nimport { total, format } from './prices'\n</script>\n<template>{{ total(1) }}</template>\n";
+    fs::write(root.join("Shop.vue"), page).unwrap();
+    let list = |recipe: &str| codemap(root, &["query", "--recipe", recipe]);
+    let without_callers = list("exported-functions-without-callers");
+    assert!(without_callers.contains("'format'"), "{without_callers}");
+    assert!(without_callers.contains("imported_not_called"), "{without_callers}");
+    assert!(!without_callers.contains("'total'"), "{without_callers}");
+    assert!(list("unused-imports").contains("[\"format\"]"));
+}
+
+/// Not the line of the import, but those that use it.
+#[test]
+fn changes_names_the_uses_in_a_template() {
+    let folder = shop();
+    let root = folder.path();
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        let made = Command::new("git").current_dir(root).args(who).args(args).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "one"]);
+    let prices = fs::read_to_string(root.join("prices.ts")).unwrap();
+    fs::write(
+        root.join("prices.ts"),
+        prices.replace("format = (n: number)", "format = (n: string)"),
+    )
+    .unwrap();
+    let answer = codemap(root, &["changes"]);
+    assert!(answer.contains("used in 1 unchanged file: `Shop.vue:14`"), "{answer}");
+}
+
+#[test]
+fn a_replacement_reaches_the_template() {
+    let folder = shop();
+    let root = folder.path();
+    let prices = fs::read_to_string(root.join("prices.ts")).unwrap();
+    let old = prices.replace("export const format", "/** @deprecated */\nexport const format");
+    fs::write(root.join("prices.ts"), format!("{old}export const shown = format;\n")).unwrap();
+    let params = "symbol=format,replacement=shown";
+    codemap(root, &["apply", "migrate-deprecated", "--params", params, "--yes", "--force"]);
+    let shop = fs::read_to_string(root.join("Shop.vue")).unwrap();
+    assert_eq!(shop, SHOP.replace(", format }", ", shown }").replace("{{ format(", "{{ shown("));
+}
+
+/// `rename` leaves the function of another file alone. It names only the call whose
+/// function nobody knows, as in a `.ts` file, and no text outside of the code.
+#[test]
+fn a_rename_names_only_uses_that_nobody_can_place() {
+    let folder = shop();
+    let root = folder.path();
+    fs::write(root.join("own.ts"), "function buy() {}\nbuy();\nexport {};\n").unwrap();
+    fs::write(root.join("Text.vue"), "buy\n<template>buy</template>\n").unwrap();
+    let rename = |to: &str| {
+        codemap(root, &["rename", "buy", to, "--define-in", "own.ts", "--dry-run", "--json"])
+    };
+    let answer = rename("sell");
+    assert!(answer.contains("\"rows\":2") && !answer.contains("skipped_uses"), "{answer}");
+
+    fs::write(root.join("Open.vue"), "<script>\nbuy();\n</script>\n").unwrap();
+    let answer = rename("sell");
+    let named = "\"skipped_uses\":[{\"file_path\":\"Open.vue\",\"line_start\":2}]";
+    assert!(answer.contains("\"rows\":2") && answer.contains(named), "{answer}");
+}
+
+/// `a` was in the list of unused exports, as if that were certain.
+#[test]
+fn a_component_behind_a_namespace_is_used() {
+    let folder = shop();
+    let root = folder.path();
+    let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
+    write("form.ts", "export const Item = {};\nexport const Row = {};\n");
+    write(
+        "Page.vue",
+        "<script setup>\nimport * as Form from './form'\n</script>\n<template><Form.Item>1</Form.Item></template>\n",
+    );
+    let answer = codemap(root, &["query", "--recipe", "unimported-exports"]);
+    assert!(answer.contains("'Row'") && !answer.contains("'Item'"), "{answer}");
+    codemap(root, &["rename", "Item", "Field", "--yes"]);
+    let page = fs::read_to_string(root.join("Page.vue")).unwrap();
+    assert!(page.contains("<Form.Field>1</Form.Field>"), "{page}");
+}
+
+/// Plugins find components by their folder, so what only such a one imports is in use.
+#[test]
+fn a_component_that_nobody_imports_starts_a_chain() {
+    let folder = shop();
+    let root = folder.path();
+    let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
+    write("card.ts", "export const card = 1;\n");
+    write("lost.ts", "export const lost = 1;\n");
+    write(
+        "Card.vue",
+        "<script setup>\nimport { card } from './card'\n</script>\n<template>{{ card }}</template>\n",
+    );
+    let answer = codemap(root, &["query", "--recipe", "unreached-files"]);
+    assert!(answer.contains("lost.ts") && !answer.contains("card.ts"), "{answer}");
+}
+
 /// Its name is that of its file.
 #[test]
 fn a_component_is_not_renamed() {
@@ -199,7 +304,8 @@ fn a_name_that_nuxt_gives_has_callers() {
     let answer = codemap(folder.path(), &["impact", "useCart"]);
     assert!(answer.contains("2 Cart: const cart = useCart()"), "{answer}");
     // The server has other names than the app.
-    assert!(!answer.contains("defineEventHandler"), "{answer}");
+    let (certain, possible) = answer.split_once("Only the name fits").unwrap();
+    assert!(!certain.contains("server/api") && possible.contains("server/api"), "{answer}");
     let answer = codemap(folder.path(), &["impact", "tax"]);
     assert!(answer.contains("server/api/cart.ts"), "{answer}");
     let answer = codemap(folder.path(), &["impact", "Cart"]);
@@ -216,7 +322,8 @@ fn a_given_import_says_so() {
                FROM imports WHERE kind = 'given' ORDER BY 1";
     let answer = codemap(root, &["query", "--json", sql]);
     let rows: Vec<serde_json::Value> =
-        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap()).unwrap();
+        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap())
+            .unwrap();
     let rows: Vec<&str> = rows.iter().map(|row| row["given"].as_str().unwrap()).collect();
     assert_eq!(
         rows,
@@ -230,6 +337,10 @@ fn a_given_import_says_so() {
             "server/api/cart.ts #imports server/utils/tax.ts [\"tax\"]",
         ]
     );
+    let sql = "SELECT count(*) AS n FROM import_specifiers p JOIN \"references\" r
+               ON r.file_path = p.file_path AND r.line_start = p.line AND r.column_start = p.column_start";
+    let answer = codemap(root, &["query", "--json", sql]);
+    assert!(answer.contains("[{\"n\":1}]"), "only the one that is written: {answer}");
     codemap(root, &["rename", "money", "price", "--yes"]);
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
     assert!(read("app/components/Cart.vue").contains("{{ price(cart) }}"));
