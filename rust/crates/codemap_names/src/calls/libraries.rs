@@ -13,6 +13,8 @@ pub(super) struct Libraries<'a> {
     any_require: Statement<'a>,
     requires: Statement<'a>,
     known: FxHashMap<(File, Name, Option<i64>), bool>,
+    /// By the module that a file imports.
+    modules: FxHashMap<(File, Name), bool>,
     has_require: FxHashMap<File, bool>,
 }
 
@@ -44,6 +46,7 @@ impl<'a> Libraries<'a> {
             any_require: db.prepare(ANY_REQUIRE)?,
             requires: db.prepare(REQUIRES)?,
             known: FxHashMap::default(),
+            modules: FxHashMap::default(),
             has_require: FxHashMap::default(),
         })
     }
@@ -104,8 +107,10 @@ impl<'a> Libraries<'a> {
     }
 
     /// Whether an import that leads to no file belongs to a library.
-    pub(super) fn is_library(&mut self, file: &str, source: &str) -> bool {
-        (self.is_library)(file, source)
+    pub(super) fn has_module(&mut self, file: File, source: Name, texts: &Texts) -> bool {
+        let is_library = &mut self.is_library;
+        let ask = || is_library(texts.path(file), texts.name_text(source));
+        *self.modules.entry((file, source)).or_insert_with(ask)
     }
 
     fn leads_to_library(&mut self, file: &str, source: &str, target: Option<&str>) -> bool {

@@ -128,9 +128,8 @@ impl Resolver<'_> {
             }
             Found::Outside(source) => {
                 let texts = &*self.receivers.members.texts;
-                let is_library = source.is_none_or(|source| {
-                    self.libraries.is_library(texts.path(file), texts.name_text(source))
-                });
+                let is_library =
+                    source.is_none_or(|source| self.libraries.has_module(file, source, texts));
                 Answer { kind: Some(if is_library { "library" } else { "unresolved" }), ..UNKNOWN }
             }
             Found::BuiltIn => Answer { kind: Some("global"), ..UNKNOWN },
