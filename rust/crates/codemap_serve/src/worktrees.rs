@@ -53,6 +53,9 @@ impl About {
         args: &mut Value,
     ) -> Result<Option<Self>, Failure> {
         let root = args.as_object_mut().and_then(|args| args.shift_remove(ROOT));
+        if tool.name() == "move" {
+            check_move(own, root.as_ref().and_then(Value::as_str), args)?;
+        }
         if let Some(root) = root.as_ref().and_then(Value::as_str) {
             return Self::named(own, root);
         }
@@ -204,6 +207,23 @@ impl About {
 fn worktree_of(own: &Place, path: &str) -> Option<PathBuf> {
     let top = git::other_checkout(&own.root, path)?;
     (git::kinship(&own.root, &top) == Kinship::Worktree).then_some(top)
+}
+
+/// Git keeps the files of each worktree for itself.
+fn check_move(own: &Place, root: Option<&str>, args: &Value) -> Result<(), Failure> {
+    let start = root.map_or(&*own.root, Path::new);
+    let (from, to) = (args["from"].as_str(), args["to"].as_str());
+    let (Some(from), Some(to)) = (from, to) else { return Ok(()) };
+    let worktree = |path: &str| worktree_of(own, &start.join(path).to_string_lossy());
+    if worktree(from) == worktree(to) {
+        return Ok(());
+    }
+    Err(Failure::new(
+        400,
+        format!(
+            "codemap move: \"{from}\" and \"{to}\" are in two worktrees, and codemap only moves files within one."
+        ),
+    ))
 }
 
 /// Whether the path is in the project, or beside it in the same worktree.

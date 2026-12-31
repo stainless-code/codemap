@@ -55,6 +55,10 @@
       "$ref": "#/$defs/IngestCoverageAnswer",
       "description": "How much of a coverage report went into the index."
     },
+    "move": {
+      "$ref": "#/$defs/MoveAnswer",
+      "description": "What a move changed, or would change with `--dry-run`."
+    },
     "pr-comment": {
       "$ref": "#/$defs/PrCommentAnswer",
       "description": "The comment for a pull request."
@@ -179,6 +183,7 @@
     "gate --list",
     "impact",
     "ingest-coverage",
+    "move",
     "pr-comment",
     "query",
     "query --baseline",
@@ -542,7 +547,8 @@
         "duplicate edit on same line",
         "evidence stale",
         "evidence unverifiable",
-        "invalid evidence_hash"
+        "invalid evidence_hash",
+        "new place is taken"
       ],
       "description": "Why a row can't be applied."
     },
@@ -4007,6 +4013,160 @@
         "istanbul",
         "lcov",
         "v8"
+      ]
+    },
+    "MoveAnswer": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ApplyMode"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MovedFile"
+          }
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangedName"
+          },
+          "description": "Imports that lead to the same files as before. All paths here are those\nafter the move, in a dry run too."
+        },
+        "left_alone": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LeftAlone"
+          },
+          "description": "Places that may need a change, and that codemap left alone."
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApplyConflict"
+          },
+          "description": "Why nothing was written: files that changed in the meantime."
+        },
+        "summary": {
+          "$ref": "#/$defs/MoveSummary"
+        }
+      },
+      "required": [
+        "mode",
+        "applied",
+        "moved",
+        "changed",
+        "left_alone",
+        "conflicts",
+        "summary"
+      ]
+    },
+    "MovedFile": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "ChangedName": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "before",
+        "after"
+      ]
+    },
+    "LeftAlone": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string",
+          "description": "What stands there."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start",
+        "text",
+        "reason"
+      ]
+    },
+    "MoveSummary": {
+      "type": "object",
+      "properties": {
+        "files_moved": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files_changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Files with a changed import, also those that moved."
+        },
+        "names_changed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "left_alone": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "conflicts": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "files_moved",
+        "files_changed",
+        "names_changed",
+        "left_alone",
+        "conflicts"
       ]
     },
     "PrCommentAnswer": {

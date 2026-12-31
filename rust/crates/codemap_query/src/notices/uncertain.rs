@@ -1,5 +1,6 @@
 //! What a list of unused things leaves out, because something may use it.
 
+use codemap_db::has_query_table;
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, params_from_iter};
 use codemap_text::js;
@@ -9,7 +10,6 @@ use serde::Serialize;
 
 use super::has_rows;
 use crate::Question;
-use crate::tables::is_there;
 
 /// Lists everything that isn't certainly unused, too.
 const SWITCH: &str = "include_uncertain";
@@ -64,7 +64,7 @@ impl LeftOut {
 /// An import by a name that only the running program knows can load what a list
 /// calls unused.
 pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
-    if question.value(SWITCH).is_none() || !is_there(db, "computed_names")? {
+    if question.value(SWITCH).is_none() || !has_query_table(db, "computed_names")? {
         return Ok(None);
     }
     let (count, first): (usize, Option<String>) = db.query_row(
