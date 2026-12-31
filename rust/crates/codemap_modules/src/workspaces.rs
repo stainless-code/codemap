@@ -143,7 +143,7 @@ fn expand(root: &Path, pattern: &str) -> Vec<String> {
 /// The folders that a pattern means and that have a manifest. Follows no link,
 /// except for the folder in which the pattern starts.
 fn find_manifests(root: &Path, pattern: &str) -> Vec<String> {
-    let names = ["package.json"].into_iter().chain(DENO_CONFIGS);
+    let names = std::iter::once("package.json").chain(DENO_CONFIGS);
     let files: Vec<_> = names.map(|name| (name, format!("{pattern}/{name}"))).collect();
     let is_meant = |name: &str, path: &str| {
         files.iter().any(|(file, pattern)| *file == name && glob_match(pattern, path))

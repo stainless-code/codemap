@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(map.target_of("web/older/a.ts", "own"), package("@own/core"));
         assert_eq!(map.names_of("web/a.ts", "web/src/x/a.ts"), ["@/x/a.ts"]);
         assert_eq!(map.names_of("web/a.ts", "ui/a.ts"), ["@/ui/a.ts"]);
-        assert!(map.names_of("web/a.ts", "web/srcs/a.ts").is_empty());
+        assert_eq!(map.names_of("web/a.ts", "web/srcs/a.ts"), [""; 0]);
         assert!(map.has_line_for("own") && !map.has_line_for("own/part"));
     }
 
