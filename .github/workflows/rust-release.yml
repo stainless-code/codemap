@@ -309,7 +309,7 @@ jobs:
       - name: install.ps1 takes the program for this processor
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
-        run: scripts/standalone/install-for-processor.ps1 -Release $env:RELEASE -Version $env:VERSION
+        run: npm/install-for-processor.ps1 -Release $env:RELEASE -Version $env:VERSION
 
       - name: The formula with Homebrew
         if: ${{ !cancelled() && runner.os == 'macOS' }}

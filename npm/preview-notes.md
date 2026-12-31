@@ -10,7 +10,7 @@ Without Node: take the archive for your system below, or run the installer with 
 **Before you start**
 
 - **Stop servers of older versions:** editors, `codemap mcp`, `codemap serve` and `codemap watch`. They write to the same index.
-- **Change `.codemap/version` if your project has one.** As long as it names an older version, codemap starts that one.
+- **Change `.codemap/version` if your project has one.** As long as it names an older version, codemap starts that one. Before you pin the preview, everybody has to install it: 0.18.1 can't start it and says `archive does not contain lib/runtime/node`.
 - **The first question builds the index anew,** once. Saved baselines and coverage stay.
 
 **What is different**

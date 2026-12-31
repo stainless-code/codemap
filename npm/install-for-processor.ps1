@@ -2,8 +2,7 @@
 # a PowerShell that Windows on ARM emulates. <Release> is what npm/pack.ts made.
 param([string]$Release, [string]$Version)
 $ErrorActionPreference = 'Stop'
-$repoRoot = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
-$installer = Join-Path $repoRoot 'scripts/install.ps1'
+$installer = Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'scripts/install.ps1'
 $machine = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
 
 function Get-ProcessorOf([string]$Program) {
