@@ -19,7 +19,7 @@ Without Node: take the archive for your system below, or run the installer with 
 - **If nothing has changed, the next command answers at once.** It only looks whether your files are as they were, and doesn't ask Git. On macOS and Linux; on Windows it looks as before.
 - **`codemap move`** gives a file or a folder a new place and corrects the imports.
 - **`codemap affected`** finds the tests for a changed lock file, and those that need a file without importing it.
-- **Imports that depend on a condition** in a `package.json`, such as `browser`, lead to each of their files in `impact`, `affected` and the lists.
+- **Imports that depend on a condition** in a `package.json`, such as `browser`, count for each of their files: `affected` finds the tests, and `impact` names the import and its condition.
 - **Lists of unused code leave out what something may still use,** and the first line says how much that is. **They can still be wrong, so read a row before you delete.** A wrong one is what we most like to hear about.
 
 **What is different**
