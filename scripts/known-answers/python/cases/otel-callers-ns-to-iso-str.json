@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `ns_to_iso_str` (opentelemetry-sdk/src/opentelemetry/sdk/util/__init__.py) directly? One file has it by name, another says `util.ns_to_iso_str`.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ns_to_iso_str",
+      "--in",
+      "opentelemetry-sdk/src/opentelemetry/sdk/util/__init__.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "opentelemetry-sdk/src/opentelemetry/sdk/logs/_internal/__init__.py#ReadableLogRecord.to_json",
+    "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan.to_json",
+    "opentelemetry-sdk/src/opentelemetry/sdk/trace/__init__.py#ReadableSpan._format_events",
+    "opentelemetry-sdk/tests/test_util.py#TestUtilFunctions.test_ns_to_iso_str",
+    "opentelemetry-sdk/tests/trace/test_trace.py#TestSpanProcessor.test_attributes_to_json"
+  ],
+  "found": "basedpyright 1.40.3 (all references), which misses uses in packages that share a folder without __init__.py; completed with Python's ast (calls through a name that the file imports), read by hand"
+}

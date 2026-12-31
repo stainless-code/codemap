@@ -57,7 +57,9 @@ impl<'a> Question<'a> {
     /// Whether it reads files that the index doesn't have. At an old commit,
     /// they have to be written first.
     pub fn reads_all_files(&self) -> bool {
-        sql::reads(self.sql, "file_mentions") || sql::reads(self.sql, "hits")
+        sql::reads(self.sql, "file_mentions")
+            || sql::reads(self.sql, "uncertain_uses")
+            || sql::reads(self.sql, "hits")
     }
 
     /// The value of a parameter.

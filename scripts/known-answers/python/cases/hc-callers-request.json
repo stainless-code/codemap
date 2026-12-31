@@ -1,0 +1,42 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `request` (hc/lib/curl.py) directly? Every view has a parameter `request`, which is something else.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "impact",
+      "request",
+      "--in",
+      "hc/lib/curl.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "hc/api/transports.py#HttpTransport._request",
+    "hc/lib/curl.py#get",
+    "hc/lib/curl.py#post",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_get_works",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_handles_params",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_handles_auth",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_allows_custom_ua",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_encodes_header_values_to_latin1",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_sets_timeout",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_posts_form",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_posts_str",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_posts_bytes",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_posts_json",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_puts_form",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_puts_str",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_puts_bytes",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_puts_json",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_rejects_private_ip",
+    "hc/lib/tests/test_curl.py#CurlTestCase.test_it_accepts_private_ip"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

@@ -10,5 +10,21 @@
   "django": {
     "url": "https://github.com/django/django.git",
     "commit": "f0c5318930dc1e3ec43fbba909c98e943210189c"
+  },
+  "flask": {
+    "url": "https://github.com/pallets/flask.git",
+    "commit": "49943b5a94413a530761350f04e896f76e8d620e"
+  },
+  "healthchecks": {
+    "url": "https://github.com/healthchecks/healthchecks.git",
+    "commit": "5be35706cf0a054fab1aff4d52ec3aa1e9a97ebc"
+  },
+  "opentelemetry": {
+    "url": "https://github.com/open-telemetry/opentelemetry-python.git",
+    "commit": "b2fb5f13069864099672bd8f4c2cd0c4613f018c"
+  },
+  "aiohttp": {
+    "url": "https://github.com/aio-libs/aiohttp.git",
+    "commit": "7fed488ebd0c5fce1921e9dff0991065ffc898c5"
   }
 }

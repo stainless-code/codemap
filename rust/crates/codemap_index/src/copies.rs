@@ -1,11 +1,14 @@
 //! Copied code, for whoever turned that on.
 
+use std::sync::Arc;
+
 use codemap_clones::Found;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_project::Config;
 use codemap_project::config::Clones;
 
 use crate::phases::Phase;
+use crate::python::PythonProject;
 use crate::read::{Attempt, Wants, read};
 use crate::session::Session;
 
@@ -37,9 +40,10 @@ pub(crate) fn texts_of<'a>(
 pub(crate) fn read_shared(
     db: &Connection,
     config: &Config,
+    python: Option<&Arc<PythonProject>>,
     before: &[Text],
 ) -> rusqlite::Result<()> {
-    let wants = Wants { clone_tokens: true, python: config.python };
+    let wants = &Wants { clone_tokens: true, python: python.cloned() };
     let mut others = db.prepare_cached(
         "SELECT path, language <> ?2 FROM files WHERE content_hash = ?1 ORDER BY path",
     )?;

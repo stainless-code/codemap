@@ -1,0 +1,33 @@
+{
+  "kind": "imports",
+  "question": "Which files import opentelemetry-api/src/opentelemetry/environment_variables/__init__.py? `opentelemetry.sdk.environment_variables` is another one.",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=opentelemetry-api/src/opentelemetry/environment_variables/__init__.py,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "opentelemetry-api/src/opentelemetry/context/__init__.py",
+    "opentelemetry-api/src/opentelemetry/logs/_internal/__init__.py",
+    "opentelemetry-api/src/opentelemetry/metrics/_internal/__init__.py",
+    "opentelemetry-api/src/opentelemetry/propagate/__init__.py",
+    "opentelemetry-api/src/opentelemetry/trace/__init__.py",
+    "opentelemetry-api/tests/context/test_context.py",
+    "opentelemetry-api/tests/logs/test_logger_provider.py",
+    "opentelemetry-api/tests/metrics/test_meter_provider.py",
+    "opentelemetry-api/tests/propagators/test_propagators.py",
+    "opentelemetry-configuration/tests/test_propagator.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/_configuration/__init__.py",
+    "opentelemetry-sdk/tests/conftest.py",
+    "opentelemetry-sdk/tests/test_configurator.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+}

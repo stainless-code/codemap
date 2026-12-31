@@ -4,6 +4,7 @@ use codemap_db::rows::{Cell, Rows, Table};
 use codemap_text::count;
 
 use crate::facts::{Facts, Function, Metrics, ParseError};
+use crate::names::INTERNAL;
 
 const NULL: Cell = Cell::Null;
 
@@ -25,8 +26,15 @@ pub(crate) fn add(rows: &mut Rows, path: Cell, facts: &Facts) {
 
 pub(crate) fn add_imports_and_tests(rows: &mut Rows, path: Cell, facts: &Facts) {
     add_imports(rows, path, facts);
+    add_exports(rows, path, facts);
     add_dynamic_imports(rows, path, facts);
     add_tests(rows, path, facts);
+    // Some say where Python looks for modules.
+    rows.table(Table::RuntimeMarkers, &facts.runtime_markers, |row, marker| {
+        let kind = Cell::Fixed(marker.kind);
+        let (at, detail) = (marker.at, marker.detail.as_deref());
+        row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
+    });
 }
 
 fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
@@ -41,8 +49,7 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
             &symbol.line_start,
             &symbol.line_end,
             &symbol.signature,
-            // Which names others may use is a question of level 2.
-            &false,
+            &symbol.is_public,
             &false,
             &NULL,
             &symbol.doc,
@@ -71,16 +78,24 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
 
 fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
     rows.table(Table::Imports, &facts.imports, |row, import| {
-        let kind = Cell::Fixed("import");
+        let kind = Cell::Fixed(if import.is_lazy { "lazy" } else { "import" });
         let (start, end) = (import.line_start, import.line_end);
-        row.add(&[&path, &import.source, &kind, &import.names, &import.is_type_only, &start, &end]);
+        row.add(&[
+            &path,
+            &&*import.source,
+            &kind,
+            &import.names,
+            &import.is_type_only,
+            &start,
+            &end,
+        ]);
     });
     rows.table(Table::ImportSpecifiers, &facts.names, |row, name| {
         let import = &facts.imports[name.import];
         row.add(&[
             &path,
             &id(Table::Imports, name.import),
-            &import.source,
+            &&*import.source,
             &name.at.line,
             &name.at.column,
             &name.end,
@@ -108,6 +123,46 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &scope.owner,
         ]);
     });
+    rows.table(Table::References, &facts.references, |row, reference| {
+        row.add(&[
+            &path,
+            &reference.name,
+            &reference.at.line,
+            &reference.at.column,
+            &reference.end,
+            &Cell::Fixed(reference.kind),
+            &reference.scope,
+            &reference.is_write,
+            &false,
+            &false,
+            &NULL,
+            &false,
+            &reference.taken.map(|name| serde_json::json!([name]).to_string()),
+        ]);
+    });
+}
+
+fn add_exports(rows: &mut Rows, path: Cell, facts: &Facts) {
+    rows.table(Table::Exports, &facts.exports, |row, export| {
+        let source = export.source.as_deref();
+        row.add(&[
+            &path,
+            &export.name,
+            &Cell::Fixed(export.kind),
+            &false,
+            &source,
+            &export.imported,
+            &export.at.line,
+            &export.at.line,
+            &export.at.column,
+            &export.end,
+            &export.at.line,
+            &export.at.column,
+            &source.is_some(),
+            &export.at.line,
+            &export.is_type_only,
+        ]);
+    });
 }
 
 fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
@@ -127,7 +182,7 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
             &0_u32,
             &of_kind("class"),
             &0_u32,
-            &0_u32,
+            &count(facts.exports.iter().filter(|one| one.kind != INTERNAL).count()),
         ]);
     });
     rows.table(Table::FunctionParams, &facts.params, |row, param| {
@@ -145,11 +200,6 @@ fn add_metrics(rows: &mut Rows, path: Cell, facts: &Facts) {
             &param.at.column,
             &param.end,
         ]);
-    });
-    rows.table(Table::RuntimeMarkers, &facts.runtime_markers, |row, marker| {
-        let kind = Cell::Fixed(marker.kind);
-        let (at, detail) = (marker.at, marker.detail.as_deref());
-        row.add(&[&path, &kind, &at.line, &at.column, &marker.end, &detail, &marker.scope]);
     });
 }
 
@@ -204,8 +254,8 @@ fn add_calls(rows: &mut Rows, path: Cell, facts: &Facts) {
             &false,
             &false,
             &false,
-            &Cell::Fixed("ast"),
-            &NULL,
+            &Cell::Fixed(if call.is_fixture { "fixture" } else { "ast" }),
+            &call.own_class,
             &false,
             &call.scope,
             &NULL,

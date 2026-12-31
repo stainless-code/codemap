@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions of tests/conftest.py does nobody use? Some are fixtures that only another fixture asks for, `blockbuster` runs by itself, and pytest calls those that begin with `pytest_`.",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "file_path=tests/conftest.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "Python's ast with pytest's rule for fixtures: each fixture but `blockbuster` has a test or a fixture that asks for it, and `blockbuster` has `autouse`"
+}

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::thread;
 
-use codemap_text::js;
+use codemap_text::{is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
@@ -240,9 +240,9 @@ fn find_manifests(
     let mut manifests: Vec<String> = Vec::new();
     let of_git = with_packages(&config.exclude_tracked_dir_names);
     for (paths, excluded, is_ignored) in [(files, &of_git, false), (ignored, &excluded, true)] {
-        for path in paths.iter().filter(|path| may_be_manifest(path)) {
+        for path in paths.iter().filter(|path| may_be_manifest(path, config.python)) {
             let path = spell(path);
-            if is_manifest(&path)
+            if is_manifest(&path, config.python)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
                 && !(is_ignored && is_in_cache(&path))
@@ -263,8 +263,9 @@ fn find_manifests(
         {
             continue;
         }
-        let below = globs_of(&["**/{package,tsconfig}.json"], &excluded);
-        let mut found = below.find(&root.join(&folder));
+        let names = if config.python { "**/*" } else { "**/{package,tsconfig}.json" };
+        let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
+        found.retain(|path| is_manifest(path, config.python));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
         let found = found.iter().map(|path| format!("{folder}{path}"));
@@ -275,12 +276,16 @@ fn find_manifests(
     manifests
 }
 
-fn is_manifest(path: &str) -> bool {
+fn is_manifest(path: &str, python: bool) -> bool {
     matches!(path.rsplit('/').next(), Some("package.json" | "tsconfig.json"))
+        || python && is_python_manifest(path)
 }
 
 /// Git may spell the name differently than the disk.
-fn may_be_manifest(path: &str) -> bool {
+fn may_be_manifest(path: &str, python: bool) -> bool {
+    if python && is_python_manifest(&path.to_ascii_lowercase()) {
+        return true;
+    }
     let path = path.as_bytes();
     let ends_with = |name: &[u8]| {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)

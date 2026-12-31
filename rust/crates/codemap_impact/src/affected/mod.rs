@@ -2,12 +2,13 @@
 
 mod gone;
 mod known;
+mod loaded;
 mod test_reads;
 mod walk;
 
 use std::path::Path;
 
-use codemap_db::unfollowed::Unfollowed;
+use codemap_db::unfollowed::FileCounts;
 use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::config::TestReads;
@@ -113,6 +114,10 @@ pub struct AffectedTest {
     /// The import that only says which package the test needs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub package_fallback: Option<String>,
+    /// The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
+    /// itself. No import leads to the test.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loaded_through: Option<String>,
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
@@ -257,7 +262,7 @@ fn answer(
         return Ok(nothing_affected(root, test_reads, indexed_files));
     }
     let max_depth = question.max_depth.unwrap_or(DEFAULT_MAX_DEPTH);
-    let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
+    let unfollowed = FileCounts::unfollowed_among(db, changed.iter().map(String::as_str))?;
     let mut gone = find_gone_files(db, root, modules, changed)?;
     gone.add_unindexed(db, modules, changed)?;
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
@@ -266,19 +271,34 @@ fn answer(
     for test in walk.tests {
         tests.add(test);
     }
+    let importers = gone.importers.values().flatten();
+    let from: Vec<String> = changed.iter().chain(importers).cloned().collect();
+    let is_known = |file: &str| tests.0.contains_key(file);
+    let is_test = |file: &str| filter.takes(file, || has_suite(db, file));
+    for test in loaded::find_tests(db, &from, max_depth, &is_known, &is_test)? {
+        tests.add(test);
+    }
     let linked = tests.in_order();
 
     let reads = test_reads::assess(root, test_reads, changed, &filter);
     if max_depth > 0 {
         for test_path in reads.selected {
-            tests.add(AffectedTest { test_path, impact_depth: 1, package_fallback: None });
+            tests.add(AffectedTest {
+                test_path,
+                impact_depth: 1,
+                package_fallback: None,
+                loaded_through: None,
+            });
         }
     }
     let matches = tests.in_order();
     let is_all_unfollowed =
         unfollowed.as_ref().is_some_and(|unfollowed| unfollowed.files() == changed.len());
-    let coverage =
-        if matches.is_empty() && !is_all_unfollowed { ResolutionCoverage::read(db)? } else { None };
+    let coverage = if matches.is_empty() && !is_all_unfollowed {
+        ResolutionCoverage::read(db, &changed[0])?
+    } else {
+        None
+    };
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
@@ -387,9 +407,12 @@ impl Walk {
                 walk.visit(&packages, file, *depth);
                 if question.filter.takes(file, || has_suite(db, file))? && is_indexed(db, file)? {
                     let test_path = file.clone();
-                    let test =
-                        AffectedTest { test_path, impact_depth: *depth, package_fallback: None };
-                    walk.tests.push(test);
+                    walk.tests.push(AffectedTest {
+                        test_path,
+                        impact_depth: *depth,
+                        package_fallback: None,
+                        loaded_through: None,
+                    });
                 }
             } else if reached.get(file).is_none_or(|found| found.depth > max_depth) {
                 walk.is_cut = true;
@@ -412,6 +435,7 @@ impl Walk {
                     test_path: file,
                     impact_depth: depth,
                     package_fallback: unfollowed_import,
+                    loaded_through: None,
                 });
             }
         }
@@ -514,13 +538,15 @@ struct Description<'a> {
     filter: TestFilter<'a>,
     cut_at: Option<u32>,
     /// If the change is only about them.
-    unfollowed: Option<Unfollowed>,
+    unfollowed: Option<FileCounts>,
 }
 
 impl std::fmt::Display for Description<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
         let changed_tests = self.linked.iter().filter(|test| test.impact_depth == 0).count();
-        let importing = self.linked.len() - changed_tests;
+        let reached = self.linked.len() - changed_tests;
+        let loaded: Vec<&str> =
+            self.linked.iter().filter_map(|test| test.loaded_through.as_deref()).collect();
         let by_package = self.linked.iter().filter(|test| test.package_fallback.is_some()).count();
         let what = match self.changed {
             [one] => format!("`{one}`"),
@@ -542,6 +568,7 @@ impl std::fmt::Display for Description<'_> {
             }
             return formatter.write_str(&sentences.join(" "));
         }
+        let importing = reached - loaded.len();
         let test_file = if changed_tests > 0 { "other test file" } else { "test file" };
         let counted = self.filter.glob.map_or_else(String::new, |glob| {
             let or =
@@ -561,6 +588,9 @@ impl std::fmt::Display for Description<'_> {
                 "For {by_package} of them codemap only knows the package that they import (`package_fallback`)."
             ));
         }
+        if !loaded.is_empty() {
+            sentences.push(loaded_sentence(&loaded));
+        }
         if self.added_by_reads > 0 {
             let tests = count(self.added_by_reads, "test file");
             sentences.push(format!("The setting `testReads` adds {tests}."));
@@ -569,14 +599,37 @@ impl std::fmt::Display for Description<'_> {
             sentences
                 .push(format!("The search stopped at `max_depth` {depth}, so there may be more."));
         }
-        if importing > 0 {
-            let which = by_count(importing, "whether it runs", "which of them run");
+        if reached > 0 {
+            let which = by_count(reached, "whether it runs", "which of them run");
             sentences.push(format!(
                 "codemap doesn't know {which} a certain function. `impact <function>` lists the callers of one."
             ));
         }
         formatter.write_str(&sentences.join(" "))
     }
+}
+
+/// `through` has the file for each of the tests.
+fn loaded_sentence(through: &[&str]) -> String {
+    let mut files = through.to_vec();
+    files.sort_unstable();
+    files.dedup();
+    let file = match files[..] {
+        [one] => format!("`{one}`"),
+        [one, two] => format!("`{one}` or `{two}`"),
+        _ => format!("`{}` or one of {} other files", files[0], files.len() - 1),
+    };
+    let is_settings = |file: &&str| file.rsplit('/').next() == Some("conftest.py");
+    let who = match (files.iter().any(is_settings), files.iter().all(is_settings)) {
+        (_, true) => "pytest",
+        (true, false) => "pytest or Python",
+        (false, _) => "Python",
+    };
+    let more = count(through.len(), "more test file");
+    let need = by_count(through.len(), "needs", "need");
+    format!(
+        "{more} {need} {file}, which {who} loads without an import in the test (`loaded_through`)."
+    )
 }
 
 #[cfg(test)]

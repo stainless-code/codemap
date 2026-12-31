@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `parse_mimetype` (aiohttp/helpers.py) directly?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "impact",
+      "parse_mimetype",
+      "--in",
+      "aiohttp/helpers.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "aiohttp/client_reqrep.py#ClientResponse.get_encoding",
+    "aiohttp/client_reqrep.py#ClientRequest._update_body_from_data",
+    "aiohttp/multipart.py#BodyPartReader.get_charset",
+    "aiohttp/multipart.py#MultipartReader.__init__",
+    "aiohttp/multipart.py#MultipartReader._get_part_reader",
+    "aiohttp/payload.py#StringPayload.__init__",
+    "aiohttp/payload.py#TextIOPayload.__init__",
+    "tests/test_helpers.py#test_parse_mimetype",
+    "tests/test_multipart.py#TestMultipartWriter.test_default_subtype"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

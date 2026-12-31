@@ -1,0 +1,36 @@
+{
+  "kind": "imports",
+  "question": "Which files are in a ring of imports that Python runs when it loads them?",
+  "project": "opentelemetry",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path FROM module_cycles WHERE kind = 'static'"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "opentelemetry-api/src/opentelemetry/metrics/__init__.py",
+    "opentelemetry-api/src/opentelemetry/metrics/_internal/__init__.py",
+    "opentelemetry-api/src/opentelemetry/metrics/_internal/instrument.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/__init__.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/__init__.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/_view_instrument_match.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/aggregation.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/export/__init__.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/measurement_consumer.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/metric_reader_storage.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/point.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/sdk_configuration.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/_internal/view.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/export/__init__.py",
+    "opentelemetry-sdk/src/opentelemetry/sdk/metrics/view/__init__.py"
+  ],
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep; rings found with Tarjan's algorithm. Imports in functions and below `if TYPE_CHECKING` don't count",
+  "changed": [
+    "2026-12-30, after codemap's first answer: only the command. It listed lazy cycles too, and the question is about the imports that Python runs at once.",
+    "2026-12-30, after codemap's first answer: `sdk/metrics/view/__init__.py` was missing in this list. Read by hand, each at the top of its file: `metrics/__init__.py:5` imports `view`, `view/__init__.py:4` `_internal.aggregation`, `aggregation.py:50` `point`, `point.py:11` `_internal`, and `_internal/__init__.py:18` `opentelemetry.sdk.metrics`."
+  ]
+}

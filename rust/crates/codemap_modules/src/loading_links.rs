@@ -66,7 +66,7 @@ pub(crate) fn brought_names<'a>(
                 CASE s.kind WHEN 'named' THEN s.imported_name END
          FROM importer CROSS JOIN imports i ON i.file_path = importer.path
          LEFT JOIN import_specifiers s ON s.import_id = i.id
-         WHERE i.is_type_only = 0 AND i.resolved_path IS NOT NULL
+         WHERE i.is_type_only = 0 AND i.kind <> 'lazy' AND i.resolved_path IS NOT NULL
            AND s.is_type_only IS NOT 1
          UNION
          SELECT e.file_path, e.re_export_resolved_path, e.re_export_imported_name
