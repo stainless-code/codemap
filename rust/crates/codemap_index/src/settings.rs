@@ -1,6 +1,8 @@
 //! The options `--with-clones` and `--with-churn-lines` stay on until the
 //! config changes, so the index remembers them.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
+
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{meta, set_meta};
 use codemap_project::Config;
@@ -69,8 +71,16 @@ pub(crate) fn have_clones_changed(db: &Connection, config: &Config) -> rusqlite:
 pub(crate) fn store(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let settings = serde_json::to_string(&Settings::of(config)).expect("plain values");
     set_meta(db, KEY, &settings)?;
+    set_meta(db, "run", &any_number())?;
     set_meta(db, "clones_enabled", if config.clones.enabled { "1" } else { "0" })?;
     set_meta(db, CLONES_KEY, &clones_value(config))
+}
+
+/// Each run gives the index another one, so that nobody takes one state of it for
+/// another.
+fn any_number() -> String {
+    let number = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", number(), number())
 }
 
 /// They were chosen for another project.

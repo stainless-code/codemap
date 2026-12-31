@@ -49,6 +49,9 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
     CREATE INDEX IF NOT EXISTS idx_dynamic_imports_resolved ON dynamic_imports(resolved_path, file_path)
       WHERE resolved_path IS NOT NULL;
 
+    CREATE INDEX IF NOT EXISTS idx_file_loads_file ON file_loads(file_path);
+    CREATE INDEX IF NOT EXISTS idx_file_loads_kind ON file_loads(kind);
+
     CREATE INDEX IF NOT EXISTS idx_jsx_elements_name ON jsx_elements(component_name, file_path);
     CREATE INDEX IF NOT EXISTS idx_jsx_elements_file ON jsx_elements(file_path, line_start);
     CREATE INDEX IF NOT EXISTS idx_jsx_attrs_name ON jsx_attributes(name);
