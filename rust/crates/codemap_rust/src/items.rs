@@ -382,6 +382,13 @@ impl<'a> Walk<'a> {
             let name = typ.as_ref().and_then(|typ| walk.name_of_type(typ)).unwrap_or("*");
             walk.push("class", Some(name), None, lines);
             walk.here().of_type = Some(name);
+            // `impl crate::Store`: only the whole path says which one it is.
+            if let Some(ast::Type::PathType(typ)) = typ.as_ref().map(without_references)
+                && let Some((_, Some(path), _)) = typ.path().and_then(|path| walk.base_of(&path))
+                && let Some(scope) = walk.facts.scopes.last_mut()
+            {
+                scope.owner = Some(path);
+            }
             if let Some(ast::Type::PathType(of_trait)) = one.trait_()
                 && let Some(path) = of_trait.path()
                 && one.excl_token().is_none()
@@ -395,15 +402,9 @@ impl<'a> Walk<'a> {
 
     /// `Store` of `&mut crate::Store<'a>`
     pub(crate) fn name_of_type(&self, typ: &ast::Type) -> Option<&'a str> {
-        match typ {
-            ast::Type::PathType(one) => {
-                let name = one.path()?.segment()?.name_ref()?;
-                Some(self.name_at(name.syntax().text_range()).0)
-            }
-            ast::Type::RefType(one) => self.name_of_type(&one.ty()?),
-            ast::Type::ParenType(one) => self.name_of_type(&one.ty()?),
-            _ => None,
-        }
+        let ast::Type::PathType(one) = without_references(typ) else { return None };
+        let name = one.path()?.segment()?.name_ref()?;
+        Some(self.name_at(name.syntax().text_range()).0)
     }
 
     fn base_of(&self, path: &ast::Path) -> Option<(&'a str, Option<&'a str>, Option<&'a str>)> {
@@ -500,4 +501,14 @@ pub(crate) fn on_one_line(text: &str) -> String {
         return text.to_owned();
     }
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `Store` of `&mut (Store)`
+fn without_references(typ: &ast::Type) -> ast::Type {
+    let inner = match typ {
+        ast::Type::RefType(one) => one.ty(),
+        ast::Type::ParenType(one) => one.ty(),
+        _ => None,
+    };
+    inner.map_or_else(|| typ.clone(), |inner| without_references(&inner))
 }

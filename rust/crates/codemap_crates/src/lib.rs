@@ -221,20 +221,9 @@ impl Crates {
     /// The file that declares the last name of an import, wherever in the file the
     /// import stands.
     pub fn file_of(&self, file: &str, path: &str) -> Result<&str, Outside<'_>> {
-        let own = self.sources.file(file).ok_or(Outside::Unknown)?;
         let line = path.split_once("mod ").map(|(_, names)| format!("self::{names}"));
         let path = line.as_deref().unwrap_or(path);
-        let path = path.strip_suffix("::*").unwrap_or(path);
-        let found = self.find(file, 0, path).or_else(|other| {
-            // A plain name in `mod tests { … }` can be one that only this module has.
-            let inner = self.sources.scopes[own].iter().enumerate().skip(1);
-            let inner = inner.filter(|(_, scope)| scope.space.is_some());
-            let names: Vec<Name> =
-                path.split("::").map(|name| self.sources.names.find(name)).collect();
-            let mut inner = inner.map(|(at, _)| self.find_names(own, at as u32, &names));
-            inner.find_map(Result::ok).ok_or(other)
-        });
-        match found {
+        match self.imported(file, path.strip_suffix("::*").unwrap_or(path)) {
             Ok(Found { items, module, .. }) => {
                 let file = module.or_else(|| items.first().map(|item| item.file));
                 file.ok_or(Outside::Unknown)
@@ -243,6 +232,26 @@ impl Crates {
             Err(Outside::MissingIn(file)) => Ok(file),
             Err(other) => Err(other),
         }
+    }
+
+    /// Whether an import only names a module, `use crate::lines;`. What a file takes from
+    /// it can be declared elsewhere.
+    pub fn is_module(&self, file: &str, path: &str) -> bool {
+        self.imported(file, path)
+            .is_ok_and(|found| found.module.is_some() && found.items.is_empty())
+    }
+
+    fn imported(&self, file: &str, path: &str) -> Result<Found<'_>, Outside<'_>> {
+        let own = self.sources.file(file).ok_or(Outside::Unknown)?;
+        self.find(file, 0, path).or_else(|other| {
+            // A plain name in `mod tests { … }` can be one that only this module has.
+            let inner = self.sources.scopes[own].iter().enumerate().skip(1);
+            let inner = inner.filter(|(_, scope)| scope.space.is_some());
+            let names: Vec<Name> =
+                path.split("::").map(|name| self.sources.names.find(name)).collect();
+            let mut inner = inner.map(|(at, _)| self.find_names(own, at as u32, &names));
+            inner.find_map(Result::ok).ok_or(other)
+        })
     }
 
     /// The macro that counts in a file without a path: `macro_rules!` does so from its
@@ -341,6 +350,10 @@ impl Crates {
             let mut next = Step::default();
             for &module in &here.modules {
                 next.add(self.named_in(module, name, open));
+                // A plain name goes by the place: see `macro_named`.
+                if !(is_plain && nth == 0) {
+                    next.items.extend(self.macros_at_top(module, name));
+                }
             }
             if is_plain && nth == 0 && next.is_empty() {
                 next = self.beside(module, name);
@@ -378,18 +391,12 @@ impl Crates {
         for one in space.uses.get(&name).into_iter().flatten() {
             found.add(self.taken(module, &one.path, open));
         }
-        // `crate::warn`: the macros that a crate offers stand at its top.
-        if own.parent.is_none() {
-            // Another macro may add the `#[macro_export]`: without it, nobody could name
-            // one like this.
-            let macros = self.sources.macros.get(&name).into_iter().flatten();
-            found.items.extend(macros.filter(|(file, _)| self.is_in_crate(*file, own.root)));
-        }
         if found.is_empty() {
             for star in &space.stars {
                 let all = self.taken(module, &star.path, open);
                 for from in all.modules {
                     found.add(self.named_in(from, name, open));
+                    found.items.extend(self.macros_at_top(from, name));
                 }
                 // `use Kind::*` brings the variants.
                 let has_it = |item: &Item| self.has_own_member(item.id, name);
@@ -400,6 +407,15 @@ impl Crates {
         }
         open.remove(&(module, name));
         found
+    }
+
+    /// `crate::warn`: the macros that a crate offers stand at its top. Another macro may
+    /// add the `#[macro_export]`: without it, nobody could name one like this.
+    fn macros_at_top(&self, module: usize, name: Name) -> impl Iterator<Item = &(usize, Item)> {
+        let own = &self.tree.modules[module];
+        let macros = self.sources.macros.get(&name).filter(|_| own.parent.is_none());
+        let macros = macros.into_iter().flatten();
+        macros.filter(|(file, _)| self.is_in_crate(*file, own.root))
     }
 
     /// What a `use` in this module brings. In the index, its path begins at the file.

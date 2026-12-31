@@ -5,6 +5,10 @@
 //! its name. The call then stays open, and the answers call it possible.
 
 mod changed;
+mod edges;
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 pub use changed::RustBefore;
 use codemap_crates::{Crates, Declared, Found, Outside};
@@ -52,12 +56,12 @@ pub(crate) fn is_rust(path: &str) -> bool {
 }
 
 /// Links the names, the bases and the calls of all files of Rust, or of these. Writes
-/// only what differs.
+/// only what differs. True if a file needs other ones than before.
 pub fn link_rust(
     db: &Connection,
     crates: &Crates,
     files: Option<&[String]>,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     let chosen = files.map_or(Chosen::ALL, |files| Chosen::only(files.iter().map(String::as_str)));
     let sql = format!(
         "SELECT path FROM files WHERE language = 'rust' AND {} ORDER BY path",
@@ -65,19 +69,24 @@ pub fn link_rust(
     );
     let mut files = db.prepare(&sql)?;
     let mut files = files.query(chosen.params())?;
+    let mut has_changed = false;
     while let Some(row) = files.next()? {
-        let file = File { db, crates, path: row.text(0)? };
+        let file = File { db, crates, path: row.text(0)?, needs: RefCell::default() };
         file.bind()?;
         file.find_bases()?;
         file.follow_calls()?;
+        has_changed |= edges::write_named(db, crates, file.path, file.needs.into_inner())?;
     }
-    Ok(())
+    edges::write_of_blocks(db, crates)?;
+    Ok(has_changed)
 }
 
 struct File<'a> {
     db: &'a Connection,
     crates: &'a Crates,
     path: &'a str,
+    /// The files of all that its names mean.
+    needs: RefCell<BTreeSet<String>>,
 }
 
 /// Where a name stands, which decides which one of several it is.
@@ -111,8 +120,16 @@ impl File<'_> {
         self.symbol(file, id)
     }
 
+    fn need(&self, file: &str) {
+        let mut needs = self.needs.borrow_mut();
+        if file != self.path && !needs.contains(file) {
+            needs.insert(file.to_owned());
+        }
+    }
+
     fn symbol(&self, file: &str, id: i64) -> Meaning {
         let kind = if file == self.path { "same-file" } else { "imported" };
+        self.need(file);
         Meaning { symbol: Some(id), ..Meaning::of(kind) }
     }
 
@@ -179,17 +196,20 @@ impl File<'_> {
 
     fn name(&self, path: &str, scope: u32, place: Place) -> Meaning {
         if place == Place::Macro
-            && let Meaning { kind: Some("same-file" | "imported"), symbol, .. } =
-                self.called_macro(path, scope)
+            && let own @ Meaning { symbol: Some(_), .. } = self.called_macro(path, scope)
         {
-            return Meaning { symbol, ..self.called_macro(path, scope) };
+            return own;
         }
         let found = match self.crates.find(self.path, scope, path) {
             Ok(found) => found,
             Err(Outside::StandardLibrary | Outside::Package) => {
                 return Meaning { is_external: true, ..Meaning::of("imported") };
             }
-            Err(Outside::MissingIn(_)) => return Meaning::of("imported"),
+            // A macro wrote it there.
+            Err(Outside::MissingIn(file)) => {
+                self.need(file);
+                return Meaning::of("imported");
+            }
             Err(Outside::Unknown) if !path.contains("::") && PRELUDE.contains(&path) => {
                 return Meaning { is_external: true, ..Meaning::of("global") };
             }

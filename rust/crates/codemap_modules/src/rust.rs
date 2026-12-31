@@ -25,6 +25,7 @@ pub static RUST: Language = Language {
     is_manifest: codemap_crates::is_manifest,
     what_counts: codemap_crates::what_counts,
     resolves_while_reading: false,
+    has_edges_from_names: true,
 };
 
 impl RustModules {

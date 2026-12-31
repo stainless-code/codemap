@@ -214,8 +214,12 @@ fn an_exported_macro_belongs_to_the_top_of_its_crate() {
         ("src/lib.rs", "mod a;\nmod b;\n"),
         ("src/a.rs", "#[macro_export]\nmacro_rules! warn { () => {} }\n"),
         ("src/b.rs", ""),
+        ("tests/all.rs", "use x_y::*;\n"),
     ]);
     assert_eq!(found.find("src/b.rs", "crate::warn"), "src/a.rs#warn");
+    assert_eq!(found.find("tests/all.rs", "warn"), "src/a.rs#warn");
+    // `a` keeps a macro for itself, also in front of the top of the crate.
+    assert_eq!(found.find("src/lib.rs", "warn"), "-");
 }
 
 /// `mod update; use update::update;`, and `use thiserror::Error;` beside `enum Error`.
@@ -307,11 +311,11 @@ fn a_type_has_members_in_many_places() {
         ("src/lib.rs", "mod a;\nmod b;\nuse a::Store;\nimpl Store { pub fn far() {} }\n"),
         (
             "src/a.rs",
-            "use crate::b::{Area, Other};\npub struct Store { size: u8 }\nimpl Store { pub fn new() {} fn twice() {} }\nimpl Area for Store { fn area() {} fn new() {} }\nimpl Clone for Store { fn clone() {} }\nenum Kind { Small }\nimpl Other for Kind {}\ntype Short = self::Store;\nimpl Store { #[cfg(unix)] fn system() {} #[cfg(windows)] fn system() {} }\n",
+            "use crate::b::{Area, Other};\npub struct Store { size: u8 }\nimpl Store { pub fn new() {} fn twice() {} }\nimpl Area for Store { fn area() {} fn new() {} }\nimpl Clone for Store { fn clone() {} }\nenum Kind { Small }\nimpl Other for Kind {}\ntype Short = self::Store;\nimpl Store { #[cfg(unix)] fn system() {} #[cfg(windows)] fn system() {} }\nimpl From<u8> for Kind { fn from(x: u8) {} }\nimpl From<u16> for Kind { fn from(x: u16) {} }\n",
         ),
         (
             "src/b.rs",
-            "pub trait Shape { fn shape() {} }\npub trait Area: Shape { fn area(); fn twice() {} fn thrice() {} }\npub trait Other { fn other() {} }\n",
+            "pub trait Shape { fn shape() {} }\npub trait Area: Shape { fn area(); fn twice() {} fn thrice() {} }\npub trait Other { fn other() {} }\nimpl crate::a::Store { fn by_path() {} }\nimpl Other for &'static super::a::Store {}\n",
         ),
     ]);
     let id = |name: &str| -> i64 {
@@ -334,9 +338,11 @@ fn a_type_has_members_in_many_places() {
         ("Store", "thrice", "src/b.rs:2"),
         ("Store", "shape", "src/b.rs:1"),
         ("Store", "clone", "src/a.rs:5"),
-        ("Store", "other", ""),
+        ("Store", "other", "src/b.rs:3"),
+        ("Store", "by_path", "src/b.rs:4"),
         ("Kind", "Small", "src/a.rs:6"),
         ("Kind", "other", "src/b.rs:3"),
+        ("Kind", "from", "src/a.rs:10 src/a.rs:11"),
         ("Area", "area", "src/b.rs:2"),
         ("Area", "shape", "src/b.rs:1"),
         ("Short", "new", "src/a.rs:3"),
@@ -346,6 +352,9 @@ fn a_type_has_members_in_many_places() {
     }
     assert!(found.crates.field(id("Store"), "size").is_some());
     assert_eq!(found.crates.type_of_body("src/lib.rs", 1), Some(id("Store")));
+    // The trait `Other` stands beside its `impl`, so whoever uses it names the file.
+    let blocks: Vec<_> = found.crates.files_of_blocks().into_iter().collect();
+    assert_eq!(blocks, [("src/a.rs", "src/b.rs"), ("src/a.rs", "src/lib.rs")]);
 }
 
 /// Everybody takes everything from `lib.rs`, but it declares nothing.

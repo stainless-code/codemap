@@ -5,6 +5,7 @@
 mod go;
 mod new_names;
 mod rows;
+mod rust;
 mod worktrees;
 
 use std::collections::BTreeMap;

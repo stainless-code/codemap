@@ -58,6 +58,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 ## Detection (conservative)
 
 - `.vue`, `.svelte`, `.astro` and `.mdx` files are left out: Codemap reads their imports, but not the templates that use them.
+- Files of Rust are left out, and the answer says so: `cargo check` lists each `use` that a file doesn't need.
 - Eligible rows are static `import` declarations whose specifiers are all `named` or `default` (no namespace or side-effect companion).
 - A specifier is unused when no `"references"` row in the same file has `name = local_name` outside the import statement, and no `exports` row on the same file has that `local_name`.
 - A property with the same name is no use: `Kind.RED` doesn't count for an imported `RED`.

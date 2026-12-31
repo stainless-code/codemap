@@ -1,6 +1,8 @@
 //! What belongs to a type: what stands in it, and what its `impl` blocks add, in
 //! whatever file they are.
 
+use std::collections::BTreeSet;
+
 use rustc_hash::FxHashMap;
 
 use crate::rows::{Item, Name};
@@ -33,7 +35,7 @@ impl Members {
     pub(crate) fn of(crates: &Crates) -> Self {
         let mut found = Self::default();
         for (at, block) in crates.sources.blocks.iter().enumerate() {
-            let owner = crates.type_at(block.file, block.outer, &[block.owner]);
+            let owner = crates.type_at(block.file, block.outer, &block.owner);
             if let Some((_, owner)) = owner {
                 found.blocks.entry(owner.id).or_default().push(at);
             }
@@ -92,6 +94,26 @@ impl Crates {
         self.members.owners[at].map(|(file, item)| self.declared(file, item))
     }
 
+    /// From the file of a type to that of an `impl` which adds to it. If the type is
+    /// from elsewhere, from the file of the trait. If the trait stands beside the
+    /// `impl`, whoever uses it names it.
+    pub fn files_of_blocks(&self) -> BTreeSet<(&str, &str)> {
+        let path = |file: usize| &*self.sources.files[file];
+        let mut all = BTreeSet::new();
+        for (at, block) in self.sources.blocks.iter().enumerate() {
+            let of_trait = self.members.traits[at];
+            let of_trait = of_trait.and_then(|id| Some(self.sources.place_of.get(&id)?.0));
+            let owner = self.members.owners[at].map(|(file, _)| file);
+            if let Some(from) = owner.or(of_trait)
+                && from != block.file
+                && of_trait != Some(block.file)
+            {
+                all.insert((path(from), path(block.file)));
+            }
+        }
+        all
+    }
+
     /// The functions, constants and variants with this name, in the order of
     /// the compiler: those of the type itself, then those of its traits, then those
     /// that a trait writes for all. Several, if only the types say which one it is.
@@ -115,6 +137,12 @@ impl Crates {
         };
         let own = self.sources.bodies.get(&of_type).copied().into_iter().chain(of_blocks(false));
         let mut found = self.named(own, name, is_field);
+        // In one file, the compiler takes only one for each system: the first one stands
+        // for all.
+        if found.iter().all(|one| one.file == found[0].file) {
+            found.truncate(1);
+        }
+        // Not here: `impl From<A> for Store` and `impl From<B> for Store` both have `from`.
         if found.is_empty() {
             found = self.named(of_blocks(true), name, is_field);
         }
@@ -135,11 +163,6 @@ impl Crates {
             let members = self.sources.members.get(&(file, scope)).into_iter().flatten();
             let named = members.filter(|one| one.name == name && one.is_field == is_field);
             found.extend(named.map(|one| Member { file: &self.sources.files[file], id: one.id }));
-        }
-        // In one file, the compiler takes only one for each system: the first one stands
-        // for all.
-        if found.iter().all(|one| one.file == found[0].file) {
-            found.truncate(1);
         }
         found
     }

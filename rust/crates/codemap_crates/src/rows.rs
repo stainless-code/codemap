@@ -123,8 +123,8 @@ pub(crate) struct Block {
     /// Of its body, and the one that it stands in.
     pub(crate) scope: u32,
     pub(crate) outer: u32,
-    /// `Store`
-    pub(crate) owner: Name,
+    /// `crate::Store`
+    pub(crate) owner: Box<[Name]>,
     /// `fmt::Display`
     pub(crate) of_trait: Option<Box<[Name]>>,
 }
@@ -226,10 +226,11 @@ impl Sources {
     fn add_scope(&mut self, file: usize, row: &Row) -> rusqlite::Result<()> {
         let parent: Option<u32> = row.get(1)?;
         let kind = row.get_ref(2)?.as_str()?;
-        let owner = row.get_ref(3)?.as_str_or_null()?.map(|name| self.names.add(name));
+        let owner = row.get_ref(3)?.as_str_or_null()?;
         let scope = count(self.scopes[file].len());
         let mut space = (scope == 0).then_some(file);
         if let ("namespace", Some(name), Some(parent)) = (kind, owner, parent) {
+            let name = self.names.add(name);
             let outer = self.scopes[file][parent as usize].space.unwrap_or(file);
             let within = [&*self.spaces[outer].within, &[name]].concat();
             let inner = self.spaces.len();
@@ -238,6 +239,7 @@ impl Sources {
             self.spaces.push(Space { file, within, ..Space::default() });
         }
         if let ("class", Some(owner), Some(outer)) = (kind, owner, parent) {
+            let owner = owner.split("::").map(|name| self.names.add(name)).collect();
             self.blocks.push(Block { file, scope, outer, owner, of_trait: None });
         }
         self.scopes[file].push(Scope { parent, space });

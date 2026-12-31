@@ -79,8 +79,13 @@ impl RustBefore {
         self.files.is_empty()
     }
 
-    /// The files to link again. Nothing stands for all.
-    pub fn reached(self, db: &Connection) -> rusqlite::Result<Option<Vec<String>>> {
+    /// The files to link again. Nothing stands for all. `relinked` have imports that lead
+    /// elsewhere now.
+    pub fn reached(
+        self,
+        db: &Connection,
+        relinked: &[String],
+    ) -> rusqlite::Result<Option<Vec<String>>> {
         let after = facts_of(db, &self.files)?;
         let mut names: BTreeSet<&str> =
             self.facts.symmetric_difference(&after).map(|(name, _)| &**name).collect();
@@ -104,6 +109,7 @@ impl RustBefore {
         }
         let mut files = ask(FILES_THAT_SAY, &all.iter().map(String::as_str).collect())?;
         files.extend(self.files);
+        files.extend(relinked.iter().filter(|path| codemap_crates::is_rust(path)).cloned());
         files.sort_unstable();
         files.dedup();
         Ok(Some(files))

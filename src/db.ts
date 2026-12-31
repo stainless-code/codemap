@@ -354,7 +354,8 @@ export function createTables(db: CodemapDatabase) {
       -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
       -- resolved literal import(). Composite PK keeps one row per pair and
       -- static edges insert first, so they win collisions (INSERT OR IGNORE).
-      -- 'package' for two files of one package in Go, which need no import.
+      -- 'package' for two files that need no import: of one package in Go, or in Rust
+      -- a type and an impl of it in another file.
       kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic', 'package')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;

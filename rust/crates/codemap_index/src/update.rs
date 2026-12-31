@@ -9,7 +9,7 @@ use codemap_modules::{
     ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
     can_type_links_change, write_re_export_chains,
 };
-use codemap_names::{ChangedNames, Changes as NameChanges, Reach, RustBefore, link_rust};
+use codemap_names::{ChangedNames, Changes as NameChanges, Reach, RustBefore};
 use codemap_project::{Config, find_files, git};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -161,9 +161,10 @@ fn write(
     };
     if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
-        if let Some(crates) = projects.crates().filter(|_| !rust.is_empty() || is_moved) {
-            let files = if is_moved { None } else { rust.reached(db)? };
-            link_rust(db, crates, files.as_deref())?;
+        let is_concerned = is_moved || !rust.is_empty() || !relinked.changed.is_empty();
+        if is_concerned && projects.rust.is_some() {
+            let files = if is_moved { None } else { rust.reached(db, &relinked.changed)? };
+            projects.link_rust(db, &modules, files.as_deref())?;
         }
     }
     if !read.is_empty() || !deleted.is_empty() {

@@ -365,6 +365,8 @@ marked AS MATERIALIZED (
     c.seen_at AS uncertain_at
   FROM unimported u
   LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name IN (u.name, 'export ' || u.name)
+  -- Nobody has compared the list for Rust with another judge yet.
+  WHERE u.file_path NOT GLOB '*.rs'
 ),
 judged AS MATERIALIZED (
   SELECT *,

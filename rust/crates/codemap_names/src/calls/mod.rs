@@ -130,7 +130,7 @@ pub(crate) fn update(
     db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
     let others: FxHashSet<String> = db
-        .prepare(FOLLOWED_ELSEWHERE.trim_matches(['(', ')']))?
+        .prepare(&format!("SELECT path FROM files WHERE path IN {FOLLOWED_ELSEWHERE}"))?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut open: Vec<File> =

@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use codemap_crates::Crates;
 use codemap_db::rusqlite::{self, Connection};
-use codemap_modules::{GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules};
+use codemap_modules::{
+    ExportGraph, GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules,
+};
+use codemap_names::link_rust;
 use codemap_project::Config;
 
 use crate::changes::Changes;
@@ -43,6 +46,23 @@ impl Projects {
     /// Once the imports are resolved.
     pub(crate) fn crates(&self) -> Option<&Crates> {
         Some(&**self.rust.as_ref()?.crates()?)
+    }
+
+    /// Links the names of Rust in all files, or in these, once the lookup indexes are
+    /// there. The names decide which file needs which, and that decides the circles.
+    pub(crate) fn link_rust(
+        &self,
+        db: &Connection,
+        modules: &Modules,
+        files: Option<&[String]>,
+    ) -> rusqlite::Result<()> {
+        if let Some(crates) = self.crates()
+            && link_rust(db, crates, files)?
+        {
+            db.execute("DELETE FROM module_cycles", [])?;
+            modules.write_cycles(db, &ExportGraph::load(db)?)?;
+        }
+        Ok(())
     }
 
     /// So that the imports of these languages are followed, too.

@@ -2,7 +2,6 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
-#[expect(dead_code, reason = "one promise needs the links between files")]
 mod mixed;
 #[expect(dead_code, reason = "other tests use the rest")]
 mod project;
@@ -17,7 +16,10 @@ const RUST: Mixed = Mixed {
     name: "Rust",
     ending: ".rs",
     files: &[
-        ("Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\npath = \"app/lib.rs\"\n",
+        ),
         ("app/lib.rs", "pub mod save;\npub mod store;\n"),
         (
             "app/save.rs",
@@ -28,7 +30,6 @@ const RUST: Mixed = Mixed {
             "use crate::save::{only_rust, save};\n\npub trait Base {}\n\npub struct Store;\n\nimpl Base for Store {}\n\nimpl Store {\n    pub fn put(&self, x: u8) -> u8 {\n        save(x)\n    }\n}\n",
         ),
         ("app/broken.rs", "pub fn save( {\n"),
-        ("target/debug/build.rs", "pub fn built() {}\n"),
     ],
 };
 
@@ -42,6 +43,8 @@ fn answers_about_typescript_stay_as_they_are() {
 fn the_setting_brings_the_symbols() {
     for (is_on, expected) in [(false, "0"), (true, "10")] {
         let (_folder, root) = RUST.project(is_on);
+        fs::create_dir_all(root.join("target/debug")).unwrap();
+        fs::write(root.join("target/debug/build.rs"), "pub fn built() {}\n").unwrap();
         let sql = "SELECT count(*) AS n FROM symbols WHERE file_path LIKE '%.rs'";
         let answer = codemap(&root, &["query", "--json", sql]);
         assert_eq!(answer.out, format!("[{{\"n\":{expected}}}]\n"));
@@ -72,20 +75,30 @@ fn a_function_is_shown_and_found_around_a_hit() {
     assert!(hit.contains("  put  11-13"), "{hit}");
 }
 
+#[test]
+fn a_question_for_scripts_says_so() {
+    RUST.assert_that_recipes_for_scripts_say_so();
+}
+
+/// The test stands in the file that it tests, and calls the function in a macro.
+#[test]
+fn an_edit_reaches_callers_and_tests() {
+    let (_folder, root) = RUST.project(true);
+    let answer = codemap(&root, &["impact", "save", "--in", "app/save.rs"]).out;
+    for caller in ["put", "saves"] {
+        assert!(answer.contains(caller), "{caller}: {answer}");
+    }
+    let answer = codemap(&root, &["affected", "app/store.rs", "app/save.rs"]).out;
+    assert_eq!(answer, "app/save.rs\t(depth 0)\n");
+    let question = "query --recipe importers-of-file --params target=app/save.rs";
+    let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>()).out;
+    assert!(answer.contains("app/store.rs") && !answer.contains("app/lib.rs"), "{answer}");
+}
+
 /// An empty list would look like good news.
 #[test]
-fn what_needs_links_says_that_nobody_follows_them() {
+fn a_list_that_leaves_out_rust_says_so() {
     let (_folder, root) = RUST.project(true);
-    for question in [
-        "impact save --in app/save.rs",
-        "affected app/save.rs",
-        "query --recipe importers-of-file --params target=app/save.rs",
-    ] {
-        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
-        let said = format!("{}{}", answer.out, answer.err);
-        assert!(said.contains("doesn't follow"), "{question}: {said}");
-    }
-    // Neither do the lists of unused things, whatever they are asked for.
     for recipe in [
         "exported-functions-without-callers",
         "unimported-exports",
@@ -96,6 +109,8 @@ fn what_needs_links_says_that_nobody_follows_them() {
         let question = [&["query", "--json", "--recipe", recipe][..], &params].concat();
         let answer = codemap(&root, &question);
         assert!(!answer.out.contains(".rs"), "{recipe}: {}", answer.out);
+        let says = "This list leaves out 4 Rust files";
+        assert!(answer.err.contains(says), "{recipe}: {}", answer.err);
     }
 }
 

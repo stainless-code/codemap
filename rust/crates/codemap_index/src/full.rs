@@ -9,7 +9,7 @@ use codemap_db::{Erased, FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
-use codemap_names::{Names, link_rust};
+use codemap_names::Names;
 use codemap_project::config::is_default_include;
 use codemap_project::{
     Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
@@ -254,9 +254,7 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::Calls);
         names.resolve_calls(&mut |file, source| modules.is_library(file, source))?;
         drop(names);
-        if let Some(crates) = projects.crates() {
-            link_rust(db, crates, None)?;
-        }
+        projects.link_rust(db, &modules, None)?;
         session.phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
         copies::find(db, &self.config.clones, session)?;

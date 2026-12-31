@@ -59,14 +59,6 @@ pub fn extract(source: &str, rows: &mut Rows, place: Cell, wants_clone_tokens: b
     })
 }
 
-/// Adds only the rows about its imports and its tests.
-pub fn add_imports_and_tests(source: &str, rows: &mut Rows, place: Cell) {
-    let lines = Lines::of(source);
-    depth::with_stack(source, || {
-        facts_of(source, &lines, &parse(source)).add_imports_and_tests_to(rows, place);
-    });
-}
-
 /// What a text declares that the index doesn't hold. Nothing for a file with a
 /// syntax error. The order is the one of the index.
 pub fn outline(source: &str) -> Option<Vec<Declared>> {
