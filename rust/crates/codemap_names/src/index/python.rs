@@ -154,7 +154,7 @@ impl Python {
 struct Way<'a> {
     module: File,
     name: Name,
-    before: Option<&'a Way<'a>>,
+    before: Option<&'a Self>,
 }
 
 impl<'a> Index {
@@ -244,17 +244,16 @@ impl<'a> Index {
         // written makes its names only when it runs, so they stand in the `.pyi`.
         // In `pkg/__init__.py`, `from .b import *` can bring a name that `b` has from `pkg`,
         // and then an earlier one has it.
-        let mut is_missing = false;
         let starred = self.python.stars_of(module);
-        let found = starred
-            .chain(self.python.stubs.as_ref()?.get(&module).copied())
-            .filter_map(|file| self.offered_at(file, name, way))
-            .find(|thing| {
-                let is_there = !matches!(thing, Thing::Missing);
-                is_missing |= !is_there;
-                is_there
-            });
-        found.or(is_missing.then_some(Thing::Missing))
+        let mut missing = None;
+        for file in starred.chain(self.python.stubs.as_ref()?.get(&module).copied()) {
+            match self.offered_at(file, name, way) {
+                Some(Thing::Missing) => missing = Some(Thing::Missing),
+                None => {}
+                found => return found,
+            }
+        }
+        missing
     }
 
     /// The last one: `@overload` and `if` can come before it.
