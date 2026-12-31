@@ -306,6 +306,11 @@ jobs:
           Copy-Item "$env:RELEASE/archives/*" "$env:RUNNER_TEMP/standalone"
           scripts/standalone/install-smoke.ps1
 
+      - name: install.ps1 takes the program for this processor
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: scripts/standalone/install-for-processor.ps1 -Release $env:RELEASE -Version $env:VERSION
+
       - name: The formula with Homebrew
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         env:

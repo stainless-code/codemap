@@ -40,15 +40,18 @@ impl Platform {
         }
     }
 
-    /// Nothing if a release has none for it.
-    fn archive(&self, version: &str) -> Option<String> {
+    /// The best one first, nothing if a release has none for it.
+    fn archives(&self, version: &str) -> Vec<String> {
         let Self { system, processor } = self;
-        let ending = match (*system, *processor) {
-            ("darwin" | "linux", "amd64" | "arm64") => "tar.gz",
-            ("windows", "amd64") => "zip",
-            _ => return None,
+        let (ending, processors) = match (*system, *processor) {
+            ("darwin" | "linux", "amd64" | "arm64") => ("tar.gz", vec![*processor]),
+            ("windows", "amd64") => ("zip", vec!["amd64"]),
+            // Up to 0.18, there is only the one that Windows emulates.
+            ("windows", "arm64") => ("zip", vec!["arm64", "amd64"]),
+            _ => return Vec::new(),
         };
-        Some(format!("codemap_{version}_{system}_{processor}.{ending}"))
+        let file = |processor| format!("codemap_{version}_{system}_{processor}.{ending}");
+        processors.into_iter().map(file).collect()
     }
 }
 
@@ -76,18 +79,19 @@ pub(crate) fn find_or_fetch(pin: &Pin) -> Result<Program, Refusal> {
         return Ok(program);
     }
     let version = &pin.version;
-    let Some(file) = platform.archive(version) else {
+    let files = platform.archives(version);
+    if files.is_empty() {
         return Err(refuse(format!(
             "this project pins {version}, but there is no standalone codemap archive for {}/{}; {}",
             platform.system,
             platform.processor,
             way_out(pin)
         )));
-    };
+    }
     drop(writeln!(io::stderr(), "codemap: this project pins {version}; downloading it once…"));
     remove_old_stages(&folder);
     let stage = folder.join(format!("{STAGE}{}", process::id()));
-    let fetched = fetch(&file, &stage, &place, pin);
+    let fetched = fetch(&files, &stage, &place, pin);
     // What can't be removed now goes with a later download.
     drop(fs::remove_dir_all(&stage));
     fetched.map_err(|reason| {
@@ -105,7 +109,7 @@ pub(crate) fn way_out(Pin { version, file }: &Pin) -> String {
     )
 }
 
-fn fetch(file: &str, stage: &Path, place: &Path, pin: &Pin) -> Result<Program, String> {
+fn fetch(files: &[String], stage: &Path, place: &Path, pin: &Pin) -> Result<Program, String> {
     let given = env::var("CODEMAP_DOWNLOAD_URL").unwrap_or_default();
     let base = match given.trim_ascii() {
         "" => RELEASES,
@@ -113,7 +117,7 @@ fn fetch(file: &str, stage: &Path, place: &Path, pin: &Pin) -> Result<Program, S
     };
     let release = format!("{base}/@stainless-code/codemap@{}", pin.version);
     fs::create_dir_all(stage).map_err(|error| format!("{}: {error}", stage.display()))?;
-    let archive = download::verified_archive(&release, file, stage)?;
+    let archive = download::verified_archive(&release, files, stage)?;
     let unpacked = stage.join("app");
     archive::unpack(&archive, &unpacked)?;
     let program = Program::find(&unpacked).ok_or("the archive does not contain a program")?;
@@ -158,5 +162,21 @@ fn remove_old_stages(folder: &Path) {
         if has_ended || is_old {
             drop(fs::remove_dir_all(entry.path()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_on_arm_can_also_take_the_other_program() {
+        let of = |system, processor| Platform { system, processor }.archives("1.2.3");
+        assert_eq!(
+            of("windows", "arm64"),
+            ["codemap_1.2.3_windows_arm64.zip", "codemap_1.2.3_windows_amd64.zip"]
+        );
+        assert_eq!(of("darwin", "arm64"), ["codemap_1.2.3_darwin_arm64.tar.gz"]);
+        assert!(of("freebsd", "amd64").is_empty());
     }
 }

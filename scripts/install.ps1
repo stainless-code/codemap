@@ -19,7 +19,7 @@ function Invoke-CodemapInstaller {
   $LatestUrl = 'https://github.com/stainless-code/codemap/releases/latest'
   $TagPrefix = '@stainless-code/codemap@'
   $Checksums = 'checksums.txt'
-  $ArchiveTemplate = 'codemap_{version}_windows_amd64.zip'
+  $ArchiveTemplate = 'codemap_{version}_windows_{arch}.zip'
   $Members = 'codemap.cmd LICENSE README.md lib'
   $MemberList = @($Members -split ' ')
   $Binary = 'codemap.cmd'
@@ -32,13 +32,13 @@ function Invoke-CodemapInstaller {
   $HasOldReceipt, $ReceiptArmed, $PathAdded = $false, $false, $false
   $Switched, $Failed, $InstallExisted = $false, $false, $false
   $VersionsExisted, $MadeDirs = $false, $false
-  $StageMoved, $IsArm = $false, $false
+  $StageMoved = $false
 
   function Show-Usage {
     Write-Host 'usage: install.ps1 [-Archive <file>] [-Version <x.y.z>] [-Install <folder>] [-DownloadUrl <base>]'
     Write-Host '                     [-NoModifyPath] [-Uninstall] [-Help]'
-    Write-Host '  (no args)      install the latest release for Windows x64'
-    Write-Host '  -Archive       install a local codemap_<version>_windows_amd64.zip (with a sibling checksums.txt)'
+    Write-Host '  (no args)      install the latest release for Windows on x64 or ARM'
+    Write-Host '  -Archive       install a local codemap_<version>_windows_<arch>.zip (with a sibling checksums.txt)'
     Write-Host '  -Uninstall     remove what this script installed (same: CODEMAP_UNINSTALL=1)'
     Write-Host '  -NoModifyPath  never edit the user PATH (same: CODEMAP_NO_MODIFY_PATH=1)'
     Write-Host '  -Help          this text'
@@ -163,6 +163,17 @@ function Invoke-CodemapInstaller {
         Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
       }
     } catch { }
+  }
+  # The best one first. Windows on ARM also runs programs for x64.
+  function Get-Processors {
+    $name = [string]$env:PROCESSOR_ARCHITEW6432
+    if (-not $name) { $name = [string]$env:PROCESSOR_ARCHITECTURE }
+    # In a PowerShell for x64, which Windows on ARM emulates, both say AMD64.
+    $machine = ''
+    try { $machine = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -Name 'PROCESSOR_ARCHITECTURE').PROCESSOR_ARCHITECTURE } catch { }
+    if (@($name, $machine) -contains 'ARM64') { return 'arm64', 'amd64' }
+    if ($name -eq 'AMD64') { return 'amd64' }
+    throw "no standalone archive for Windows/$name yet; install with $NpmHint"
   }
   # Windows PowerShell 5.1 only knows the proxy in the settings of Windows.
   function Get-ProxyFromEnvironment {
@@ -323,13 +334,7 @@ function Invoke-CodemapInstaller {
     $ReceiptPath = Join-Path $Install '.codemap-installer'
     $ShimPath = Join-Path $Install $Binary
     $VersionsDir = Join-Path $Install 'versions'
-    $archRaw = [string]$env:PROCESSOR_ARCHITEW6432
-    if (-not $archRaw) { $archRaw = [string]$env:PROCESSOR_ARCHITECTURE }
-    switch ($archRaw.ToUpperInvariant()) {
-      'AMD64' { }
-      'ARM64' { $IsArm = $true }
-      default { throw "no standalone archive for Windows/$archRaw yet; install with $NpmHint" }
-    }
+    $Processors = @(Get-Processors)
 
     if ($Uninstall) {
       $hasReceipt = Test-Path -LiteralPath $ReceiptPath -PathType Leaf
@@ -401,20 +406,20 @@ function Invoke-CodemapInstaller {
       return
     }
 
-    if ($IsArm) { Write-Host 'install: Windows ARM64 detected; installing the Windows x64 build (Windows runs it through emulation)' }
     $ArchivePath = ''
     $ArchiveName = ''
     if ($Archive) {
       if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "no such archive: $Archive" }
       $ArchivePath = (Resolve-Path -LiteralPath $Archive).Path
       $ArchiveName = Split-Path -Path $ArchivePath -Leaf
-      if ($ArchiveName -notmatch '^codemap_(.+)_windows_amd64\.zip$') { throw "local archives must be named codemap_<version>_windows_amd64.zip (got $ArchiveName)" }
+      if ($ArchiveName -notmatch '^codemap_(.+)_windows_(amd64|arm64)\.zip$') { throw "local archives must be named codemap_<version>_windows_<arch>.zip (got $ArchiveName)" }
       $Version = $Matches[1]
+      $Processor = $Matches[2]
+      if ($Processors -notcontains $Processor) { throw "$ArchiveName is for Windows on ARM; this is Windows on x64" }
     } else {
       if (-not $Version) { $Version = 'latest' }
       if ($Version -eq 'latest') { $Version = Resolve-LatestVersion }
       $Version = $Version.TrimStart('v')
-      $ArchiveName = $ArchiveTemplate.Replace('{version}', $Version)
     }
     if ($Version -notmatch '^[0-9][0-9A-Za-z.+-]*$') { throw "bad version: $Version (use X.Y.Z)" }
     $Tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('codemap-install-' + [guid]::NewGuid().ToString('N'))
@@ -422,12 +427,24 @@ function Invoke-CodemapInstaller {
     if ($Archive) {
       $ChecksumsPath = Join-Path (Split-Path -Path $ArchivePath -Parent) $Checksums
     } else {
-      $ArchivePath = Join-Path $Tmp $ArchiveName
       $ChecksumsPath = Join-Path $Tmp $Checksums
       $ReleaseUrl = "$DownloadUrl/$TagPrefix$Version"
-      Write-Host "install: downloading codemap $Version (windows/amd64)"
-      try { Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath } catch { Throw-DownloadFailure "$ReleaseUrl/$ArchiveName" $_ "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
-      try { Save-Url "$ReleaseUrl/$Checksums" $ChecksumsPath } catch { Throw-DownloadFailure "$ReleaseUrl/$Checksums" $_ "no standalone archive for codemap $Version (windows/amd64) yet; install with $NpmHint" }
+      foreach ($Processor in $Processors) {
+        $ArchiveName = $ArchiveTemplate.Replace('{version}', $Version).Replace('{arch}', $Processor)
+        $ArchivePath = Join-Path $Tmp $ArchiveName
+        Write-Host "install: downloading codemap $Version (windows/$Processor)"
+        try {
+          Save-Url "$ReleaseUrl/$ArchiveName" $ArchivePath
+          break
+        } catch {
+          if ($Processor -eq 'arm64' -and (Get-HttpStatusCode $_) -eq 404) {
+            Write-Host "install: codemap $Version has no program for ARM64; taking the one for x64, which Windows runs through emulation"
+            continue
+          }
+          Throw-DownloadFailure "$ReleaseUrl/$ArchiveName" $_ "no standalone archive for codemap $Version (windows/$Processor) yet; install with $NpmHint"
+        }
+      }
+      try { Save-Url "$ReleaseUrl/$Checksums" $ChecksumsPath } catch { Throw-DownloadFailure "$ReleaseUrl/$Checksums" $_ "no standalone archive for codemap $Version (windows/$Processor) yet; install with $NpmHint" }
     }
     if (-not (Test-Path -LiteralPath $ChecksumsPath -PathType Leaf)) { throw "missing $Checksums beside the archive; nothing installed" }
     $expected = $null
