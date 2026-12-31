@@ -23,7 +23,6 @@ mod properties;
 mod snippets;
 mod sql;
 mod still_named;
-mod strings;
 mod subtypes;
 mod target_kind;
 mod test_files;

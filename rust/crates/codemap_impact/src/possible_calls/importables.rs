@@ -1,7 +1,6 @@
 //! What the functions of an answer can be imported as.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use indexmap::{IndexMap, IndexSet};
@@ -117,7 +116,6 @@ static OFFERED: LazyLock<String> =
 /// each with that condition.
 pub(super) fn find_conditional_imports(
     db: &Connection,
-    root: &Path,
     importables: &[Importable],
 ) -> rusqlite::Result<Vec<(String, StepUse)>> {
     let targets: FxHashMap<i64, usize> = importables
@@ -131,7 +129,7 @@ pub(super) fn find_conditional_imports(
     let files: IndexSet<String> = offered.iter().map(|(.., file)| file.clone()).collect();
     let files: Vec<String> = files.into_iter().collect();
     let mut found = Vec::new();
-    for import in conditional_imports_of(db, root, &files)? {
+    for import in conditional_imports_of(db, &files)? {
         let is_taken = |name: &str, file: &str| {
             file == import.path && (import.name == "*" || import.name == name)
         };
