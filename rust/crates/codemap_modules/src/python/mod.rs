@@ -266,7 +266,7 @@ impl PythonModules {
         let (mut top, mut outermost, mut above) = (folder, None, folder);
         while !above.is_empty() {
             if self.is_package(above) {
-                (top, outermost) = (around(above), Some(name_of(above)));
+                (top, outermost) = (around(above), Some(above));
             }
             above = around(above);
         }
@@ -274,16 +274,16 @@ impl PythonModules {
         if outermost.is_none() && self.is_package("") {
             return self.roots.built_from("");
         }
-        let package = self.roots.built_from(top)?;
-        let has_name = |name: &str| {
-            package.name.as_deref().is_some_and(|own| own.replace(['-', '.'], "_") == name)
+        // `shop` for a package, or `shop.py`, because one can be a single file.
+        let own_name = name_of(outermost.unwrap_or(file)).trim_end_matches(".py");
+        let has_name = |package: &&BuiltPackage| {
+            package.name.as_deref().is_some_and(|name| name.replace(['-', '.'], "_") == own_name)
         };
-        match outermost {
-            Some(name) => !NOT_BUILT.contains(&name) || has_name(name),
-            // A package can be a single file.
-            None => has_name(name_of(file).trim_end_matches(".py")),
-        }
-        .then_some(package)
+        let is_built = outermost.is_some() && !NOT_BUILT.contains(&own_name);
+        // `shop/setup.py` with `packages=["shop"]` builds the folder where it is.
+        let inside = || self.roots.built_from(outermost?).filter(has_name);
+        let beside = self.roots.built_from(top).filter(|package| is_built || has_name(package));
+        beside.or_else(inside)
     }
 
     /// See [`LanguageModules::folders_of`].
