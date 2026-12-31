@@ -48,13 +48,15 @@ struct State {
     run: Option<Run>,
     /// How many runs have ended. A call that waits compares it.
     ended: u64,
+    /// What the last one of them was given.
+    last: Option<Given>,
     outcome: Outcome,
     is_stopped: bool,
 }
 
 impl State {
     const NEW: Self =
-        Self { run: None, ended: 0, outcome: Ok(Ok(String::new())), is_stopped: false };
+        Self { run: None, ended: 0, last: None, outcome: Ok(Ok(String::new())), is_stopped: false };
 
     /// Ends the run that is going on, and gives its number.
     fn kill(&mut self) -> Option<u32> {
@@ -69,9 +71,17 @@ impl State {
 /// The outer error is a run that crashed.
 type Outcome = Result<Result<String, String>, String>;
 
+/// What a run does, and since when.
+#[derive(Debug)]
+struct Given {
+    began: Instant,
+    work: String,
+}
+
 #[derive(Debug)]
 struct Run {
     child: Child,
+    given: Given,
     /// The run ends when this is closed.
     _input: ChildStdin,
     _turn: runs::Run,
@@ -87,12 +97,25 @@ pub(crate) struct Work<'a> {
     pub(crate) part: Option<&'a Part>,
 }
 
+impl Work<'_> {
+    /// What the program reads.
+    fn order(&self) -> String {
+        json!({ "settings": self.config.user, "part": self.part }).to_string()
+    }
+
+    /// Two with the same name do the same.
+    fn name(&self) -> String {
+        format!("{:?} {}", self.command, self.order())
+    }
+}
+
 /// A run that ended by itself.
 pub(crate) struct Done {
     /// What it said, or the reason that it gave for not doing its work
     pub(crate) said: Result<String, String>,
-    /// Whether it began with this call
-    pub(crate) is_own: bool,
+    /// Whether it began after this call came in, and did what this call wants. Then it
+    /// has seen every edit from before the call, whoever started it.
+    pub(crate) is_enough: bool,
 }
 
 impl Helper {
@@ -110,6 +133,7 @@ impl Helper {
         call: &Call,
         not_yet: impl FnOnce() -> String,
     ) -> Result<Done, Failure> {
+        let wanted = work.name();
         let mut state = self.shared.state();
         let before = state.ended;
         let mut has_begun = state.run.is_some();
@@ -144,10 +168,15 @@ impl Helper {
                 }
             }
             if state.ended > before {
+                let is_enough = is_own
+                    || state
+                        .last
+                        .as_ref()
+                        .is_some_and(|last| last.began > call.stop.since && last.work == wanted);
                 return match state.outcome.clone() {
-                    Ok(said) => Ok(Done { said, is_own }),
+                    Ok(said) => Ok(Done { said, is_enough }),
                     Err(reason) if is_own => Err(Failure::new(500, reason)),
-                    Err(reason) => Ok(Done { said: Err(reason), is_own }),
+                    Err(reason) => Ok(Done { said: Err(reason), is_enough: false }),
                 };
             }
             if Instant::now() >= call.deadline {
@@ -161,8 +190,22 @@ impl Helper {
         }
     }
 
+    /// Waits until no run is going on, for somebody who has time.
+    pub(crate) fn wait_for_rest(&self) {
+        let is_needed = || self.needs.as_ref().is_none_or(Identity::is_there);
+        let mut state = self.shared.state();
+        while state.run.is_some() && !state.is_stopped && is_needed() {
+            state = self
+                .shared
+                .has_ended
+                .wait_timeout(state, LOOK)
+                .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
+        }
+    }
+
     fn start(&self, state: &mut State, work: Work, turn: runs::Run) -> Result<(), Failure> {
-        let Work { command, config, part } = work;
+        let Work { command, config, .. } = work;
+        let given = Given { began: Instant::now(), work: work.name() };
         let started = env::current_exe().and_then(|program| {
             program::command(program)
                 .args([Path::new("--root"), &config.root])
@@ -180,10 +223,10 @@ impl Helper {
         let (Some(mut input), Some(output), Some(errors)) = pipes else {
             unreachable!("all of them are pipes");
         };
-        let order = json!({ "settings": config.user, "part": part });
+        let order = work.order();
         // If it has ended already, its exit says more than this.
         drop(writeln!(input, "{order}"));
-        state.run = Some(Run { child, _input: input, _turn: turn });
+        state.run = Some(Run { child, given, _input: input, _turn: turn });
         let shared = Arc::clone(&self.shared);
         thread::spawn(move || shared.follow(BufReader::new(errors), output));
         Ok(())
@@ -230,6 +273,7 @@ impl Shared {
             },
             Err(error) => Err(error.to_string()),
         };
+        state.last = Some(run.given);
         state.ended += 1;
         drop(state);
         self.has_ended.notify_all();

@@ -5,9 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::thread;
 
+use crate::threads::map_quick;
 use crate::{Notes, Was};
 
 /// What changes whenever a file changes, or a name in a folder.
@@ -166,8 +165,8 @@ impl Remembered {
         let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-        let places = notes.into_iter().map(|(path, was)| {
-            let place = Place::now(&path, was != Was::Folder);
+        let places = map_quick(&notes, |(path, was)| {
+            let place = Place::now(path, *was != Was::Folder);
             let is_sure = match (was, &place.own) {
                 (Was::Folder, _) if !place.is_folder() => false,
                 (Was::There | Was::Folder, Some(own)) => {
@@ -177,40 +176,24 @@ impl Remembered {
                 (Was::Missing, None) => true,
                 _ => false,
             };
-            is_sure.then(|| (path.into_boxed_path(), place))
+            is_sure.then_some(place)
         });
+        let places = notes.into_iter().zip(places);
+        let places = places.map(|((path, _), place)| Some((path.into_boxed_path(), place?)));
         Some(Self { places: places.collect::<Option<_>>()?, has_left_out })
     }
 
     /// Looks at everything again, but reads nothing.
     pub fn is_same(&self) -> bool {
-        const AT_ONCE: usize = 256;
-        let next = AtomicUsize::new(0);
-        let is_same = AtomicBool::new(true);
-        let compare = || {
-            while is_same.load(Ordering::Relaxed) {
-                let start = next.fetch_add(AT_ONCE, Ordering::Relaxed);
-                let Some(rest) = self.places.get(start..).filter(|rest| !rest.is_empty()) else {
-                    return;
-                };
-                if rest
-                    .iter()
-                    .take(AT_ONCE)
-                    .any(|(path, place)| Place::now(path, place.has_names) != *place)
-                {
-                    is_same.store(false, Ordering::Relaxed);
-                }
-            }
-        };
-        let useful = self.places.len().div_ceil(AT_ONCE * 4);
-        let threads = thread::available_parallelism().map_or(1, usize::from).min(8).min(useful);
-        thread::scope(|scope| {
-            for _ in 1..threads {
-                scope.spawn(compare);
-            }
-            compare();
-        });
-        is_same.into_inner()
+        self.changed().is_empty()
+    }
+
+    /// As [`Self::is_same`]. Gives every path that isn't as it was.
+    pub fn changed(&self) -> Vec<&Path> {
+        let are_same =
+            map_quick(&self.places, |(path, place)| Place::now(path, place.has_names) == *place);
+        let places = self.places.iter().zip(are_same);
+        places.filter(|(_, is_same)| !is_same).map(|((path, _), _)| &**path).collect()
     }
 
     /// Whether there are files that can come and go without anybody noticing here.
@@ -230,6 +213,7 @@ impl Remembered {
 #[cfg(test)]
 #[cfg(unix)]
 mod tests {
+    use std::thread;
     use std::time::{Duration, SystemTime};
 
     use super::*;
@@ -320,6 +304,9 @@ mod tests {
             change();
             assert!(!remembered.is_same(), "{name}");
         }
+        let remembered = project.remembered();
+        project.write("in/a", "4");
+        assert_eq!(remembered.changed(), [project.at("in/a")]);
     }
 
     #[test]
