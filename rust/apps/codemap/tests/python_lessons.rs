@@ -287,6 +287,22 @@ fn an_edited_test_is_affected() {
     assert_eq!(affected, "[{\"test_path\":\"tests/test_x.py\",\"impact_depth\":0}]\n");
 }
 
+/// <https://docs.pytest.org/en/stable/reference/reference.html#confval-python_files>
+#[test]
+fn the_settings_of_pytest_say_what_a_test_is() {
+    let (_folder, root) = project(&[
+        ("setup.cfg", "[tool:pytest]\npython_files = check_*.py\n    *_checks.py\n"),
+        ("check_a.py", "import shop\ndef test_a(): shop.sell()\n"),
+        ("more_checks.py", "import shop\ndef test_b(): shop.sell()\n"),
+        ("other.py", "import shop\ndef test_c(): shop.sell()\n"),
+        ("shop.py", "def sell(): pass\n"),
+    ]);
+    let affected = || codemap(&root, &["affected", "shop.py"]).out;
+    assert_eq!(affected(), "check_a.py\t(depth 1)\nmore_checks.py\t(depth 1)\n");
+    write(&root, "setup.cfg", "[tool:pytest]\npython_files = other.py\n");
+    assert_eq!(affected(), "other.py\t(depth 1)\n");
+}
+
 #[test]
 fn codemap_does_not_repeat_the_mistakes_of_others() {
     let wrong = Mutex::new(String::new());

@@ -64,10 +64,10 @@ pub(crate) enum FileKind {
 }
 
 impl FileKind {
-    fn of(path: &str) -> Self {
+    fn of(path: &str, modules: &dyn Modules) -> Self {
         if path.rsplit('/').next().is_some_and(|name| name.starts_with("__init__.")) {
             Self::Package
-        } else if is_test_file(path) {
+        } else if is_test_file(path) || modules.is_test_file() {
             Self::Test
         } else {
             Self::Other
@@ -144,7 +144,7 @@ impl<'a> Walk<'a> {
             lambdas: 0,
             is_quoted: false,
             tests: Tests::default(),
-            file: FileKind::of(path),
+            file: FileKind::of(path, modules),
         };
         walk.push(AroundKind::Module, "module", "", None, (1, lines.count()));
         walk

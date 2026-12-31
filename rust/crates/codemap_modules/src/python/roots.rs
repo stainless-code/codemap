@@ -21,6 +21,17 @@ struct Project {
     /// Packages that have another name than their folder.
     renamed: Vec<(String, String)>,
     builds: Builds,
+    tests: Tests,
+}
+
+/// Where pytest looks for tests.
+/// <https://docs.pytest.org/en/stable/reference/reference.html#confval-python_files>
+#[derive(Debug, Default)]
+struct Tests {
+    /// `python_files`, patterns for the names of files.
+    files: Vec<String>,
+    /// `testpaths`, the folders that it goes through.
+    folders: Vec<String>,
 }
 
 /// A package that a manifest builds.
@@ -51,9 +62,11 @@ struct Layout {
     renamed: Vec<(String, String)>,
     /// `apps` in `sys.path.append(os.path.join(BASE, "apps"))`, from a folder above.
     added: Vec<String>,
+    tests: Tests,
 }
 
-/// The part of a manifest that decides where imports lead, as a text to compare.
+/// The part of a manifest that decides what a file is and where imports lead, as a text
+/// to compare.
 pub(crate) fn layout_as_text(path: &str, text: &str) -> String {
     format!("{:?}", layout_of(path, text))
 }
@@ -82,12 +95,15 @@ impl Roots {
                     sources: Vec::new(),
                     renamed: Vec::new(),
                     builds: Builds::default(),
+                    tests: Tests::default(),
                 });
                 projects.len() - 1
             });
             let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
             projects[at].builds.read(path, &text);
-            let Layout { mut sources, renamed, .. } = layout_of(path, &text);
+            let Layout { mut sources, renamed, tests, .. } = layout_of(path, &text);
+            projects[at].tests.files.extend(tests.files);
+            projects[at].tests.folders.extend(tests.folders);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
             projects[at].renamed.extend(renamed);
             sources.push("src".to_owned());
@@ -115,6 +131,15 @@ impl Roots {
             .filter(|source| is_in(folder, source))
             .max_by_key(|source| source.len())
             .map(|s| &**s)
+    }
+
+    /// Whether the settings of pytest around a file name it as one with tests.
+    pub(super) fn is_test_file(&self, path: &str) -> bool {
+        let sets_files = |project: &&Project| {
+            !project.tests.files.is_empty() && is_in(around(path), &project.folder)
+        };
+        let project = self.projects.iter().filter(sets_files).max_by_key(|it| it.folder.len());
+        project.is_some_and(|project| project.tests.has(&project.folder, path))
     }
 
     /// The package that takes its files from a folder of sources, or from one with a
@@ -148,6 +173,22 @@ impl Roots {
     }
 }
 
+impl Tests {
+    fn has(&self, project: &str, path: &str) -> bool {
+        let is_named = |pattern: &String| {
+            if pattern.contains('/') {
+                fast_glob::glob_match(format!("**/{pattern}"), path)
+            } else {
+                fast_glob::glob_match(pattern, name_of(path))
+            }
+        };
+        let folder = around(path);
+        let is_below = |below: &String| is_in(folder, &join(project, below));
+        self.files.iter().any(is_named)
+            && (self.folders.is_empty() || self.folders.iter().any(is_below))
+    }
+}
+
 fn is_in(path: &str, folder: &str) -> bool {
     let rest = path.strip_prefix(folder);
     folder.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -166,7 +207,7 @@ fn layout_of(path: &str, text: &str) -> Layout {
         }
         "pyproject.toml" => text.parse().map_or_default(|table| layout_of_toml(&table)),
         "setup.py" => only(sources_of_setup(text)),
-        "setup.cfg" | "pytest.ini" | "tox.ini" => only(sources_of_ini(text)),
+        "setup.cfg" | "pytest.ini" | "tox.ini" => layout_of_ini(text),
         _ => Layout::default(),
     }
 }
@@ -282,7 +323,19 @@ fn layout_of_toml(table: &Table) -> Layout {
     if let Some(Value::Array(packages)) = at(table, "tool.poetry.packages") {
         sources.extend(packages.iter().flat_map(|package| texts(package.get("from"))));
     }
-    Layout { sources, renamed, ..Layout::default() }
+    let words = |path| {
+        let texts = texts(at(table, path)).into_iter();
+        texts.flat_map(|text| words_of(&text).collect::<Vec<_>>()).collect()
+    };
+    let tests = Tests {
+        files: words("tool.pytest.ini_options.python_files"),
+        folders: words("tool.pytest.ini_options.testpaths"),
+    };
+    Layout { sources, renamed, tests, ..Layout::default() }
+}
+
+fn words_of(text: &str) -> impl Iterator<Item = String> {
+    text.split_ascii_whitespace().map(|word| word.trim_matches(['"', '\'']).to_owned())
 }
 
 /// The last part of each folder that settings add to `sys.path`: a text in the line, or
@@ -339,10 +392,10 @@ fn sources_of_setup(text: &str) -> Vec<String> {
     sources
 }
 
-fn sources_of_ini(text: &str) -> Vec<String> {
+fn layout_of_ini(text: &str) -> Layout {
     let mut section = "";
     let mut key = String::new();
-    let mut sources = Vec::new();
+    let mut layout = Layout::default();
     for line in text.split(['\n', '\r']) {
         let written = line.trim_ascii();
         if written.is_empty() || written.starts_with(['#', ';']) {
@@ -365,16 +418,20 @@ fn sources_of_ini(text: &str) -> Vec<String> {
             ("options", "package_dir") => {
                 let (package, folder) = value.split_once('=').unwrap_or((value, ""));
                 if package.trim_ascii().is_empty() && !folder.is_empty() {
-                    sources.push(folder.trim_ascii().to_owned());
+                    layout.sources.push(folder.trim_ascii().to_owned());
                 }
             }
             ("options.packages.find", "where") | ("pytest" | "tool:pytest", "pythonpath") => {
-                sources.extend(value.split_ascii_whitespace().map(str::to_owned));
+                layout.sources.extend(words_of(value));
             }
+            ("pytest" | "tool:pytest", "python_files") => {
+                layout.tests.files.extend(words_of(value))
+            }
+            ("pytest" | "tool:pytest", "testpaths") => layout.tests.folders.extend(words_of(value)),
             _ => {}
         }
     }
-    sources
+    layout
 }
 
 #[cfg(test)]
