@@ -3534,7 +3534,8 @@
         "total": {
           "type": "integer",
           "format": "uint",
-          "minimum": 0
+          "minimum": 0,
+          "description": "Functions."
         },
         "direct": {
           "type": "integer",
@@ -3577,6 +3578,15 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "more_lines": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "description": "Other lines of the same function that may call it, too."
         },
         "calls": {
           "type": "integer",

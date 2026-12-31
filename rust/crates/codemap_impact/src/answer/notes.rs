@@ -20,31 +20,34 @@ pub(crate) const SKIPPED_BASES: &str =
 
 /// Nothing if no place may call the target itself.
 pub(crate) fn direct_callers_warning(calls: &PossibleCalls) -> Option<String> {
-    let PossibleCalls { direct, places, .. } = calls;
-    let named = places.iter().take(PLACES_NAMED.min(*direct));
-    let named: Vec<_> =
-        named.map(|place| format!("`{}` in {}", place.callee_name, place.place)).collect();
-    let more = match direct - named.len() {
+    let PossibleCalls { direct, direct_lines, places, .. } = calls;
+    let shown = &places[..places.len().min(PLACES_NAMED).min(*direct)];
+    let named: Vec<_> = shown
+        .iter()
+        .map(|place| format!("`{}` in {}{}", place.callee_name, place.place, place.also()))
+        .collect();
+    let lines_shown: usize = shown.iter().map(|place| 1 + place.more_lines.len()).sum();
+    let more = match direct_lines - lines_shown {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
     (*direct > 0).then(|| {
         format!(
             "{} may call it, codemap can't tell: {}{more}. Look at {}.",
-            count(*direct, "more place"),
+            count(*direct_lines, "more place"),
             named.join(", "),
-            by_count(*direct, "it", "them")
+            by_count(*direct_lines, "it", "them")
         )
     })
 }
 
 pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
-    let PossibleCalls { total, direct, .. } = calls;
+    let PossibleCalls { lines, direct_lines, .. } = calls;
     let mut warnings = Vec::from_iter(direct_callers_warning(calls));
-    if total > direct {
+    if lines > direct_lines {
         warnings.push(format!(
             "Further up, callers may be missing: {} may call a function that leads here (`possible_calls`).",
-            count(total - direct, "place")
+            count(lines - direct_lines, "place")
         ));
     }
     warnings
