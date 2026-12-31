@@ -6,7 +6,7 @@
     "codemap": [
       "query",
       "--json",
-      "SELECT DISTINCT file_path FROM import_specifiers WHERE imported_name = '*' AND local_name = '*' AND file_path LIKE '%.go'"
+      "SELECT DISTINCT file_path FROM imports WHERE specifiers = '[\"* as *\"]' AND file_path LIKE '%.go'"
     ]
   },
   "unit": "files",
