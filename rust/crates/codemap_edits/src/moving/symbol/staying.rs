@@ -1,6 +1,5 @@
 //! What the old file looks like without the code that left it.
 
-use codemap_js::oxc::ast::AstKind;
 use codemap_js::oxc::semantic::SymbolId;
 
 use super::super::answer::LeftAlone;
@@ -10,7 +9,7 @@ use super::arriving::{Arriving, JsxNeeds, add_keyword, add_statements, name_betw
 use super::edits::{Edits, range};
 use super::links::{Link, Open, Style, Taken, Wanted, Way, extend};
 use super::names::Names;
-use super::pieces::pieces_of;
+use super::pieces::{pieces_of, whole_lines};
 use super::plan::Plan;
 use super::source::Leaving;
 use crate::Problem;
@@ -27,7 +26,7 @@ pub(super) fn stay<'a>(
     let mut edits = Edits::default();
     let mut changes = Vec::new();
     for piece in pieces_of(code, &leaving.moved) {
-        edits.remove(piece.gone(text));
+        edits.remove(whole_lines(text, piece.place));
     }
     for list in &leaving.lists {
         let is_moved =
@@ -121,8 +120,6 @@ fn wanted_back(
         return Ok(Vec::new());
     }
     let module = name_between(names, plan, leaving, true)?;
-    let is_decorator = |kind: &AstKind| matches!(kind, AstKind::Decorator(_));
-    let has_decorators = code.statements.iter().any(|span| code.has(*span, is_decorator));
     let wanted = |way, own: String, is_type| Wanted {
         way,
         taken: Taken::Name(own.clone()),
@@ -135,8 +132,7 @@ fn wanted_back(
     };
     let mut all = Vec::new();
     for symbol in used {
-        let is_type = code.is_only_a_type(symbol)
-            || !has_decorators && leaving.uses_left(symbol).all(|it| it.is_type);
+        let is_type = code.is_only_a_type(symbol) || leaving.uses_left(symbol).all(|it| it.is_type);
         all.push(wanted(Way::Import, code.name(symbol).to_owned(), is_type));
     }
     for (symbol, taken) in exported {

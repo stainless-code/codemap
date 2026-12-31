@@ -17,11 +17,15 @@ pub(crate) struct Plan {
     pub(super) symbols: Vec<String>,
 }
 
-/// `src/a.ts#one,two`. A file can have a `#` in its name too.
+/// `src/a.ts#one,two`. A file or a folder can have a `#` in its name too.
 pub(crate) fn split<'f>(config: &Config, from: &'f str) -> Option<(&'f str, Vec<&'f str>)> {
-    let (file, symbols) = from.rsplit_once('#')?;
-    let is_file = config.root.join(from).exists();
-    (!is_file && !file.is_empty()).then(|| (file, symbols.split(',').collect()))
+    if config.root.join(from).exists() {
+        return None;
+    }
+    let is_file = |at: &usize| config.root.join(&from[..*at]).is_file();
+    let at = from.match_indices('#').map(|(at, _)| at).find(is_file).or_else(|| from.find('#'))?;
+    let names = from[at + 1..].split(',').map(|name| name.strip_prefix('#').unwrap_or(name));
+    (at > 0).then(|| (&from[..at], names.collect()))
 }
 
 impl Plan {
@@ -70,6 +74,9 @@ impl Plan {
             }
         }
         check_language(&from, &to)?;
+        for name in symbols {
+            check_no_member(ask, &from, name)?;
+        }
         if is_new {
             check_new(ask, &real, &to)?;
         }
@@ -82,6 +89,22 @@ impl Plan {
     pub(super) fn command(&self, names: &[&str]) -> String {
         format!("codemap move {}#{} {}", self.from, names.join(","), self.to)
     }
+}
+
+fn check_no_member(ask: &Ask, file: &str, name: &str) -> Result<(), Problem> {
+    let name = name.rsplit(['.', '#']).next().unwrap_or(name);
+    let holders = ask.texts(
+        "SELECT parent_name FROM symbols s WHERE file_path = ?1 AND name = ?2
+           AND kind IN ('method', 'property', 'getter', 'setter') AND parent_name IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM symbols o WHERE o.file_path = ?1 AND o.name = ?2
+                           AND o.scope_local_id = 0 AND o.parent_name IS NULL)",
+        [file, name],
+    );
+    holders.first().map_or(Ok(()), |holder| {
+        refuse(format!(
+            "{name} is a member of {holder} in {file}. Only a whole declaration can move, such as {file}#{holder}."
+        ))
+    })
 }
 
 /// How a file is compiled, as far as its name says it.

@@ -6,6 +6,7 @@ use codemap_js::Lines;
 use codemap_js::oxc::span::Span;
 use codemap_text::count;
 
+use super::pieces::{is_blank, with_empty_lines};
 use crate::apply::with_edits;
 use crate::line_edits::Claim;
 
@@ -23,6 +24,39 @@ impl Edits {
 
     pub(super) fn remove(&mut self, place: Range<usize>) {
         self.replace(place, "");
+    }
+
+    /// Where whole lines go, no gap stays behind.
+    pub(super) fn close_gaps(&mut self, text: &str) {
+        let is_line_start = |at: usize| at == 0 || at == text.len() || text[..at].ends_with('\n');
+        let (mut gone, rest): (Vec<Claim>, Vec<Claim>) = self.0.drain(..).partition(|claim| {
+            claim.after.is_empty()
+                && !claim.place.is_empty()
+                && is_line_start(claim.place.start)
+                && is_line_start(claim.place.end)
+        });
+        gone.sort_by_key(|claim| claim.place.start);
+        gone.dedup_by(|next, claim| {
+            // Two that only empty lines keep apart are one gap.
+            let between = claim.place.end..=next.place.start;
+            let is_one = !rest.iter().any(|other| between.contains(&other.place.start))
+                && is_blank(&text[claim.place.end..next.place.start])
+                && (claim.place.end == next.place.start || is_beside_space(text, claim, next));
+            if is_one {
+                claim.place.end = next.place.end;
+            }
+            is_one
+        });
+        for claim in &mut gone {
+            let is_new_text = |other: &Claim| {
+                other.place.start <= claim.place.end && claim.place.start <= other.place.end
+            };
+            if !rest.iter().any(is_new_text) {
+                claim.place = with_empty_lines(text, claim.place.clone());
+            }
+        }
+        self.0 = rest;
+        self.0.append(&mut gone);
     }
 
     pub(super) const fn is_empty(&self) -> bool {
@@ -68,6 +102,64 @@ impl Edits {
     }
 }
 
+/// Whether an empty line is left above or below, once both have gone.
+fn is_beside_space(text: &str, first: &Claim, second: &Claim) -> bool {
+    let around = first.place.start..second.place.end;
+    let below = text[around.end..].split('\n').next().unwrap_or_default();
+    is_blank(below) || with_empty_lines(text, around.clone()) != around || around.start == 0
+}
+
 pub(super) const fn range(span: Span) -> Range<usize> {
     span.start as usize..span.end as usize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Takes the lines away that start with `-`.
+    fn without(lines: &[&str]) -> String {
+        let text = lines.join("\n") + "\n";
+        let mut edits = Edits::default();
+        let mut start = 0;
+        for line in text.split_inclusive('\n') {
+            if line.starts_with('-') {
+                edits.remove(start..start + line.len());
+            }
+            start += line.len();
+        }
+        edits.close_gaps(&text);
+        edits.text(&text)
+    }
+
+    #[test]
+    fn new_text_between_two_gaps_stays() {
+        let text = "a\nb\n\nc\n";
+        let mut edits = Edits::default();
+        edits.remove(0..2);
+        edits.insert(2, "new\n");
+        edits.remove(2..4);
+        edits.remove(5..7);
+        edits.close_gaps(text);
+        assert_eq!(edits.text(text), "new\n");
+    }
+
+    #[test]
+    fn one_empty_line_is_left_where_there_were_two() {
+        for (before, after) in [
+            (&["a", "", "-b", "", "c"][..], "a\n\nc\n"),
+            (&["a", "-b", "", "c"], "a\n\nc\n"),
+            (&["a", "", "-b", "c"], "a\n\nc\n"),
+            (&["-a", "", "b"], "b\n"),
+            (&["-a", "-b", "", "", "c"], "c\n"),
+            (&["a", "", "-b"], "a\n"),
+            (&["a", "-b", "", "-c", "", "d"], "a\n\nd\n"),
+            (&["a", "-b", "", "-c", "d"], "a\n\nd\n"),
+            (&["-a", "", "-b", "", "-c", "", "d"], "d\n"),
+            (&["-a", "", "-b"], ""),
+            (&["a", "", "-b", "", "-c"], "a\n"),
+        ] {
+            assert_eq!(without(before), after, "{before:?}");
+        }
+    }
 }

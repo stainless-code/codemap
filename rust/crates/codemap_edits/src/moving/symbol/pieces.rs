@@ -51,31 +51,6 @@ pub(super) fn pieces_of(code: &Code, moved: &[usize]) -> Vec<Piece> {
     pieces
 }
 
-impl Piece {
-    /// What goes from the old file, so that one empty line is left where there were
-    /// two.
-    pub(super) fn gone(&self, text: &str) -> Range<usize> {
-        let Range { mut start, mut end } = self.place;
-        if !is_first_on_line(text, start) {
-            return start..end;
-        }
-        start = line_start(text, start);
-        end += line_break(&text[end..]);
-        let has_space_above =
-            js::trim(&text[..start]).is_empty() || ends_with_empty_line(text, start);
-        if has_space_above {
-            while let blank @ 1.. = empty_line(&text[end..]) {
-                end += blank;
-            }
-        }
-        if js::trim(&text[end..]).is_empty() {
-            start = js::trim_end(&text[..start]).len();
-            start += line_break(&text[start..]);
-        }
-        start..end
-    }
-}
-
 fn place_of(code: &Code, statement: usize) -> Range<usize> {
     let span = code.statements[statement];
     let start = start_with_comments(code, span.start as usize, statement == 0);
@@ -155,6 +130,32 @@ pub(super) fn is_first_on_line(text: &str, at: usize) -> bool {
     is_blank(&text[line_start(text, at)..at])
 }
 
+/// With the line break, if nothing else is on these lines.
+pub(super) fn whole_lines(text: &str, place: Range<usize>) -> Range<usize> {
+    let line = line_break(&text[place.end..]);
+    if line > 0 && is_first_on_line(text, place.start) {
+        line_start(text, place.start)..place.end + line
+    } else {
+        place
+    }
+}
+
+/// Lines that go take an empty line along, where there would be two, one at the top
+/// of the file, or one at its end.
+pub(super) fn with_empty_lines(text: &str, gone: Range<usize>) -> Range<usize> {
+    let Range { mut start, mut end } = gone;
+    if js::trim(&text[..start]).is_empty() || ends_with_empty_line(&text[..start]) {
+        while let blank @ 1.. = empty_line(&text[end..]) {
+            end += blank;
+        }
+    }
+    if is_blank(&text[end..]) {
+        start = js::trim_end(&text[..start]).len();
+        start += line_break(&text[start..]);
+    }
+    start..end
+}
+
 /// With the spaces in front of it. Nothing if something else comes first.
 fn line_break(text: &str) -> usize {
     let line = text.find('\n').map_or(text.len(), |end| end + 1);
@@ -165,8 +166,7 @@ fn empty_line(text: &str) -> usize {
     if text.contains('\n') { line_break(text) } else { 0 }
 }
 
-fn ends_with_empty_line(text: &str, start: usize) -> bool {
-    let above = &text[..start];
-    let Some(above) = above.strip_suffix('\n') else { return false };
+fn ends_with_empty_line(text: &str) -> bool {
+    let Some(above) = text.strip_suffix('\n') else { return false };
     is_blank(&above[line_start(above, above.len())..])
 }

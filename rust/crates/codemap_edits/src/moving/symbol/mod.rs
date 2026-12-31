@@ -105,6 +105,9 @@ pub(super) fn move_symbols(
     let users = Users { names: &names, plan: &plan, exported: exported_by(&leaving), keeps_export };
     changed.extend(users.follow_all(&arena, target.as_ref(), &mut left_alone)?);
 
+    for file in &mut changed {
+        file.edits.close_gaps(file.before);
+    }
     let mut texts: Vec<(&Changed, String)> =
         changed.iter().map(|file| (file, file.edits.text(file.before))).collect();
     if let Some((_, text)) = texts.iter_mut().find(|(file, _)| file.path == plan.from) {

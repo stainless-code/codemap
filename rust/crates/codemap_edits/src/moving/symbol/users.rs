@@ -139,6 +139,7 @@ impl Users<'_> {
         let mut changed = Vec::new();
         if let Some(target) = target {
             self.check_target(arena, target, &mut stuck, left_alone);
+            self.check_barrels()?;
         }
         for path in files_to_read(ask, root, self.plan, &self.exported) {
             let Ok(bytes) = fs::read(root.join(&path)) else { continue };
@@ -247,7 +248,8 @@ impl Users<'_> {
         let gone =
             link.places(|name| matches!(&name.taken, Taken::Name(own) if self.is_moved(own)));
         let is_barrel = link.is_star && whole.is_none();
-        if gone.is_empty() && !is_barrel || is_barrel && (self.keeps_export || !new.is_empty()) {
+        let missing = if is_barrel { self.missing_in(code, new) } else { Vec::new() };
+        if gone.is_empty() && missing.is_empty() {
             return;
         }
         let example = Example { file: code.path, specifier: &link.module, target: &self.plan.from };
@@ -269,9 +271,9 @@ impl Users<'_> {
         let text = code.text();
         let style =
             Style::of(code, std::slice::from_ref(link)).unwrap_or_else(|| Style::of_text(text));
+        let module = new.first().map_or(module, |there| there.link.module.clone());
         if is_barrel {
-            let wanted: Vec<Wanted> = self
-                .exported
+            let wanted: Vec<Wanted> = missing
                 .iter()
                 .map(|it| Wanted {
                     way: Way::Export,
@@ -284,21 +286,19 @@ impl Users<'_> {
                     note: String::new(),
                 })
                 .collect();
-            let statements = style.statements(&wanted);
-            insert_behind(link, &statements, text, edits);
             let place = link.place.start;
-            let added = statements.into_iter().map(|text| (place, String::new(), text));
-            return found.changed.changes.extend(added);
+            let added = style.statements(&wanted).into_iter();
+            found.changed.changes.extend(added.map(|text| (place, String::new(), text)));
+            let left = extend(new, wanted, text, edits);
+            if !left.is_empty() {
+                insert_behind(link, &style.statements(&left), text, edits);
+            }
+            return;
         }
         let all = |module: &str| -> Vec<Wanted> {
             gone.iter().map(|at| link.wanted(&link.names[*at], module)).collect()
         };
-        let mut wanted = all(&module);
-        if let Some(there) = new.first() {
-            for one in &mut wanted {
-                one.module.clone_from(&there.link.module);
-            }
-        }
+        let wanted = all(&module);
         let after = style.statements(&wanted).join(" ");
         let before = style.statements(&all(&link.module)).join(" ");
         found.changed.changes.push((link.place.start, before, after));
@@ -311,6 +311,58 @@ impl Users<'_> {
         if !left.is_empty() {
             insert_behind(link, &style.statements(&left), text, edits);
         }
+    }
+
+    /// What a file with `export * from "./a"` doesn't export any more.
+    fn missing_in(&self, code: &Code, new: &[Open]) -> Vec<&Exported> {
+        let has_star = new.iter().any(|open| open.link.is_star && open.link.names.is_empty());
+        if self.keeps_export || has_star {
+            return Vec::new();
+        }
+        self.exported.iter().filter(|it| !self.exports_itself(code.path, &it.name)).collect()
+    }
+
+    fn exports_itself(&self, file: &str, name: &str) -> bool {
+        let sql = "SELECT 1 FROM exports WHERE file_path = ? AND name = ?";
+        self.names.ask.has(sql, [file, name])
+    }
+
+    /// A file that hands on everything of two modules leaves out what both have.
+    fn check_barrels(&self) -> Result<(), Problem> {
+        let Names { ask, .. } = *self.names;
+        let (old, new) = (&self.plan.from, &self.plan.to);
+        for it in &self.exported {
+            let both: Vec<(String, String)> = ask.list(
+                "SELECT DISTINCT n.file_path, o.re_export_resolved_path
+                 FROM exports n JOIN exports o ON o.file_path = n.file_path AND o.name = '*'
+                 WHERE n.name = '*' AND n.re_export_resolved_path = ?1
+                   AND o.re_export_resolved_path NOT IN (?1, ?2)
+                   AND EXISTS (
+                     SELECT 1 FROM exports e
+                     WHERE e.file_path = o.re_export_resolved_path AND e.name = ?3
+                     UNION ALL SELECT 1 FROM re_export_chains c
+                     WHERE c.from_file = o.re_export_resolved_path AND c.from_name = ?3
+                   )
+                 ORDER BY 1, 2",
+                [new, old, &it.name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            );
+            for (barrel, other) in both {
+                // Through this file it can be the very same one.
+                let is_same = ask.has(
+                    "SELECT 1 FROM re_export_chains
+                     WHERE from_file = ?1 AND from_name = ?2 AND to_file = ?3",
+                    [&other, &it.name, old],
+                );
+                if !is_same && !self.exports_itself(&barrel, &it.name) {
+                    return refuse(format!(
+                        "{barrel} exports everything of {new} and {other}, and {other} has a {} too.",
+                        it.name
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `import * as a from "./a"`: `a.parsePrice` can't follow, and neither can

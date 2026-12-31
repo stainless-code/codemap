@@ -255,6 +255,38 @@ export const sum = (it: Kind) => one + two + path.length + it.size;
 }
 
 #[test]
+fn a_file_can_get_back_what_it_imported() {
+    let files = [
+        (
+            "src/a.ts",
+            "import { Kind } from \"./kinds\";\n\nexport const rate = 2;\nexport const more = 3;\nexport const price = () => new Kind(rate);\n",
+        ),
+        (
+            "src/kinds.ts",
+            "export class Kind {\n  constructor(readonly it: number) {}\n}\nexport type Other = Kind;\n",
+        ),
+        (
+            "src/new.ts",
+            "import type { Kind, Other } from \"./kinds\";\nimport { price, more } from \"./a\";\n\nexport const all: Kind[] = [price()];\nexport const others: Other[] = [new (price().constructor as any)(more)];\nexport { price };\n",
+        ),
+    ];
+    let done = project(&files).check_symbol(&["src/a.ts#price", "src/new.ts"]);
+    assert_eq!(
+        done.project.read("src/new.ts"),
+        "import type { Other } from \"./kinds\";
+import { more, rate } from \"./a\";
+import { Kind } from \"./kinds\";
+
+export const price = () => new Kind(rate);
+
+export const all: Kind[] = [price()];
+export const others: Other[] = [new (price().constructor as any)(more)];
+"
+    );
+    assert_eq!(done.project.read("src/a.ts"), "export const rate = 2;\nexport const more = 3;\n");
+}
+
+#[test]
 fn whoever_imports_it_follows() {
     let files = [
         ("src/a.ts", "export const one = 1;\nexport const two = 2;\nexport type Three = 3;\n"),
@@ -312,6 +344,64 @@ fn whoever_imports_it_follows() {
 }
 
 #[test]
+fn a_type_that_a_decorator_reads_is_a_value() {
+    let files = [
+        ("src/tools.ts", "export const injectable = (it: unknown): void => void it;\n"),
+        (
+            "src/a.ts",
+            "import { injectable } from \"./tools\";\n\nexport class Tracker {}\nexport class Plain {}\n\n@injectable\nexport class Service {\n  constructor(readonly tracker: Tracker, plain?: Plain | null) {\n    void plain;\n  }\n}\n",
+        ),
+    ];
+    let config = tsconfig(
+        r#""module": "esnext", "moduleResolution": "bundler", "isolatedModules": true, "experimentalDecorators": true, "emitDecoratorMetadata": true"#,
+    );
+    let project = project(&files);
+    project.write("tsconfig.json", &config);
+    let done = project.check_symbol(&["src/a.ts#Tracker,Plain", "src/new.ts"]).project;
+    assert!(
+        done.read("src/a.ts").contains(
+            "import { Tracker } from \"./new\";\nimport type { Plain } from \"./new\";\n"
+        )
+    );
+    let back = done.check_symbol(&["src/new.ts#Tracker", "src/a.ts"]).project;
+    let text = back.read("src/a.ts");
+    assert!(text.find("class Tracker") < text.find("class Service"), "{text}");
+}
+
+#[test]
+fn a_barrel_still_has_every_name() {
+    let files = [
+        ("src/a.ts", "export const one = 1;\nexport const two = 2;\n"),
+        ("src/new.ts", "export const own = 0;\nexport const more = 0;\n"),
+        ("src/some.ts", "export * from \"./a\";\nexport { own } from \"./new\";\n"),
+        ("src/all.ts", "export * from \"./a\";\nexport * from \"./new\";\n"),
+        ("src/hides.ts", "export * from \"./a\";\nexport const one = 3;\n"),
+        (
+            "src/uses.ts",
+            "import { one } from \"./some\";\nimport { one as same } from \"./all\";\nimport { one as other } from \"./hides\";\n\nexport const sum = one + same + other;\n",
+        ),
+    ];
+    let done = moved(&files, "src/a.ts#one", "src/new.ts");
+    assert_eq!(
+        done.read("src/some.ts"),
+        "export * from \"./a\";\nexport { own, one } from \"./new\";\n"
+    );
+    assert_eq!(done.read("src/all.ts"), files[3].1);
+    assert_eq!(done.read("src/hides.ts"), files[4].1);
+
+    let files = [
+        ("src/a.ts", "export const one = 1;\n"),
+        ("src/new.ts", "export const own = 0;\n"),
+        ("src/third.ts", "export const one = 3;\n"),
+        ("src/index.ts", "export * from \"./new\";\nexport * from \"./third\";\n"),
+    ];
+    assert_eq!(
+        project(&files).refuses(&["src/a.ts#one", "src/new.ts"]),
+        "src/index.ts exports everything of src/new.ts and src/third.ts, and src/third.ts has a one too."
+    );
+}
+
+#[test]
 fn a_place_that_can_not_follow_stops_the_move() {
     let files = [
         ("src/a.ts", "export const one = 1;\nexport const two = 2;\n"),
@@ -340,8 +430,9 @@ fn a_place_that_can_not_follow_stops_the_move() {
     assert_eq!(moved.project.read("src/index.ts"), "export * from \"./a\";\n");
 }
 
-fn files_that_clash() -> [(&'static str, &'static str); 8] {
+fn files_that_clash() -> [(&'static str, &'static str); 9] {
     [
+        ("src/store.ts", "export class Store {\n  #save = 1;\n  get = () => this.#save;\n}\n"),
         (
             "src/a.ts",
             r#"import fs from "./fs";
@@ -452,6 +543,12 @@ fn not_every_file_can_give_a_symbol_away() {
         project.refuses(&["src/script.ts#shared", "src/new.ts"]),
         "src/script.ts neither imports nor exports anything, so other files may use its names without an import.",
     );
+    for name in ["save", "#save", "Store.save", "Store.#save"] {
+        assert_eq!(
+            project.refuses(&[&format!("src/store.ts#{name}"), "src/new.ts"]),
+            "save is a member of Store in src/store.ts. Only a whole declaration can move, such as src/store.ts#Store."
+        );
+    }
     assert_eq!(
         project.refuses(&["src/fs.ts", "src/file.ts", "--keep-export"]),
         "--keep-export is for a symbol, such as src/a.ts#name."

@@ -140,10 +140,6 @@ impl Arriving {
         leaving: &Leaving,
     ) -> Result<(), Problem> {
         let code = leaving.code;
-        let has_decorators = leaving
-            .moved
-            .iter()
-            .any(|at| code.has(code.statements[*at], |kind| matches!(kind, AstKind::Decorator(_))));
         let mut known: Vec<SymbolId> = Vec::new();
         for it in leaving.uses() {
             let Some(symbol) = it.symbol.filter(|symbol| {
@@ -171,9 +167,7 @@ impl Arriving {
                 Taken::Name(own.clone())
             });
             let mut uses = leaving.uses().filter(|it| it.symbol == Some(symbol));
-            // A decorator can make a value out of a type.
-            let is_type =
-                code.is_only_a_type(symbol) || !has_decorators && uses.all(|it| it.is_type);
+            let is_type = code.is_only_a_type(symbol) || uses.all(|it| it.is_type);
             if !is_type && leaving.hides_value(symbol) {
                 return refuse(format!(
                     "{} exports {own} only as a type, and the moved code needs its value.",
@@ -308,23 +302,28 @@ impl Arriving {
             check_module(code)?;
         }
         check_settings(leaving, code, plan)?;
-        leave_out_known(names, plan, leaving, target, &mut wanted)?;
+        let only_types = leave_out_known(names, plan, leaving, target, &mut wanted)?;
         check_free_names(leaving, target, &wanted)?;
         let style = Style::of(code, &target.links)
             .or_else(|| Style::of(leaving.code, &leaving.links))
             .unwrap_or_else(|| Style::of_text(leaving.code.text()));
         let style = style.with_line_end(line_end_of(text));
 
-        remove_own_imports(names, plan, leaving, target, &mut edits)?;
+        remove_own_exports(leaving, target, &mut edits);
         let without_note = |one: &Wanted| Wanted { note: String::new(), ..one.clone() };
         let named: Vec<Wanted> = wanted.iter().map(without_note).collect();
         let added = style.statements(&named);
-        let links: Vec<Open> = target
-            .links
-            .iter()
-            .filter(|link| names.led_by(&plan.to, link).as_ref() != Some(&plan.from))
-            .map(|link| Open { link, gone: Vec::new() })
-            .collect();
+        let mut links = Vec::new();
+        for link in &target.links {
+            let mut gone = names_that_arrive(names, plan, leaving, target, link)?;
+            gone.extend(
+                link.places(|name| name.symbol.is_some_and(|symbol| only_types.contains(&symbol))),
+            );
+            if !gone.is_empty() {
+                link.remove(&gone, text, &mut edits);
+            }
+            links.push(Open { link, gone });
+        }
         let left = extend(&links, wanted, text, &mut edits);
         let at = add_statements(code, &links, &style.statements(&left), style, &mut edits);
 
@@ -344,16 +343,18 @@ impl Arriving {
 }
 
 /// Takes out of `wanted` what the file has already, and refuses a name that is
-/// something else there.
+/// something else there. Gives the names that it imports only as a type, although
+/// the moved code needs their value.
 fn leave_out_known(
     names: &Names,
     plan: &Plan,
     leaving: &Leaving,
     target: &Target,
     wanted: &mut Vec<Wanted>,
-) -> Result<(), Problem> {
+) -> Result<Vec<SymbolId>, Problem> {
     let code = target.code;
     let mut left = Vec::new();
+    let mut only_types = Vec::new();
     for mut one in wanted.drain(..) {
         let kind = if one.is_type { ImportKind::Type } else { ImportKind::Import };
         let leads_to = names.led(&plan.to, &one.module, kind);
@@ -376,16 +377,14 @@ fn leave_out_known(
         match known {
             Some(is_type) if !is_type || one.is_type => {}
             Some(_) => {
-                return refuse(format!(
-                    "{} imports {} only as a type, and the moved code needs its value.",
-                    plan.to, one.own
-                ));
+                only_types.push(symbol);
+                left.push(one);
             }
             None => return Err(taken(plan, leaving, code, symbol)),
         }
     }
     *wanted = left;
-    Ok(())
+    Ok(only_types)
 }
 
 fn check_free_names(leaving: &Leaving, target: &Target, wanted: &[Wanted]) -> Result<(), Problem> {
@@ -436,36 +435,29 @@ fn taken(plan: &Plan, leaving: &Leaving, code: &Code, symbol: SymbolId) -> Probl
     ))
 }
 
-/// The file imported what is moving there.
-fn remove_own_imports(
+/// What the file imported from the old one, and has itself now. By their places in
+/// the link.
+fn names_that_arrive(
     names: &Names,
     plan: &Plan,
     leaving: &Leaving,
     target: &Target,
-    edits: &mut Edits,
-) -> Result<(), Problem> {
-    let text = target.code.text();
-    for link in &target.links {
-        if link.is_star || names.led_by(&plan.to, link).as_ref() != Some(&plan.from) {
-            continue;
-        }
-        let gone = leaving.places_in(link);
-        for at in &gone {
-            let name = &link.names[*at];
-            if name.taken != Taken::Name(name.own.clone()) {
-                return refuse(format!(
-                    "{}:{} calls it {}.",
-                    plan.to,
-                    target.code.line(count(link.place.start)),
-                    name.own
-                ));
-            }
-        }
-        if !gone.is_empty() {
-            link.remove(&gone, text, edits);
-        }
+    link: &Link,
+) -> Result<Vec<usize>, Problem> {
+    if link.is_star || names.led_by(&plan.to, link).as_ref() != Some(&plan.from) {
+        return Ok(Vec::new());
     }
-    // Its declaration has the word `export` now.
+    let arrive = leaving.places_in(link);
+    let mut own = arrive.iter().map(|at| &link.names[*at]);
+    if let Some(name) = own.find(|name| name.taken != Taken::Name(name.own.clone())) {
+        let line = target.code.line(count(link.place.start));
+        return refuse(format!("{}:{line} calls it {}.", plan.to, name.own));
+    }
+    Ok(arrive)
+}
+
+/// `export { a }` for what has the word `export` itself now.
+fn remove_own_exports(leaving: &Leaving, target: &Target, edits: &mut Edits) {
     let exported: Vec<Taken> =
         leaving.symbols.iter().flat_map(|symbol| leaving.exported_as(*symbol)).collect();
     for list in &target.lists {
@@ -473,10 +465,9 @@ fn remove_own_imports(
             exported.contains(&name.taken) && name.taken == Taken::Name(name.own.clone())
         });
         if !gone.is_empty() {
-            list.remove(&gone, text, edits);
+            list.remove(&gone, target.code.text(), edits);
         }
     }
-    Ok(())
 }
 
 /// The first statement that needs the moved code while the file loads.

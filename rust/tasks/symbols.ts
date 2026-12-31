@@ -12,9 +12,9 @@ if (!project || !folder || !seed || !count) {
   console.error(
     `Usage: bun tasks/symbols.ts <project> <own folder> <seed> <count> [<compare the index every n moves>]
 
-Moves random declarations to other files in a copy of a Git project. After each
-move, TypeScript may have no error that the answer doesn't name. Then the copy is
-as before. Exit code 1 if something is wrong.`,
+Moves random declarations to other files in a copy of a Git project, and back again.
+After each move, TypeScript may have no error that the answer doesn't name. Then the
+copy is as before. Exit code 1 if something is wrong.`,
   );
   process.exit(2);
 }
@@ -92,11 +92,15 @@ const errorsIn = (paths: readonly string[]): Map<string, string[]> =>
     new Map(paths.map((file) => [file, compiler.optionsFor(file)])),
   );
 
-/** An import that TypeScript refused before has another name now. */
+/**
+ * An import that TypeScript refused before has another name now, and it writes long
+ * types in another order.
+ */
 function kindOf(error: string): string {
   const [, code, ...text] = error.split(" ");
-  const isAboutName = /^TS(?:1479|2305|2307|2835|5097|7016)$/.test(code!);
-  return isAboutName ? code! : [code, ...text].join(" ");
+  const isInOtherWords = /^TS(?:1479|2305|2307|2835|5097|7016)$/.test(code!);
+  const isLong = text.join(" ").length > 300;
+  return isInOtherWords || isLong ? code! : [code, ...text].join(" ");
 }
 const placeOf = (error: string): string =>
   error.split(" ").slice(0, 2).join(" ");
@@ -113,6 +117,7 @@ function fault(what: string, lines: readonly string[]): void {
 
 const counts = { moved: 0, refused: 0, circles: 0, back: 0, keptExport: 0 };
 const refusals = new Map<string, number>();
+const reasonsBack: string[] = [];
 const reasonOf = (error: string): string =>
   error
     .replaceAll(/"[^"]*"|`[^`]*`/g, "TEXT")
@@ -173,32 +178,48 @@ for (let done = 0; done < Number(count); done++) {
     if (wrong.length > 0) fault(`the index after ${what}`, wrong);
   }
   const after = errorsIn(checked);
+  const back = move(to + from.slice(from.indexOf("#")), file, ...options);
+  const afterBack = back.applied ? errorsIn(checked) : undefined;
+  if (afterBack) counts.back++;
+  else reasonsBack.push(reasonOf(back.error ?? JSON.stringify(back.conflicts)));
   restore();
   const before = errorsIn(unstaged);
-  const named = new Set(
-    answer.left_alone
-      .filter(({ reason }) => /package/.test(reason))
-      .map((place) => place.file_path),
-  );
-  const fresh = [...after].flatMap(([path, errors]) => {
-    // The moved code brings its own errors along.
-    const old = [...(before.get(path) ?? []), ...(before.get(file) ?? [])];
-    const known = new Set(old.map(kindOf));
-    // The compiler may write the same error in other words.
-    const places = new Set(
-      changed.includes(path) ? [] : (before.get(path) ?? []).map(placeOf),
+  const newErrors = (
+    now: ReadonlyMap<string, string[]>,
+    ...answers: readonly Answer[]
+  ): string[] => {
+    const named = new Set(
+      answers
+        .flatMap(({ left_alone }) => left_alone)
+        .filter(({ reason }) => /package/.test(reason))
+        .map((place) => place.file_path),
     );
-    // An import that leads nowhere makes more errors behind it.
-    if (named.has(path) && errors.some((error) => LOST.test(error))) return [];
-    return errors
-      .filter((error) => !NOT_INSTALLED.test(error))
-      .filter((error) => !known.has(kindOf(error)))
-      .filter((error) => !places.has(placeOf(error)))
-      .map((error) => `${path}:${error}`);
-  });
+    return [...now].flatMap(([path, errors]) => {
+      // The moved code brings its own errors along.
+      const old = [...(before.get(path) ?? []), ...(before.get(file) ?? [])];
+      const known = new Set(old.map(kindOf));
+      // The compiler may write the same error in other words.
+      const places = new Set(
+        changed.includes(path) ? [] : (before.get(path) ?? []).map(placeOf),
+      );
+      // An import that leads nowhere makes more errors behind it.
+      if (named.has(path) && errors.some((error) => LOST.test(error)))
+        return [];
+      return errors
+        .filter((error) => !NOT_INSTALLED.test(error))
+        .filter((error) => !known.has(kindOf(error)))
+        .filter((error) => !places.has(placeOf(error)))
+        .map((error) => `${path}:${error}`);
+    });
+  };
+  const fresh = newErrors(after, answer);
+  const freshBack = afterBack ? newErrors(afterBack, answer, back) : [];
+  if (fresh.length === 0 && freshBack.length > 0)
+    fault(`back: ${what}`, freshBack);
   if (fresh.length > 0) fault(what, fresh);
 }
 console.log(JSON.stringify({ ...counts, faults }));
+for (const reason of reasonsBack) console.log(`no way back: ${reason}`);
 for (const [reason, times] of [...refusals].sort((a, b) => b[1] - a[1]))
   console.log(`${times} ${reason}`);
 process.exit(faults > 0 ? 1 : 0);

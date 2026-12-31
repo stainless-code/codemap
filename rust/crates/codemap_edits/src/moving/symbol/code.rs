@@ -287,6 +287,24 @@ fn first_decorator(class: &Class) -> Option<u32> {
     class.decorators.first().map(|decorator| decorator.span.start)
 }
 
+/// The type of a parameter or a field in a class with decorators. With
+/// `emitDecoratorMetadata`, the program has it as a value, and frameworks read it.
+fn is_metadata(nodes: &AstNodes, id: NodeId) -> bool {
+    let mut around = nodes.ancestor_kinds(id);
+    let is_whole_type = matches!(around.next(), Some(AstKind::TSTypeReference(_)))
+        && matches!(around.next(), Some(AstKind::TSTypeAnnotation(_)));
+    is_whole_type
+        && around.take_while(|kind| !matches!(kind, AstKind::FunctionBody(_))).any(
+            |kind| match kind {
+                AstKind::FormalParameter(it) => !it.decorators.is_empty(),
+                AstKind::PropertyDefinition(it) => !it.decorators.is_empty(),
+                AstKind::MethodDefinition(it) => !it.decorators.is_empty(),
+                AstKind::Class(it) => !it.decorators.is_empty(),
+                _ => false,
+            },
+        )
+}
+
 /// Whether the node is in a function that isn't called right there.
 fn waits_for_a_call(nodes: &AstNodes, id: NodeId, place: Span) -> bool {
     nodes.ancestors(id).any(|node| {
@@ -326,14 +344,16 @@ fn uses_in<'a>(semantic: &Semantic<'a>, statements: &[Span]) -> Vec<Use<'a>> {
         let Some(statement) = statement_at(statements, name.span.start) else { continue };
         let is_export = matches!(nodes.parent_kind(node.id()), AstKind::ExportSpecifier(_));
         let flags = reference.flags();
+        // The compiler can make a value out of this type.
+        let is_metadata = is_metadata(nodes, node.id());
         uses.push(Use {
             name: name.name.as_str(),
             symbol,
             span: name.span,
             statement,
-            is_type: !is_export && !flags.is_value(),
+            is_type: !is_export && !flags.is_value() && !is_metadata,
             is_write: flags.is_write(),
-            is_while_loading: !waits_for_a_call(nodes, node.id(), name.span),
+            is_while_loading: is_metadata || !waits_for_a_call(nodes, node.id(), name.span),
             is_export,
         });
     }

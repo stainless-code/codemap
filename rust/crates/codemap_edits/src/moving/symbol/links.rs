@@ -15,7 +15,7 @@ use codemap_text::js;
 
 use super::code::Code;
 use super::edits::{Edits, range};
-use super::pieces::{is_blank, is_first_on_line, line_start};
+use super::pieces::{is_blank, is_first_on_line, line_start, whole_lines};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Way {
@@ -512,17 +512,6 @@ pub(super) fn insert_behind(link: &Link, statements: &[String], text: &str, edit
 
 pub(super) fn line_end_of(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
-}
-
-/// With the line break, if nothing else is on these lines.
-pub(super) fn whole_lines(text: &str, place: Range<usize>) -> Range<usize> {
-    let rest = &text[place.end..];
-    let line = rest.find('\n').map_or(rest.len(), |end| end + 1);
-    if is_first_on_line(text, place.start) && is_blank(&rest[..line]) {
-        line_start(text, place.start)..place.end + line
-    } else {
-        place
-    }
 }
 
 fn is_blank_but_comma(text: &str) -> bool {
