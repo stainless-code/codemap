@@ -54,6 +54,22 @@ pub(super) fn write_named(
     Ok(known != named)
 }
 
+/// `asked` are the files that say what the objects of its calls are. An edit in one of
+/// them can move a call here, although nothing here has its name.
+pub(super) fn write_asked(
+    db: &Connection,
+    file: &str,
+    mut asked: BTreeSet<String>,
+) -> rusqlite::Result<()> {
+    asked.remove(file);
+    let mut add =
+        db.prepare_cached("INSERT INTO call_sources (source_path, file_path) VALUES (?, ?)")?;
+    for source in asked {
+        add.execute([&source, file])?;
+    }
+    Ok(())
+}
+
 /// Whoever has a type also has what an `impl` in another file adds to it, and nothing
 /// in the file of the type says so.
 pub(super) fn write_of_blocks(db: &Connection, crates: &Crates) -> rusqlite::Result<()> {
