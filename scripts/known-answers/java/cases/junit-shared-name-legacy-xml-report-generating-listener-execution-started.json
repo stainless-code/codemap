@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `LegacyXmlReportGeneratingListener.executionStarted` (junit-platform-reporting/src/main/java/org/junit/platform/reporting/legacy/xml/LegacyXmlReportGeneratingListener.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "LegacyXmlReportGeneratingListener.executionStarted",
+      "--in",
+      "junit-platform-reporting/src/main/java/org/junit/platform/reporting/legacy/xml/LegacyXmlReportGeneratingListener.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "platform-tests/src/test/java/org/junit/platform/reporting/legacy/xml/LegacyXmlReportGeneratingListenerTests.java#LegacyXmlReportGeneratingListenerTests.writesReportEntriesToSystemOutElement"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

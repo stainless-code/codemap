@@ -54,12 +54,14 @@ impl<'a> Walk<'a> {
         let is_known = matches!(&*name.name, "_") || BUILT_IN.contains(&&*name.name);
         if !is_known && self.local(&name.name).is_none() {
             let kind = if self.is_type { "type" } else { "value" };
+            self.own_names.insert(self.token(name.pos));
             self.refer(name.pos, kind, false);
         }
     }
 
     /// `http.Get`: a name of a package, or a member of an object.
-    pub(crate) fn selector(&mut self, selector: &Selector) {
+    /// `goes_on` if it is called, or something of it is taken.
+    pub(crate) fn selector(&mut self, selector: &Selector, goes_on: bool) {
         if let Some((package, root)) = self.package_of(&selector.x) {
             let name = self.token(selector.sel.pos);
             let written = self.text(root, self.places.end_of_token(selector.sel.pos));
@@ -70,8 +72,13 @@ impl<'a> Walk<'a> {
             let kind = if self.is_type { "type" } else { "value" };
             self.refer(selector.sel.pos, kind, false);
         } else {
+            self.goes_on = true;
             self.expression(&selector.x);
             self.refer(selector.sel.pos, "member", false);
+            if !goes_on {
+                let receiver = self.way_to_object(&selector.x);
+                self.facts.references.last_mut().expect("the one above").receiver = receiver;
+            }
         }
     }
 
@@ -93,6 +100,7 @@ impl<'a> Walk<'a> {
             is_write: self.is_write,
             is_qualifier,
             taken: None,
+            receiver: None,
         });
     }
 

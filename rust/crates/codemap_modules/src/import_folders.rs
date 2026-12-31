@@ -15,7 +15,6 @@ use crate::framework_names;
 use crate::json;
 use crate::memo::Memo;
 use crate::paths::{existing_real_path, folder_of, join, relative, resolve, text};
-use crate::python::is_python;
 use crate::resolver::Resolver;
 use crate::specifier::{
     Importer, is_css_file, is_in_node_modules, is_package, package_name, without_query,
@@ -232,10 +231,12 @@ impl<'a> Finder<'a> {
         folders: &mut IndexSet<String>,
     ) {
         let importer = Importer::of(file);
-        if let Some(python) = self.resolver.python.as_ref().filter(|_| is_python(file)) {
+        if let Some(modules) = self.resolver.language_of(file) {
             if !is_indexed {
-                let looked_in = python.folders_of(file, source);
-                folders.extend(looked_in.iter().map(|folder| join(".", folder)));
+                let looked_in = modules.folders_of(file, source);
+                // One that isn't there would look changed with each question.
+                let there = looked_in.iter().map(|folder| self.nearest_folder(&join(".", folder)));
+                folders.extend(there);
             }
             return;
         }
@@ -256,7 +257,7 @@ impl<'a> Finder<'a> {
             folders.extend(self.folders_at.get(&place, || self.find_folders_at(&place)));
         }
         if let Some(target) = target.filter(|target| !is_indexed && !is_in_node_modules(target)) {
-            // One that isn't there would look changed with each question.
+            // For the same reason.
             folders.insert(self.nearest_folder(folder_of(target)));
         }
     }

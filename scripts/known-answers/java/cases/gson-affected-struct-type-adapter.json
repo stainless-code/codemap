@@ -1,0 +1,18 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in proto/src/main/java/com/google/gson/protobuf/StructTypeAdapter.java reach, over any number of uses?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "affected",
+      "proto/src/main/java/com/google/gson/protobuf/StructTypeAdapter.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "proto/src/test/java/com/google/gson/protobuf/functional/StructTypeAdapterTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

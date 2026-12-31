@@ -1,0 +1,31 @@
+{
+  "kind": "imports",
+  "question": "Which files name a type or a member that junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/ClasspathRootSelector.java declares, in the same package or in another one, with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/ClasspathRootSelector.java,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "junit-platform-console/src/main/java/org/junit/platform/console/command/DiscoveryRequestCreator.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/discovery/DiscoverySelectors.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/ClassContainerSelectorResolver.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/EngineDiscoveryRequestResolution.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/EngineDiscoveryRequestResolver.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/ResourceContainerSelectorResolver.java",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/discovery/SelectorResolver.java",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/discovery/DiscoverySelectorResolverTests.java",
+    "platform-tests/src/test/java/org/junit/platform/console/command/DiscoveryRequestCreatorTests.java",
+    "platform-tests/src/test/java/org/junit/platform/engine/discovery/ClasspathRootSelectorTests.java",
+    "platform-tests/src/test/java/org/junit/platform/engine/discovery/DiscoverySelectorsTests.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

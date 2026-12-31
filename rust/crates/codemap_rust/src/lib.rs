@@ -51,7 +51,8 @@ pub fn extract(source: &str, rows: &mut Rows, place: Cell, wants_clone_tokens: b
     };
     depth::with_stack(source, read).unwrap_or_else(|| {
         let message = "the code is nested too deeply".to_owned();
-        let errors = vec![ParseError { line: 1, column: 0, message: message.clone() }];
+        let errors =
+            vec![ParseError { line: 1, column: 0, message: message.clone(), line_end: None }];
         rows.table(codemap_db::rows::Table::ParseErrors, &errors, |row, error| {
             row.add(&[&place, &error.line, &error.column, &error.message]);
         });

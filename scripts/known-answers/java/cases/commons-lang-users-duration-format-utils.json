@@ -1,0 +1,23 @@
+{
+  "kind": "imports",
+  "question": "Which files name a type or a member that src/main/java/org/apache/commons/lang3/time/DurationFormatUtils.java declares, in the same package or in another one, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/main/java/org/apache/commons/lang3/time/DurationFormatUtils.java,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/time/StopWatch.java",
+    "src/test/java/org/apache/commons/lang3/time/DurationFormatUtilsTest.java",
+    "src/test/java/org/apache/commons/lang3/time/StopWatchTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

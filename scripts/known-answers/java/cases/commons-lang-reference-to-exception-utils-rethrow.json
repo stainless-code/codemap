@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ExceptionUtils.rethrow` (src/main/java/org/apache/commons/lang3/exception/ExceptionUtils.java) or passes it on as `Type::method`, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ExceptionUtils.rethrow",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/exception/ExceptionUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/event/EventListenerSupport.java#ProxyInvocationHandler.ProxyInvocationHandler",
+    "src/test/java/org/apache/commons/lang3/exception/ExceptionUtilsTest.java#ExceptionUtilsTest.testRethrow"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

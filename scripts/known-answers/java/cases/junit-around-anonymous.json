@@ -1,0 +1,23 @@
+{
+  "kind": "text",
+  "question": "Which method is around each `throw new JUnitException(` in the launcher? One in a class without a name belongs to the method around it, too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "throw new JUnitException(",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path LIKE 'junit-platform-launcher/src/main/%.java' AND symbol_name IS NOT NULL"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/core/DefaultDiscoveryRequest.java#DefaultDiscoveryRequest.getSessionScopedStore",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/core/DiscoveryIssueCollector.java#DiscoveryIssueCollector.getCriticalSeverity",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/core/EngineFilterer.java#EngineFilterer.checkNoUnmatchedIncludeFilter",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/core/EngineIdValidator.java#EngineIdValidator.validate",
+    "junit-platform-launcher/src/main/java/org/junit/platform/launcher/core/EngineIdValidator.java#EngineIdValidator.validateWellKnownClassName"
+  ],
+  "found": "the text of the files, with the methods of javac 17's parser"
+}

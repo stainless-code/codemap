@@ -218,7 +218,7 @@ Columns: `id`, `file_path`, `caller_name`, `caller_scope`, `callee_name`, `line_
 
 Each place where a name is used. The table needs quotes in SQL: `"references"`.
 
-Columns: `id`, `file_path`, `name`, `line_start`, `column_start`, `column_end`, `kind`, `scope_local_id`, `is_write`, `is_optional_member`, `is_shorthand`, `unindexed_scope_local_id`, `is_qualifier`, `taken_members`
+Columns: `id`, `file_path`, `name`, `line_start`, `column_start`, `column_end`, `kind`, `scope_local_id`, `is_write`, `is_optional_member`, `is_shorthand`, `unindexed_scope_local_id`, `is_qualifier`, `taken_members`, `receiver_type`
 
 | Column | Meaning |
 | --- | --- |
@@ -418,6 +418,12 @@ A view: files with tests, and all others in a test folder.
 
 Columns: `path`
 
+### test_data_files
+
+A view: files that a test reads as data, such as those in `fixtures/`.
+
+Columns: `path`
+
 ### coverage
 
 Coverage of functions, after [`codemap ingest-coverage`](/reference/cli#ingest-coverage).
@@ -601,9 +607,15 @@ Columns: `file_path`, `name`, `used`, `why`, `seen_at`
 
 ### structure_only_files
 
-A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are Go and Rust.
+A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are the ones in Rust.
 
 Columns: `path`
+
+### go_interface_methods
+
+A view: names of methods that Go and well-known packages call through an interface of their own, such as `String` of `fmt.Stringer`.
+
+Columns: `method`, `interface`
 
 ### suppressions
 

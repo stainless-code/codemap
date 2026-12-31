@@ -35,6 +35,17 @@ A file "names something" of another one by `use` or by a path. The `mod` line th
 
 The 101 cases about fsnotify, gin, fzf, etcd and opentelemetry-go ask for level 2, and were written before the first line that follows an import: callers of functions and methods, who implements an interface, which files use a file, which tests a change reaches, what nobody uses. The symbols were drawn at random, by rules that were set before. The judge is Go's type checker, through [`judge/main.go`](go/judge/main.go) with `golang.org/x/tools` v0.54.0 and Go 1.27.5. It looks at each project once for each system and build tag that the question names, and the answer has the uses of all of them: `staticcheck` on a Mac calls a function of fsnotify unused that Windows and Linux need. The lists of unused functions were compared with `staticcheck` 2026.2.2.
 
+**Java** has its cases in `java/`, asked the same way. They ask for level 1 in gson and JUnit. The judges are javac's own parser, PMD for the cognitive complexity, and the text of the files.
+
+The 115 cases with `draw.ts` in `found` ask for level 2 in gson, commons-lang and JUnit, and were written before the first line that follows a name. The judge is javac's analysis (JDK 17.0.21), through [`judge/Links.java`](java/judge/Links.java) with the libraries of the projects. [`judge/draw.ts`](java/judge/draw.ts) draws the questions, and its rules were set before. Where a library was missing, the compiler doesn't know some calls: no question is about a method with such a name.
+
+`bun scripts/known-answers/java/judge/draw.ts <project> <links.txt>` draws them, always the same ones, by rules that were set before codemap had answered anything:
+
+- Methods outside of tests with 1 to 15 callers. All overloads of a type count as one. None whose name stands in a call that the compiler can't decide.
+- The same number of each kind: a name that other types have too, overloads, a method of an interface, one that is also used as `Type::method`, and any.
+- Types with 1 to 15 types right below them, and files that 1 to 20 others use.
+- Files that at most 40 files with tests reach, over any number of uses.
+
 ## The rules
 
 Change a rule only together with a new `last-release.json`.

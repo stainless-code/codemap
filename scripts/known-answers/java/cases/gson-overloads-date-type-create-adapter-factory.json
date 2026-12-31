@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `DateType.createAdapterFactory` (gson/src/main/java/com/google/gson/internal/bind/DefaultDateTypeAdapter.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "DateType.createAdapterFactory",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/DefaultDateTypeAdapter.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/GsonBuilder.java#GsonBuilder.addDateTypeAdapters",
+    "gson/src/test/java/com/google/gson/internal/bind/DefaultDateTypeAdapterTest.java#DefaultDateTypeAdapterTest.assertFormattingAlwaysEmitsUsLocale",
+    "gson/src/test/java/com/google/gson/internal/bind/DefaultDateTypeAdapterTest.java#DefaultDateTypeAdapterTest.testDatePattern",
+    "gson/src/test/java/com/google/gson/internal/bind/DefaultDateTypeAdapterTest.java#DefaultDateTypeAdapterTest.testInvalidDatePattern",
+    "gson/src/test/java/com/google/gson/internal/bind/DefaultDateTypeAdapterTest.java#DefaultDateTypeAdapterTest.testParsingDatesFormattedWithSystemLocale",
+    "gson/src/test/java/com/google/gson/internal/bind/DefaultDateTypeAdapterTest.java#DefaultDateTypeAdapterTest.testParsingDatesFormattedWithUsLocale"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

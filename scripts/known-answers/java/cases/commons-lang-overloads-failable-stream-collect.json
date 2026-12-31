@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `FailableStream.collect` (src/main/java/org/apache/commons/lang3/Streams.java), with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "FailableStream.collect",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/Streams.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/test/java/org/apache/commons/lang3/StreamsTest.java#StreamsTest.simpleStreamFilterFailing",
+    "src/test/java/org/apache/commons/lang3/StreamsTest.java#StreamsTest.testSimpleStreamFilter",
+    "src/test/java/org/apache/commons/lang3/StreamsTest.java#StreamsTest.testSimpleStreamMap",
+    "src/test/java/org/apache/commons/lang3/StreamsTest.java#StreamsTest.testSimpleStreamMapFailing"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

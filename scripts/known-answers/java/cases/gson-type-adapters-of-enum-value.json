@@ -1,0 +1,28 @@
+{
+  "kind": "structure",
+  "question": "Which methods belong to a single value of the enum `ToNumberPolicy` or `FieldNamingPolicy`?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.file_path GLOB 'gson/src/main/java/com/google/gson/[TF]*Policy.java' AND s.parent_name = upper(s.parent_name)"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#IDENTITY.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#UPPER_CAMEL_CASE.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#UPPER_CAMEL_CASE_WITH_SPACES.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#UPPER_CASE_WITH_UNDERSCORES.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#LOWER_CASE_WITH_UNDERSCORES.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#LOWER_CASE_WITH_DASHES.translateName",
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#LOWER_CASE_WITH_DOTS.translateName",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#DOUBLE.readNumber",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#LAZILY_PARSED_NUMBER.readNumber",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#LONG_OR_DOUBLE.readNumber",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#LONG_OR_DOUBLE.parseAsDouble",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#BIG_DECIMAL.readNumber"
+  ],
+  "found": "javac 17's parser"
+}

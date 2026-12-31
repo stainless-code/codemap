@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `MethodSelectorResolver.addFilter` (junit-vintage-engine/src/main/java/org/junit/vintage/engine/discovery/MethodSelectorResolver.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "MethodSelectorResolver.addFilter",
+      "--in",
+      "junit-vintage-engine/src/main/java/org/junit/vintage/engine/discovery/MethodSelectorResolver.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-vintage-engine/src/main/java/org/junit/vintage/engine/discovery/MethodSelectorResolver.java#MethodSelectorResolver.resolveParentAndAddFilter"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

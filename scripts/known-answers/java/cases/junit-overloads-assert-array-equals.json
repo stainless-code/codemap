@@ -1,0 +1,49 @@
+{
+  "kind": "structure",
+  "question": "How many `assertArrayEquals` does the class `Assertions` have, and where?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.name = 'assertArrayEquals' AND s.parent_name = 'Assertions'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1231",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1240",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1250",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1259",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1268",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1278",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1287",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1296",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1306",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1315",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1324",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1334",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1343",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1352",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1361",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1370",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1379",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1389",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1399",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1409",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1420",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1430",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1440",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1451",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1461",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1471",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1482",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1492",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1502",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1513",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1527",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1541",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/Assertions.java:1556"
+  ],
+  "found": "javac 17's parser"
+}

@@ -114,9 +114,10 @@ impl Graph {
                 graph.files.len() - 1
             })
         };
+        // Files of one package in Go always load together, so there is no circle in it.
         let mut statement = db.prepare(
             "SELECT from_path, to_path, kind = 'dynamic' FROM dependencies
-             WHERE from_path <> to_path ORDER BY 1, 2",
+             WHERE from_path <> to_path AND kind <> 'package' ORDER BY 1, 2",
         )?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
