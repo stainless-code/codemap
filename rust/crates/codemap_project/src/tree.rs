@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use codemap_disk::both;
-use codemap_text::{is_python_manifest, js};
+use codemap_text::{DENO_CONFIGS, is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
@@ -34,7 +34,8 @@ pub struct GitTree {
     /// Folders in which Git lists nothing: those that it ignores, and other
     /// repositories. Nothing if it didn't say which.
     pub closed: Option<Vec<String>>,
-    /// Each `package.json` and `tsconfig.json` of the project.
+    /// Each `package.json`, `tsconfig.json`, `deno.json` and `deno.jsonc` of the
+    /// project.
     pub manifests: Option<Vec<String>>,
 }
 
@@ -254,7 +255,7 @@ fn find_manifests(
         {
             continue;
         }
-        let names = if config.python { "**/*" } else { "**/{package,tsconfig}.json" };
+        let names = if config.python { "**/*" } else { "**/{package.json,tsconfig.json,deno.json,deno.jsonc}" };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
         found.retain(|path| is_manifest(path, config.python));
         found.sort_unstable_by(|a, b| js::compare(a, b));
@@ -267,8 +268,10 @@ fn find_manifests(
     manifests
 }
 
+const MANIFESTS: [&str; 4] = ["package.json", "tsconfig.json", DENO_CONFIGS[0], DENO_CONFIGS[1]];
+
 fn is_manifest(path: &str, python: bool) -> bool {
-    matches!(path.rsplit('/').next(), Some("package.json" | "tsconfig.json"))
+    path.rsplit('/').next().is_some_and(|name| MANIFESTS.contains(&name))
         || python && is_python_manifest(path)
 }
 
@@ -281,5 +284,5 @@ fn may_be_manifest(path: &str, python: bool) -> bool {
     let ends_with = |name: &[u8]| {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)
     };
-    ends_with(b"package.json") || ends_with(b"tsconfig.json")
+    MANIFESTS.iter().any(|name| ends_with(name.as_bytes()))
 }

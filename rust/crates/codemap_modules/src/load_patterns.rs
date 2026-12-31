@@ -7,6 +7,7 @@ use codemap_text::{LoadPattern, escaped_glob};
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
+use crate::packages::is_manifest;
 use crate::paths::{folder_of, join};
 
 /// All that the index has.
@@ -49,7 +50,7 @@ impl PatternLoads {
             .collect::<Result<_, _>>()?;
         let packages: FxHashSet<&str> = files
             .iter()
-            .filter(|path| *path == "package.json" || path.ends_with("/package.json"))
+            .filter(|path| is_manifest(path))
             .map(|path| folder_of(path))
             .collect();
         let read = |(file_path, line_start, text): (String, u32, String)| {

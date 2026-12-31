@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::deno::Mapped;
 use crate::json::texts;
 use crate::manifest::Manifest;
 use crate::paths::{folder_of, folders_up_from, join, name_of, relative, text};
@@ -25,7 +26,7 @@ pub struct Example<'a> {
 /// Why there is no name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unnamed {
-    /// A `package.json`, a tsconfig or the workspace has a line for this very name,
+    /// A `package.json`, a `deno.json`, a tsconfig or the workspace has a line for this very name,
     /// so that line decides where it leads.
     Fixed,
     NoName,
@@ -96,6 +97,8 @@ enum Way {
     Relative,
     /// By this pattern of a tsconfig.
     Alias(String),
+    /// By a folder in the `imports` of a `deno.json`.
+    Deno,
     /// Below the `baseUrl` of a tsconfig.
     BelowBase,
     /// `#name`
@@ -111,6 +114,7 @@ impl Naming<'_> {
         let mut names = match &way {
             Way::Relative => return Ok(self.relative_names(example, &forms)),
             Way::Alias(pattern) => self.names_by_alias(pattern, &forms),
+            Way::Deno => self.names_by_deno(&forms),
             Way::BelowBase => self.names_below_base(&forms),
             Way::Private => self.private_imports().map_or_else(Vec::new, |package| {
                 names_by_patterns(&package, "imports", "", &forms)
@@ -129,6 +133,17 @@ impl Naming<'_> {
         if is_relative(specifier) || Importer::of(self.file) == Importer::Stylesheet {
             return Ok(Way::Relative);
         }
+        let packages = self.resolver.packages();
+        let by_deno = packages.mapped_by_deno(self.file, specifier);
+        if let Some(Mapped::Place(_)) = by_deno {
+            let maps = packages.import_maps_for(folder_of(self.file));
+            let is_fixed = maps.iter().any(|map| map.has_line_for(specifier));
+            return if is_fixed { Err(Unnamed::Fixed) } else { Ok(Way::Deno) };
+        }
+        let specifier = match &by_deno {
+            Some(Mapped::Package(name)) => name,
+            _ => specifier,
+        };
         let file = self.resolver.root().join(self.file);
         let mappings = self.resolver.tsconfigs().mappings_for(&file);
         let led = self.resolver.root().join(example.target);
@@ -156,7 +171,7 @@ impl Naming<'_> {
             return Ok(Way::BelowBase);
         }
         let subpath = &specifier[package_name(specifier).len()..];
-        let package = self.resolver.packages().package_of_import(self.file, specifier);
+        let package = packages.package_of_import(self.file, specifier);
         let exports = package.as_ref().and_then(|package| package.fields.get("exports"));
         let is_fixed = subpath.is_empty() || has_line_for(exports, &format!(".{subpath}"));
         if is_fixed { Err(Unnamed::Fixed) } else { Ok(Way::Package) }
@@ -196,6 +211,14 @@ impl Naming<'_> {
         names.into_iter().map(|(.., name)| name).collect()
     }
 
+    fn names_by_deno(&self, forms: &[Form]) -> Vec<String> {
+        let maps = self.resolver.packages().import_maps_for(folder_of(self.file));
+        let names = |form: &Form| {
+            maps.iter().flat_map(|map| map.names_of(self.file, &form.path)).collect::<Vec<_>>()
+        };
+        forms.iter().flat_map(names).collect()
+    }
+
     fn names_below_base(&self, forms: &[Form]) -> Vec<String> {
         let file = self.resolver.root().join(self.file);
         let mappings = self.resolver.tsconfigs().mappings_for(&file);
@@ -229,7 +252,7 @@ impl Naming<'_> {
     }
 
     fn private_imports(&self) -> Option<Rc<Manifest>> {
-        self.resolver.packages().nearest_manifest(folder_of(self.file))
+        self.resolver.packages().nearest_package_json(folder_of(self.file))
     }
 
     fn is_in_same_package(&self) -> bool {

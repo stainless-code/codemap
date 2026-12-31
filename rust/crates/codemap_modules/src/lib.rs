@@ -3,6 +3,7 @@
 mod barrels;
 mod coverage;
 mod cycles;
+mod deno;
 mod dependents;
 mod disk_spelling;
 mod disk_state;

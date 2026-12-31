@@ -18,7 +18,9 @@ pub use locale::locale_compare;
 pub use markers::{Marker, Suppression, markers, suppressions};
 pub use near::{did_you_mean, near_pattern};
 pub use removed::{removed_message, renamed_message};
-pub use scripts::{has_python_ending, is_python_manifest, runs_python};
+pub use scripts::{
+    DENO_CONFIGS, has_python_ending, is_deno_config, is_python_manifest, runs_python,
+};
 
 /// The tokens of a file as the index stores them, for finding copied code.
 #[derive(Debug)]

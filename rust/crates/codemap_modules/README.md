@@ -79,7 +79,7 @@ modules.name_like(example, "src/main.ts", "src/new/a.ts", ImportKind::Import)?; 
 
 - **The style is that of the example:** relative, by the same alias, `#name` or package; with the ending of the file, with the one that a compiler gives it (`.js` for `a.ts`), or without one; a folder for its `index`, or `index` written out, as `./a` becomes `./index` and not `.`; `../lib/b` beside `b.ts` still goes through the folder; `?raw` stays.
 - **The resolver decides.** Of all names that come into question, the first one counts that it leads to the target. So `./lib/index` comes out if a `lib.ts` stands in front of `./lib`.
-- **`Unnamed::Fixed`** if a `package.json` or a tsconfig has a line for this very name: that line has to change, not the imports. **`Unnamed::NoName`** if nothing leads there. A file never names another package by a way through the folders, except where the example does.
+- **`Unnamed::Fixed`** if a `package.json`, a `deno.json` or a tsconfig has a line for this very name: that line has to change, not the imports. **`Unnamed::NoName`** if nothing leads there. A file never names another package by a way through the folders, except where the example does.
 
 `Modules::after_move` answers for a project as it will be after a move, see `Planned` in `codemap_disk`.
 
@@ -136,6 +136,7 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **`import type` and `export type` of a relative path prefer `helper.d.ts` to `helper.js`.** Any other import leads to the `.js`, which is what runs. The names that only the `.d.ts` has are found in `codemap_names`.
 - **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt, and `@site/` of Docusaurus have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
 - **`npm:@w/core`, `npm:@w/core@^1.0.0` and Yarn's `npm:^1.0.0` can mean the package of the workspace,** as pnpm and Yarn link it. There, none of them does.
+- **`deno.json` and `deno.jsonc` count as manifests,** see `deno.rs`. `workspace` names the packages of the project, `name` and `exports` say what each offers, and `imports`, `scopes` and the file behind `importMap` say where other names lead. `jsr:@own/core@^1.0.0` is the package of the workspace if its version is in the range, as in Deno. There, 758 of 837 imports of denoland/std that lead nowhere are of its own packages. In `declared_packages` and `package_entries`, only `deno.json` has rows, because no `.jsonc` is in the index. `links` isn't read.
 - **A build folder for one format, such as `build/modern/` or `dist/esm/`, stands for `src/`,** see `FORMAT_FOLDERS` in `own_source.rs`.
 - **`import type` from an own package leads to a declaration that somebody wrote,** if `types` names one. The source behind the build may lack these types. Every other import leads to the source.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.

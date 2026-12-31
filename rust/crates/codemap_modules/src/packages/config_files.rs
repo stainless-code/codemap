@@ -24,6 +24,7 @@ pub(super) fn is_config_file(path: &str, is_indexed: impl FnOnce(&str) -> bool) 
     }
     let folder = folder_of(path);
     folder == "."
+        || name == "deno.json"
         || is_script(path)
         || is_config_name(name)
         || folder.split('/').any(|part| part.starts_with('.'))

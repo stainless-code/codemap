@@ -8,6 +8,7 @@ use oxc_resolver::{
     ResolveError, ResolveOptions, TsconfigDiscovery, TsconfigOptions, TsconfigReferences,
 };
 
+use crate::deno::Mapped;
 use crate::disk_spelling::DiskSpelling;
 use crate::door::Resolver as Oxc;
 use crate::framework_names;
@@ -159,6 +160,13 @@ impl Resolver {
     pub(crate) fn is_own(&self, file: &str, specifier: &str) -> bool {
         self.tsconfigs.is_alias(&self.root.join(file), specifier)
             || self.packages.package_of_import(file, specifier).is_some()
+            || match self.packages.mapped_by_deno(file, specifier) {
+                Some(Mapped::Place(_)) => true,
+                Some(Mapped::Package(name)) => {
+                    self.packages.package_of_import(file, &name).is_some()
+                }
+                Some(Mapped::Elsewhere) | None => false,
+            }
     }
 
     /// Whether a `node_modules` above the file has `name`.
@@ -201,6 +209,9 @@ impl Resolver {
         if query.importer == Importer::Stylesheet {
             return if is_css_file(source) { self.find_in_project(&query, source) } else { None };
         }
+        if let Some(found) = self.find_mapped_by_deno(&query, file, source) {
+            return Some(found);
+        }
         let own_package =
             if is_package(source) { self.packages.package_of_import(file, source) } else { None };
         let conditions = if is_relative(source) {
@@ -230,6 +241,19 @@ impl Resolver {
                 let query = Query { only_declarations: true, ..query_with_conditions };
                 self.find_in_project(&query, source)
             })
+    }
+
+    fn find_mapped_by_deno(&self, query: &Query, file: &str, source: &str) -> Option<String> {
+        match self.packages.mapped_by_deno(file, source)? {
+            Mapped::Place(path) => {
+                self.find(query, &text(&self.root.join(path)), false).path()
+            }
+            Mapped::Package(name) => {
+                let package = self.packages.package_of_import(file, &name)?;
+                self.find_own(query, &name, &package, None)
+            }
+            Mapped::Elsewhere => None,
+        }
     }
 
     fn find_in_project(&self, query: &Query, source: &str) -> Option<String> {
@@ -264,6 +288,10 @@ impl Resolver {
         found: Option<String>,
     ) -> Option<String> {
         let subpath = format!(".{}", &source[package_name(source).len()..]);
+        if package.has_exports_of_deno {
+            let exported = self.sources.exported_by_deno(package, &subpath);
+            return exported.map(|path| self.spell(path)).or(found);
+        }
         // Somebody wrote it because a build doesn't make it, so the source may lack
         // these types.
         if query.kind == ImportKind::Type

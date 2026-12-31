@@ -1,7 +1,7 @@
 -- Nuxt gives what these files export to all others by its name.
 INSERT OR IGNORE INTO temp.uncertain_files
 WITH apps(dir, sign) AS (
-  SELECT substr(declared_in, 1, length(declared_in) - length('package.json')), declared_in
+  SELECT rtrim(declared_in, replace(declared_in, '/', '')), declared_in
   FROM declared_packages WHERE package = 'nuxt'
   UNION ALL
   SELECT rtrim(path, replace(path, '/', '')), path

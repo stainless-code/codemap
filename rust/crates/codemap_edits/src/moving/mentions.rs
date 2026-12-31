@@ -76,7 +76,7 @@ impl Mentions<'_> {
     pub(super) fn find(&self) -> Result<Vec<LeftAlone>, Problem> {
         let files = files::list(self.config, None)?;
         let packages = self.ask.texts(
-            "SELECT path FROM files WHERE path = 'package.json' OR path LIKE '%/package.json'",
+            "SELECT path FROM files WHERE '/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'",
             [],
         );
         let (stem, _) = split_ending(&self.plan.from);

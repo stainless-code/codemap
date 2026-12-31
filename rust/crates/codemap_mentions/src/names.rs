@@ -79,7 +79,7 @@ impl Names {
     }
 
     fn add(&mut self, path: String) {
-        if name_of(&path) == "package.json" {
+        if matches!(name_of(&path), "package.json" | "deno.json") {
             self.packages.insert(folder_of(&path).to_owned());
         }
         let stem = stem_of(&path);
@@ -100,7 +100,7 @@ impl Names {
         self.sought.contains(stem_of(without_punctuation(name)))
     }
 
-    /// The folder of the nearest `package.json`.
+    /// The folder of the nearest `package.json` or `deno.json`.
     pub(crate) fn package_of<'a>(&self, path: &'a str) -> &'a str {
         package_of(path, |folder| self.packages.contains(folder))
     }

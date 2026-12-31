@@ -26,7 +26,7 @@ const LOADED = /\b(?:require|import)\s*\(\s*["']([^"'\n]+)["']/g;
 const NOT_CODE = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$|`(?:[^`\\]|\\[\s\S])*`/gm;
 const CODE = /\.[cm]?[jt]sx?$/;
 const ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".mjs", ".cjs"];
-const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST = /(?:\.(?:test|spec)|_test)\.[cm]?[jt]sx?$/;
 
 /**
  * Looks for the opposite of what codemap claims, with a plain search in the
@@ -44,6 +44,8 @@ export class Claims {
   readonly #linked: Map<string, string>;
   readonly #imports: Import[] = [];
   readonly #importers = new Map<string, Import[]>();
+  /** `@std/assert/equals` and the file that a `deno.json` names for it. */
+  readonly #exported = new Map<string, string>();
 
   constructor(root: string, seed: number, ask: Ask) {
     this.#ask = ask;
@@ -51,6 +53,9 @@ export class Claims {
     using db = new Database(join(root, ".codemap/index.db"));
     const all = db.query<{ path: string }, []>("SELECT path FROM files").all();
     this.#files = new Set(all.map(({ path }) => path));
+    for (const { path } of all) {
+      if (path.split("/").at(-1) === "deno.json") this.#readExports(root, path);
+    }
     this.#functions = db
       .query<{ name: string; file: string }, []>(
         `SELECT name, file_path AS file FROM symbols
@@ -105,8 +110,23 @@ export class Claims {
     ];
   }
 
+  #readExports(root: string, path: string): void {
+    let config: { name?: string; exports?: string | Record<string, string> };
+    try {
+      config = JSON.parse(readFileSync(join(root, path), "utf8"));
+    } catch {
+      return;
+    }
+    const { name, exports = {} } = config;
+    if (name === undefined) return;
+    const entries = typeof exports === "string" ? { ".": exports } : exports;
+    for (const [entry, file] of Object.entries(entries)) {
+      this.#exported.set(name + entry.slice(1), join(dirname(path), file));
+    }
+  }
+
   #fileOf(from: string, source: string): string | undefined {
-    if (!source.startsWith(".")) return undefined;
+    if (!source.startsWith(".")) return this.#exported.get(source);
     const named = join(dirname(from), source.split("?")[0]!);
     const stem = named.replace(CODE, "");
     return [

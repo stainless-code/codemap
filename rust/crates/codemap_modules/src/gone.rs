@@ -5,11 +5,13 @@ use std::cell::{OnceCell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
+use codemap_text::is_deno_config;
 use indexmap::IndexSet;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use crate::Modules;
+use crate::deno::{self, Mapped};
 use crate::framework_names;
 use crate::json::{self, Object};
 use crate::memo::Memo;
@@ -124,6 +126,13 @@ impl GonePaths<'_> {
             let is_outside = path == ".." || path.starts_with("../");
             return explained(if is_outside { Vec::new() } else { vec![path] });
         }
+        let by_deno = self.modules.resolver.packages().mapped_by_deno(importer, specifier);
+        let (specifier, is_by_deno) = match &by_deno {
+            Some(Mapped::Place(path)) => return explained(vec![path.clone()]),
+            Some(Mapped::Package(name)) => (&**name, true),
+            Some(Mapped::Elsewhere) => return explained(Vec::new()),
+            None => (specifier, false),
+        };
         let root = &self.modules.root;
         let file = root.join(importer);
         let tsconfigs = self.modules.resolver.tsconfigs();
@@ -167,7 +176,7 @@ impl GonePaths<'_> {
             }
         }
         let from_base = mappings.iter().filter_map(|mapping| mapping.place_below_base(specifier));
-        Candidates { paths: in_project(from_base.collect()), is_explained: false }
+        Candidates { paths: in_project(from_base.collect()), is_explained: is_by_deno }
     }
 
     fn private_imports(&self, folder: &str) -> Option<Rc<PrivateImports>> {
@@ -188,10 +197,13 @@ impl GonePaths<'_> {
 
     /// With comments and trailing commas, because nobody else has to like it.
     fn read_manifest(&self, folder: &str) -> Option<Object> {
-        let bytes =
-            codemap_disk::read(&self.modules.root.join(folder).join("package.json")).ok()?;
-        let text = String::from_utf8_lossy(&bytes);
-        json::parse_object(&json::without_comments_and_trailing_commas(&text))
+        let root = &self.modules.root;
+        let bytes = codemap_disk::read(&root.join(folder).join("package.json")).ok();
+        let fields = bytes.and_then(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            json::parse_object(&json::without_comments_and_trailing_commas(&text))
+        });
+        deno::add_to_manifest(root, folder, fields)
     }
 
     fn is_of_library(&self, specifier: &str) -> bool {
@@ -218,7 +230,7 @@ impl GonePaths<'_> {
         })
     }
 
-    /// Every `package.json` of the project, also in folders of no workspace.
+    /// Every package of the project, also in folders of no workspace.
     fn project_packages(&self) -> &ProjectPackages {
         self.packages.get_or_init(|| {
             let mut found = ProjectPackages::default();
@@ -230,7 +242,8 @@ impl GonePaths<'_> {
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-                    if !is_folder && name == "package.json" && seen.insert(folder.clone()) {
+                    let is_manifest = name == "package.json" || is_deno_config(&name);
+                    if !is_folder && is_manifest && seen.insert(folder.clone()) {
                         found.add(&folder, self.read_manifest(&folder));
                     } else if is_folder && !matches!(&*name, "node_modules" | ".git") {
                         open.push(if folder.is_empty() {
