@@ -104,27 +104,60 @@ Each line has a test in `apps/codemap/tests`: `python_links.rs`, `python_recipes
 
 **A module that no path leads to.** `import util` stays open if codemap can't tell which folder a file adds to `sys.path`, and then neither `impact` nor `affected` names the file `util.py`. A rule by the name alone would be wrong more often than right: in ten projects, 23 files add a folder, and of their imports that lead nowhere, those that fit a file by name were `django`, `pytest`, `types` and `pandas`.
 
-**What stays open without types.** `x.save()` on a parameter, or on a variable of a function, leads to no method. `impact` names such places as possible callers. An annotation that names one class would be enough for many of them. That is level 3.
+**What stays open without types.** `x.save()` leads to its method if the code says what `x` is: an annotation, `x = Store()`, `isinstance(x, Store)`, or a call whose result has a written type. For all other objects, `impact` names such places as possible callers.
 
 ## What it costs
 
-Django, 2,900 files in Python, on a busy Mac Studio in December 2026. Level 1 only reads the files, level 2 also links them. Medians of 5 runs of each, by turns, with the lowest and the highest.
+On a busy Mac Studio, 31 December 2026. Django has 2,900 files in Python: medians of 5 runs, with the lowest and the highest.
 
-|                        |          Level 1 |          Level 2 |
-| ---------------------- | ---------------: | ---------------: |
-| New index, computing   |  3.6 s (2.8–3.9) |  6.4 s (4.6–7.2) |
-| New index, most memory | 171 MB (168–173) | 247 MB (228–271) |
-| After an edit          | 0.28 s (0.2–0.3) | 0.34 s (0.3–0.4) |
+|                        |             Django |
+| ---------------------- | -----------------: |
+| New index, computing   |    5.8 s (4.3–6.2) |
+| New index, most memory |   420 MB (408–441) |
+| After an edit          | 0.33 s (0.29–0.39) |
+| Size of the index      |             165 MB |
 
-A project without the setting pays nothing: in six projects in TypeScript with 5 million rows, every row is the same, and so are the times.
+A project without Python pays nothing: in six projects in TypeScript with 5 million rows, every row is the same with and without the setting, and so are the times.
+
+In mixed projects, without Python and with it, one run each:
+
+| Project       | JavaScript and TypeScript | Python |    Computing |        Memory |         Index |
+| ------------- | ------------------------: | -----: | -----------: | ------------: | ------------: |
+| wger          |                         3 |    795 | 0.1 to 0.6 s |  30 to 115 MB |    1 to 25 MB |
+| netbox        |                        61 |  1,310 | 0.1 to 2.0 s |  50 to 343 MB |   2 to 106 MB |
+| warehouse     |                        86 |    949 | 0.1 to 1.0 s |  44 to 212 MB |    3 to 52 MB |
+| openlibrary   |                       459 |    845 | 0.7 to 1.8 s | 133 to 287 MB |   28 to 88 MB |
+| paperless-ngx |                       475 |    449 | 0.6 to 1.3 s | 156 to 261 MB |   32 to 73 MB |
+| dispatch      |                       588 |    717 | 0.2 to 0.7 s |  56 to 129 MB |    8 to 33 MB |
+| mealie        |                       602 |    734 | 0.3 to 0.9 s |  73 to 164 MB |   13 to 50 MB |
+| frappe        |                     2,393 |  2,271 | 2.3 to 4.8 s | 363 to 519 MB | 117 to 245 MB |
+
+## On by default
+
+A proposal, as of 31 December 2026. Python is behind the setting `previews.python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
+
+| The bar                                    | Measured                                                                                                                         | Holds             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `impact`: 98 % right                       | A judge who didn't build it compared 336 uses: none was missing without a word. 100 new names are next                           | So far            |
+| `affected`: no test missing without a word | 1,519 of 1,519 tests                                                                                                             | Yes               |
+| Lists of unused code: 95 % right           | 10 projects that no rule was made for: 673 of 673 unused imports, but only 303 of 361 other rows. The causes of all 58 are fixed | **Not yet shown** |
+| How much the lists miss                    | Of the names that are written nowhere else, `unimported-exports` showed 189 and kept back about 250 as `possibly` or `unknown`   | Known             |
+| An update is a new index                   | 282 random steps with written types in six projects, and 608 before, half of them updates: no difference                         | Yes               |
+| It costs nothing where it isn't used       | See above                                                                                                                        | Yes               |
+
+**What doesn't hold yet.** The lists were 84 % right in the last round. Whether the fixes are enough, only ten new projects can say.
+
+**What would change for people:**
+
+- **Gates can turn red** without a change of the code. In dispatch, `unimported-exports` goes from 0 to 135 rows and `circular-imports` from 0 to 45, in frappe the cycles go from 69 to 526. Whoever has a baseline needs a new one. So it belongs in the notes of the release, with the setting that turns Python off.
+- **The answers for JavaScript stay the same,** apart from a few rows that get more exact: `"desk/desktop_layout.py"` in a text no longer counts as a use of the `desktop_layout.js` beside it.
+- **The first index takes longer,** and the index gets larger, as the table shows.
 
 ## What is next
 
-As of 31 December 2026, measured against [when a language is done](../../../docs/plans/rust.md#when-a-language-is-done):
-
-1. **What the lists hide.** A name that is written nowhere else is `no`, also if a text names its module, as long as other code than tests imports the module and the name is no class with a base. In 23 projects that adds 17 rows, all of them right when read by hand. Four of these are from a project that wasn't read before the rule was made, so this says little yet about others. A module that is handed on still hides everything in it.
-2. **On without a setting.** In ten mixed projects a new index takes 0.2 to 2.4 s more computing and up to 200 MB more memory.
-3. **Written types:** `s.repo.save()` with `repo: Repo` leads to one method. The design is on the branch `rust/written-types`.
+1. The outside judge's 100 names for `impact`, and ten new projects for the lists.
+2. **What the lists hide.** The largest groups: 81 names in scripts that nobody imports, and 77 whose module a text names, 58 of them by one line in the settings of mypy. They are `possibly`, which is true, only less useful. A script can be read by a tool that asks for a name, so a rule for them has to be compared with new projects first. A module that is handed on (`setattr(server, …)`) hides everything in it, too.
+3. **`changes`, `apply` and the migrations** don't read Python yet, and say so.
 
 ## The parser
 
