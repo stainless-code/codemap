@@ -744,6 +744,7 @@ fn an_entry_that_only_a_build_writes_does_not_begin_in_a_test() {
         "test/index.ts": "export const mount = () => 1;\n",
         "src/button/index.ts": "export const buttonProps = {};\n",
         "src/card/index.ts": "export const cardProps = {};\n",
+        "src/lang/ja.ts": "export default {};\n",
         "src/a.test.ts": "import { test } from \"vitest\";\nimport \"./button\";\nimport \"./card\";\nimport { mount } from \"../test\";\ntest(\"a\", mount);\n",
     }));
     assert_eq!(list(&root, "unimported-exports", "", &WORDS[..4]), [""; 0]);
@@ -752,6 +753,27 @@ fn an_entry_that_only_a_build_writes_does_not_begin_in_a_test() {
         [
             "src/button/index.ts buttonProps unknown called_from_outside package.json",
             "src/card/index.ts cardProps unknown called_from_outside package.json",
+            "src/lang/ja.ts default unknown called_from_outside package.json",
         ]
     );
+    let of_files = ["file_path", "used", "why"];
+    assert_eq!(list(&root, "unreached-files", "", &of_files), [""; 0]);
+    assert_eq!(
+        list(&root, "unreached-files", "include_uncertain=1", &of_files),
+        ["src/lang/ja.ts unknown called_from_outside"]
+    );
+}
+
+/// `lib-commonjs/index.js` comes from `src/index.ts` like `lib/index.js` does.
+#[test]
+fn a_build_can_have_a_folder_for_each_format() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"loader","main":"./lib-commonjs/index.js","types":"./lib-dts/index.d.ts"}"#,
+        "src/index.ts": "export { load } from \"./load\";\n",
+        "src/load.ts": "export const load = () => 1;\nexport const more = () => 1;\n",
+        "src/dead.ts": "export const dead = 1;\n",
+    }));
+    let of_files = ["file_path", "used", "why"];
+    assert_eq!(list(&root, "unreached-files", "", &of_files), ["src/dead.ts no no_use_found"]);
+    assert_eq!(list(&root, "unimported-exports", "", &["name", "used"]), ["more no"]);
 }
