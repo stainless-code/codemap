@@ -74,7 +74,7 @@ impl Plan {
             return refuse(format!("{to} is there already."));
         }
         let mut plan = Self {
-            files: vec![MovedFile { from: from.clone(), to: to.clone() }],
+            files: vec![MovedFile { from: from.clone(), to: to.clone(), symbol: None }],
             from,
             to,
             is_folder,
@@ -136,8 +136,11 @@ impl Plan {
         if let Some(inner) = listed.iter().find(|path| is_repository(&real.join(path))) {
             return refuse(format!("{inner} is a Git repository of its own."));
         }
-        let new_place =
-            |path: String| MovedFile { to: format!("{to}{}", &path[from.len()..]), from: path };
+        let new_place = |path: String| MovedFile {
+            to: format!("{to}{}", &path[from.len()..]),
+            from: path,
+            symbol: None,
+        };
         self.files = listed.into_iter().map(new_place).collect();
         self.is_new_spelling = is_free(&real.join(from), &real.join(to)) && real.join(to).exists();
         if self.is_new_spelling {

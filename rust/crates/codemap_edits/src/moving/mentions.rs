@@ -25,7 +25,7 @@ use crate::Problem;
 use crate::ask::Ask;
 
 /// A larger file was written by a tool.
-const BIGGEST: u64 = 1_000_000;
+pub(super) const BIGGEST: u64 = 1_000_000;
 
 /// Folders that a build writes to. What is in them has the name of its source.
 const BUILT: [&str; 6] = ["build", "cjs", "dist", "esm", "lib", "out"];
@@ -630,7 +630,7 @@ fn is_end(rest: &str) -> bool {
 }
 
 /// A file with words in it. In MDX, they stand between the code.
-fn is_text(path: &str) -> bool {
+pub(super) fn is_text(path: &str) -> bool {
     !is_code(path) || name_of(path).rsplit_once('.').is_some_and(|(_, ending)| ending == "mdx")
 }
 
@@ -649,7 +649,7 @@ fn is_config(path: &str) -> bool {
 }
 
 /// It names files that a run of the tool names again, or a history.
-fn is_written_by_a_tool(path: &str) -> bool {
+pub(super) fn is_written_by_a_tool(path: &str) -> bool {
     let name = name_of(path);
     matches!(name, "package-lock.json" | "pnpm-lock.yaml" | "npm-shrinkwrap.json")
         || name.to_ascii_uppercase().starts_with("CHANGELOG")

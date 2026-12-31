@@ -148,6 +148,7 @@ impl<'a> Check<'a, '_> {
             return Err(self.why_nothing_is_found());
         }
         self.refuse_broken(targets.iter().map(|target| target.file.as_str()))?;
+        self.refuse_new_hash(&targets)?;
         self.refuse_unsupported(&targets)?;
         self.refuse_merged_type_parameters(&targets)?;
         self.refuse_exported_by_namespace(&targets)?;
@@ -190,6 +191,7 @@ impl<'a> Check<'a, '_> {
         check_new_name(self.rename).ok()?;
         let Rename { kind, define_line, .. } = self.rename;
         let targets = self.find_targets(kind.as_deref(), *define_line);
+        self.refuse_new_hash(&targets).ok()?;
         let file = &targets.first()?.file;
         let is_one = targets.iter().all(|target| target.file == *file)
             && (targets.iter().all(Target::is_member)
@@ -223,22 +225,47 @@ impl<'a> Check<'a, '_> {
              ORDER BY s.file_path, s.name_line",
             unfollowed::OTHER_LANGUAGES
         );
-        let Rename { old_name, define_in, has_tests, .. } = self.rename;
-        self.ask.list(&sql, params![old_name, define_in, kind, line, has_tests], |row| {
-            Ok(Target {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                file: row.get(2)?,
-                kind: row.get(3)?,
-                line: row.get(4)?,
-                column: row.get(5)?,
-                signature: row.get(6)?,
-                parent: row.get(7)?,
-                scope: row.get(8)?,
-                is_exported: row.get(9)?,
-                scope_kind: row.get(10)?,
-                module_signature: row.get(11)?,
-            })
+        let Rename { old_name, define_in, has_tests, old_has_hash, .. } = self.rename;
+        let mut targets =
+            self.ask.list(&sql, params![old_name, define_in, kind, line, has_tests], |row| {
+                Ok(Target {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    file: row.get(2)?,
+                    kind: row.get(3)?,
+                    line: row.get(4)?,
+                    column: row.get(5)?,
+                    signature: row.get(6)?,
+                    parent: row.get(7)?,
+                    scope: row.get(8)?,
+                    is_exported: row.get(9)?,
+                    scope_kind: row.get(10)?,
+                    module_signature: row.get(11)?,
+                })
+            });
+        targets.retain(|target| !old_has_hash || self.has_hash(target));
+        targets
+    }
+
+    /// `#size = 1`
+    fn has_hash(&self, target: &Target) -> bool {
+        let look = || {
+            let tree = self.sources.tree(&target.file)?;
+            let at = tree.lines.offset(tree.text, target.line, target.column)? as usize;
+            Some(tree.text[at..].starts_with('#') || tree.text[..at].ends_with('#'))
+        };
+        target.is_member() && look() == Some(true)
+    }
+
+    /// `#count` is only a name for what has a `#` already.
+    fn refuse_new_hash(&self, targets: &[Target]) -> Result<(), String> {
+        let Rename { old_name, new_name, new_has_hash, .. } = self.rename;
+        let other = targets.iter().find(|target| !self.has_hash(target)).filter(|_| *new_has_hash);
+        other.map_or(Ok(()), |other| {
+            Err(format!(
+                "{} is \"{old_name}\", without a #. With one it would be private at run time too, so \"#{new_name}\" is no new name for it.",
+                other.place()
+            ))
         })
     }
 
@@ -319,7 +346,8 @@ impl<'a> Check<'a, '_> {
             None => self.refuse_broken(self.broken.iter().map(String::as_str)),
         };
         let broken = broken.err().map_or_else(String::new, |broken| format!(" {broken}"));
-        format!("no symbol named \"{old_name}\"{place}.{broken}")
+        let hash = if self.rename.old_has_hash { "#" } else { "" };
+        format!("no symbol named \"{hash}{old_name}\"{place}.{broken}")
     }
 
     fn refuse_unsupported(&self, targets: &[Target]) -> Result<(), String> {
