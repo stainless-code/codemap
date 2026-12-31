@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -558,4 +559,57 @@ fn a_worktree_that_is_made_anew_has_its_own_settings() {
     configure("a.b"); // As long as the other one.
     fs::rename(other.join("src/a.ts"), other.join("src/a.b.ts")).unwrap();
     assert!(server.finds("both", &named).0);
+}
+
+/// A run that has begun before must not make the folder again. Then Git couldn't make
+/// another worktree there.
+#[test]
+fn a_deleted_worktree_never_comes_back() {
+    let rounds = std::env::var("ROUNDS").map_or(6, |rounds| rounds.parse().unwrap());
+    let refused = AtomicUsize::new(0);
+    let go = |seed: usize, starts_there: bool| {
+        let repository = Repository::new();
+        let (main, other) = (repository.at("main"), repository.at("other"));
+        for index in 0..200 {
+            write(&main, &format!("src/many/{index}.ts"), "export const a = 1;\n");
+        }
+        git(&main, &["add", "-A"]);
+        git(&main, &["commit", "-qm", "many"]);
+        let mut server = Server::start(&main);
+        for round in 0..rounds {
+            let mut inside = starts_there.then(|| Server::start(&other));
+            let root = json!({ "root": other });
+            match &mut inside {
+                Some(inside) => assert!(inside.finds("both", &json!({})).0),
+                None => assert!(server.finds("both", &root).0),
+            }
+            write(&other, "src/later.ts", "export function later() {}\n");
+            let pause = (seed * 131 + round * 97) % 450;
+            thread::sleep(Duration::from_millis(u64::try_from(pause).unwrap()));
+            let args = ["worktree", "remove", "--force", other.to_str().unwrap()];
+            let done = command("git", &main).args(args).output().unwrap();
+            if !done.status.success() {
+                // A run was just writing there. It ends at once, and somebody has to
+                // delete the rest, as Git says.
+                thread::sleep(Duration::from_millis(500));
+                assert!(!other.join(".codemap/index.lock").exists(), "{round}: it goes on");
+                drop(fs::remove_dir_all(&other));
+                refused.fetch_add(1, Ordering::Relaxed);
+            }
+            if round % 2 == 0 {
+                thread::sleep(Duration::from_millis(700));
+                assert!(!other.exists(), "{round}, after {pause} ms: it came back");
+            }
+            drop(inside);
+            git(&main, &["worktree", "prune"]);
+            git(&main, &["worktree", "add", "-q", "--detach", other.to_str().unwrap()]);
+        }
+    };
+    thread::scope(|scope| {
+        for seed in 0..4 {
+            let go = &go;
+            scope.spawn(move || go(seed, seed % 2 == 1));
+        }
+    });
+    println!("Git was in the way of a run {refused:?} times in {} rounds", rounds * 4);
 }

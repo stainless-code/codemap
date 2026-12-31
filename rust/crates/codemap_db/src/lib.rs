@@ -75,8 +75,18 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Creates a file that is missing. One that isn't an index stays as it is: even
 /// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default())
+}
+
+/// For an index that is there. If somebody has deleted it meanwhile, maybe with its
+/// whole project, no empty one takes its place.
+pub fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)
+}
+
+fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     own::refuse_foreign(path)?;
-    let db = Connection::open(path)?;
+    let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     db.execute_batch(SETTINGS)?;
