@@ -87,7 +87,10 @@ interface Tool {
 
 const TEXT = { type: "string", minLength: 1 };
 const ONLY_IN_RUST: Record<string, Record<string, object>> = {
-  affected: { packages: { type: "array", items: { type: "string" } } },
+  affected: {
+    packages: { type: "array", items: { type: "string" } },
+    with_types: { type: "boolean" },
+  },
   ingest_coverage: { strip_prefix: TEXT },
 };
 

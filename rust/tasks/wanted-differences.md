@@ -10,6 +10,11 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 **The texts of the tools and of the start** are written in Rust now, shorter and with a sentence for each argument. `src/serve-cases.test.ts` compares everything else about the tools.
 
+### src/application/base-files.test.ts
+
+- a comparison in a sandbox > goes on without the files, and names them each time: `changes` reads none of these files, so it writes none and leaves nothing out. `gate` reads them and still names them. Only macOS runs this test, so on Linux the entry seems to be gone.
+- a comparison in a sandbox > has each file as soon as that one can be written: The same.
+
 ### src/application/git-tree.test.ts
 
 - codemap query > asks Git for the status beside its other work: The second command knows from the first one that nothing has changed, so it asks Git for nothing. `commands_in_a_row.rs` checks when it has to ask again.
