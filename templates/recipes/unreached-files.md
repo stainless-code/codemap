@@ -34,9 +34,10 @@ A file is reached when a chain of imports or names leads to it from a file that 
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
 - **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that [`unimported-exports`](unimported-exports.md) explains. Only files with `used` = `no` are listed, unless you pass `include_uncertain=1`, and the answer says how many others there are. The others are:
-  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`.
+  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`. Also the end of a path, as in `resolve(appDir, "plugins/router")`, and a name such as `"entry.async"` or `"dev-only"` in code that puts paths together. In another package, a file counts only if the name stands in the `join` or `resolve` itself. The same for all files in a folder that code puts together, as in `join(__dirname, "../db/migrations")`, or that an option names, as in `pagesDir: "site/pages"`, and for those that fit a pattern in a call such as `glob(["src/run/**/*.ts"])`. An alias for imports is no such folder.
   - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
   - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
+  - **`looks_like_config`:** the file is beside a `package.json` and only gives away one object, as in `export default defineConfig({ … })`. Tools look there for their config, each for its own name.
   - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
   - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
   - What only these files load.
@@ -67,11 +68,11 @@ Every text file of the project is searched for names of the files that no import
 Code and commands that load files by a pattern or a folder count too:
 
 - `import.meta.glob` and `globEager` of Vite, with one or several patterns, `!`, `base` and an alias such as `@/pages/**/*.tsx`, and `require.context` of webpack with its folder and expression: exactly the files that fit. With a variable in the pattern, all files below its fixed start count.
-- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
+- `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it. Only `` `./${slug.join("/")}` `` means every file below it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
 - Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
 - A command in a document that runs a file: `node scripts/seed.js` or `k6 run load/smoke.js` in a README.
-- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, and the like.
+- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, `component: ./Example.tsx` in the front matter, and the like.
 - `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.

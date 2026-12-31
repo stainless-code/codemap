@@ -9,7 +9,7 @@ use crate::import_folders::{Finder, ImportFolders};
 use crate::loading_links::{Brought, brought_names};
 use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
-use crate::specifier::{is_in_node_modules, is_package, without_query};
+use crate::specifier::{is_in_node_modules, is_package, package_name, without_query};
 use crate::suffixes::for_other_platforms;
 use crate::{Modules, ResolverInputs, barrels, imports, packages, python, store_inputs};
 
@@ -207,6 +207,16 @@ impl Modules {
         let have_modules_moved = moves.other_commit.is_some()
             || moves.added.iter().chain(moves.removed).any(|path| python::is_python(path))
             || self.may_move_search_path(moves);
+        // Any of them can be linked into a `node_modules`, also the one at the top.
+        let own_packages: FxHashSet<String> = if places.is_empty() {
+            FxHashSet::default()
+        } else {
+            db.prepare(
+                "SELECT DISTINCT package_name FROM package_entries WHERE package_name <> ''",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+        };
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;
@@ -217,6 +227,10 @@ impl Modules {
                 return true;
             }
             if moves.other_commit.is_some() && self.leads_beside_commit(import, is_indexed(target))
+            {
+                return true;
+            }
+            if target.is_none() && is_package(source) && own_packages.contains(package_name(source))
             {
                 return true;
             }

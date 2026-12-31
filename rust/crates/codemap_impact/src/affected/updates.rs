@@ -16,6 +16,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::named::{self, Named};
 use super::{AffectedProject, AffectedQuestion, GoneImporters};
 use crate::Problem;
 use crate::sql::{has_rows, is_zero, json, rows};
@@ -117,7 +118,7 @@ pub(super) fn find(
             Ok(compare_manifests(path, &past))
         };
         match compared? {
-            Ok(updates) => found.add(db, path, &updates, &past)?,
+            Ok(updates) => found.add(db, project.root, path, &updates, &past)?,
             Err(Unreadable(reason)) => found.add_unreadable(path, &reason),
         }
     }
@@ -373,7 +374,7 @@ impl Updates {
         if is_imported && is_undeclared {
             updates.push(update(".".to_owned(), name.to_owned()));
         }
-        self.add_packages(db, &asked_key(name), &updates)?;
+        self.add_packages(db, project.root, &asked_key(name), &updates)?;
         let added = &self.packages[self.packages.len() - updates.len()..];
         let needing = || added.iter().filter(|update| !update.through.is_empty());
         if needing().next().is_some() {
@@ -394,6 +395,7 @@ impl Updates {
     fn add(
         &mut self,
         db: &Connection,
+        root: &Path,
         path: &str,
         updates: &[Update],
         past: &Past,
@@ -402,7 +404,7 @@ impl Updates {
             self.said.push(format!("`{path}` brings the same packages as in {}.", past.commit));
             return Ok(());
         }
-        self.add_packages(db, path, updates)?;
+        self.add_packages(db, root, path, updates)?;
         let added = &self.packages[self.packages.len() - updates.len()..];
         self.said.push(format!(
             "`{path}` changes {} compared with {}: {}.",
@@ -417,16 +419,26 @@ impl Updates {
     fn add_packages(
         &mut self,
         db: &Connection,
+        root: &Path,
         from: &str,
         updates: &[Update],
     ) -> rusqlite::Result<()> {
-        let importers = Importers::of(db, updates)?;
-        let mentions = mentions(db, updates)?;
+        let Named { loaded_in, elsewhere } = named::find(
+            db,
+            root,
+            &updates.iter().map(|update| imported_name(&update.name)).collect(),
+        )?;
+        let importers = Importers::of(db, updates, loaded_in)?;
+        let mut mentions = mentions(db, updates.iter().map(|update| &*update.name))?;
         let mut files = IndexSet::new();
         let mut added = Vec::new();
         for update in updates {
             let importing = importers.of_update(update);
             files.extend(importing.iter().map(|file| (*file).to_owned()));
+            let places = mentions.entry(update.name.clone()).or_default();
+            if let Some(more) = elsewhere.get(&imported_name(&update.name)) {
+                add_places(places, more, |file| importing.contains(&file));
+            }
             added.push(PackageUpdate {
                 package: update.name.clone(),
                 folder: update.folder.clone(),
@@ -435,7 +447,7 @@ impl Updates {
                 through: update.through.iter().take(NAMED).map(described).collect(),
                 through_more: update.through.len().saturating_sub(NAMED),
                 import_files: importing.len(),
-                named_in: mentions.get(&*update.name).cloned().unwrap_or_default(),
+                named_in: places.clone(),
             });
         }
         self.importers.insert(from.to_owned(), files);
@@ -537,7 +549,11 @@ struct Importers {
 }
 
 impl Importers {
-    fn of(db: &Connection, updates: &[Update]) -> rusqlite::Result<Self> {
+    fn of(
+        db: &Connection,
+        updates: &[Update],
+        loaded_in: FxHashMap<String, Vec<String>>,
+    ) -> rusqlite::Result<Self> {
         let names: IndexSet<String> =
             updates.iter().map(|update| imported_name(&update.name)).collect();
         let names = json(&names);
@@ -548,10 +564,17 @@ impl Importers {
             }
             Ok(groups)
         };
-        let files = grouped(
+        let mut files = grouped(
             "SELECT DISTINCT package, file_path FROM package_imports
              WHERE package IN (SELECT value FROM json_each(?)) ORDER BY 1, 2",
         )?;
+        #[expect(clippy::iter_over_hash_type, reason = "each is sorted by itself")]
+        for (name, more) in loaded_in {
+            let files = files.entry(name).or_default();
+            files.extend(more);
+            files.sort_unstable();
+            files.dedup();
+        }
         let mut asking = grouped(
             "SELECT DISTINCT imported_as, declared_in FROM declared_packages
              WHERE imported_as IN (SELECT value FROM json_each(?))",
@@ -584,16 +607,80 @@ fn depth(folder: &str) -> usize {
     if folder == "." { 0 } else { folder.split('/').count() }
 }
 
-/// Where scripts and configs certainly name these packages.
-fn mentions(
+/// Adds the first place of each file that isn't known yet.
+fn add_places(places: &mut Vec<String>, more: &[String], imports: impl Fn(&str) -> bool) {
+    for place in more {
+        let file = place.rsplit_once(':').map_or(&**place, |(file, _)| file);
+        let is_known = |known: &String| known.starts_with(&format!("{file}:"));
+        if places.len() < NAMED && !imports(file) && !places.iter().any(is_known) {
+            places.push(place.clone());
+        }
+    }
+}
+
+/// Who uses a package without an import.
+#[derive(Debug, Default)]
+pub(crate) struct OtherUsers {
+    /// Files that hand its name to something that loads it.
+    pub(crate) loaded_in: Vec<String>,
+    /// The first scripts, configs and other places that name it.
+    pub(crate) named_in: Vec<String>,
+    /// Packages that need it, if no `package.json` asks for it itself.
+    pub(crate) needed_by: Vec<String>,
+}
+
+/// `imported_as` are the names that an import has for it.
+pub(crate) fn find_other_users(
     db: &Connection,
-    updates: &[Update],
+    root: &Path,
+    name: &str,
+    imported_as: &IndexSet<String>,
+) -> rusqlite::Result<OtherUsers> {
+    let Named { loaded_in, elsewhere } =
+        named::find(db, root, &imported_as.iter().cloned().collect())?;
+    let importing: IndexSet<String> = rows(
+        db,
+        "SELECT DISTINCT file_path FROM package_imports
+         WHERE package IN (SELECT value FROM json_each(?))",
+        [json(imported_as)],
+        |row| row.get(0),
+    )?
+    .into_iter()
+    .collect();
+    let mut named_in = mentions(db, [name].into_iter())?.remove(name).unwrap_or_default();
+    let more: Vec<String> =
+        imported_as.iter().filter_map(|name| elsewhere.get(name)).flatten().cloned().collect();
+    add_places(&mut named_in, &more, |file| importing.contains(file));
+    let asking = Asking::of(db, root, name)?.packages;
+    let mut needed_by: IndexSet<String> = asking.into_iter().map(|(_, package)| package).collect();
+    if needed_by.contains(name) {
+        needed_by.clear();
+    }
+    Ok(OtherUsers {
+        loaded_in: imported_as
+            .iter()
+            .filter_map(|name| loaded_in.get(name))
+            .flatten()
+            .cloned()
+            .collect(),
+        named_in,
+        needed_by: needed_by.into_iter().collect(),
+    })
+}
+
+/// Where scripts and configs certainly name these packages, without an import.
+fn mentions<'a>(
+    db: &Connection,
+    names: impl Iterator<Item = &'a str>,
 ) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
-    let names: IndexSet<&String> = updates.iter().map(|update| &update.name).collect();
+    let names: IndexSet<&str> = names.collect();
     let found: Vec<(String, String, Option<u32>)> = rows(
         db,
-        "SELECT package, file_path, line_number FROM package_mentions
+        "SELECT package, file_path, line_number FROM package_mentions m
          WHERE is_possible = 0 AND package IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS (
+             SELECT 1 FROM package_imports i
+             WHERE i.file_path = m.file_path AND i.package = m.package)
          ORDER BY file_path",
         [json(&names)],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

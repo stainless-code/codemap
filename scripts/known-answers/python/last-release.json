@@ -176,9 +176,9 @@
       "wrong": 0
     },
     "flask-affected-conftest": {
-      "right": 0,
+      "right": 4,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "flask-affected-db": {
@@ -218,15 +218,15 @@
       "wrong": 0
     },
     "flask-fixture-app-ctx": {
-      "right": 0,
+      "right": 9,
       "warned": 0,
-      "silent": 9,
+      "silent": 0,
       "wrong": 0
     },
     "flask-fixture-auth": {
-      "right": 0,
+      "right": 10,
       "warned": 0,
-      "silent": 10,
+      "silent": 0,
       "wrong": 0
     },
     "flask-importers-globals": {
@@ -257,7 +257,7 @@
       "right": 190,
       "warned": 0,
       "silent": 0,
-      "wrong": 1
+      "wrong": 0
     },
     "hc-callers-absolute-reverse": {
       "right": 23,
@@ -272,10 +272,10 @@
       "wrong": 0
     },
     "hc-callers-cron-validator": {
-      "right": 2,
+      "right": 4,
       "warned": 0,
-      "silent": 2,
-      "wrong": 2
+      "silent": 0,
+      "wrong": 0
     },
     "hc-callers-format-duration": {
       "right": 8,
@@ -314,34 +314,34 @@
       "wrong": 0
     },
     "hc-unused-backends": {
-      "right": 1,
+      "right": 0,
       "warned": 0,
       "silent": 0,
-      "wrong": 9
+      "wrong": 0
     },
     "hc-unused-dates": {
       "right": 6,
       "warned": 0,
       "silent": 0,
-      "wrong": 8
+      "wrong": 0
     },
     "hc-unused-imports": {
-      "right": 0,
+      "right": 4,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "hc-unused-middleware": {
       "right": 0,
       "warned": 0,
       "silent": 0,
-      "wrong": 12
+      "wrong": 0
     },
     "hc-unused-template-tags": {
       "right": 0,
       "warned": 0,
       "silent": 0,
-      "wrong": 23
+      "wrong": 0
     },
     "hc-unused-views": {
       "right": 0,
@@ -380,10 +380,10 @@
       "wrong": 0
     },
     "otel-cycles": {
-      "right": 14,
+      "right": 15,
       "warned": 0,
       "silent": 0,
-      "wrong": 1
+      "wrong": 0
     },
     "otel-importers-environment": {
       "right": 13,
@@ -410,10 +410,10 @@
       "wrong": 0
     },
     "otel-unused-plugins": {
-      "right": 1,
+      "right": 0,
       "warned": 0,
       "silent": 0,
-      "wrong": 16
+      "wrong": 0
     },
     "aio-callers-is-ip-address": {
       "right": 10,
@@ -431,24 +431,24 @@
       "right": 12,
       "warned": 0,
       "silent": 0,
-      "wrong": 13
+      "wrong": 0
     },
     "aio-fixture-certificate-authority": {
-      "right": 0,
+      "right": 4,
       "warned": 0,
-      "silent": 4,
+      "silent": 0,
       "wrong": 0
     },
     "aio-fixture-key-data": {
-      "right": 0,
+      "right": 33,
       "warned": 0,
-      "silent": 33,
+      "silent": 0,
       "wrong": 0
     },
     "aio-fixture-ssl-ctx": {
-      "right": 0,
+      "right": 16,
       "warned": 0,
-      "silent": 16,
+      "silent": 0,
       "wrong": 0
     },
     "aio-importers-hdrs": {
@@ -458,7 +458,7 @@
       "wrong": 0
     },
     "aio-importers-reader": {
-      "right": 10,
+      "right": 11,
       "warned": 0,
       "silent": 0,
       "wrong": 0
@@ -467,12 +467,12 @@
       "right": 0,
       "warned": 0,
       "silent": 0,
-      "wrong": 29
+      "wrong": 0
     },
     "aio-unused-helpers": {
-      "right": 0,
+      "right": 13,
       "warned": 0,
-      "silent": 12,
+      "silent": 0,
       "wrong": 0
     }
   }

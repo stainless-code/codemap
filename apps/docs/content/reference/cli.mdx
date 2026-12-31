@@ -86,9 +86,10 @@ Only one process writes to the index at a time. When it was killed, its lock can
 ```bash
 codemap impact mutateElement --in packages/element/src/mutateElement.ts --direction up --depth 1
 codemap impact src/cache.ts
+codemap impact zod
 ```
 
-Who uses a function, class or file, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
+Who uses a function, class, file or package, and what it uses itself. Guide: [Who uses this, and what breaks if I change it?](/guides/who-uses-this).
 
 | Option | Meaning |
 | --- | --- |
@@ -113,6 +114,7 @@ The first lines say how many callers there are, how sure that is, and where they
 - **For a class or an interface,** the answer also lists what extends or implements it, directly and through others.
 - **A type, an enum or a constant** has no callers. The answer says so and counts the lines that use it.
 - **Nothing calls or uses it, but a line still names it:** an import that nothing uses, or `export { save } from "./save"`. The answer counts these lines, because they break when you delete the thing. In JSON they are in `still_named`.
+- **A package** such as `zod` or `@scope/name` has one row for each function, class, type or constant that uses it, and one for each file that only imports it. When something in your code has the same name, `npm:zod` means the package. For the tests to run before an update, see [`affected`](#affected).
 - **An old index** is named in the answer, and then no list is called complete.
 
 ### Is the list complete? \{#lookups--graphs\}
@@ -310,7 +312,7 @@ Without a path, `--stdin` or `--changed-since`, it takes what you haven't commit
 
 The answer starts with a sentence that says what the list is, for example "2 test files import `src/lib/cache.ts`, directly or through other files". Codemap doesn't know which of them run a certain function. For that, `codemap impact <function>` lists its callers, also those in tests. In the terminal, the sentence goes to stderr and the list to stdout, which stays empty when there is no such test.
 
-`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build). With `--with-summary` it prints `{answer, actions?, matches, summary}`:
+`--json` prints one row per test: `test_path`, `impact_depth` (0 when the test file itself changed), and sometimes [`package_fallback`](#packages-that-export-a-build) or [`loaded_through`](#files-that-no-test-imports). With `--with-summary` it prints `{answer, actions?, matches, summary}`:
 
 | Field of `summary` | Meaning |
 | --- | --- |
@@ -332,6 +334,16 @@ These cases can miss a test, although the summary says `exhausted`:
 
 Don't pipe `git diff` into `--stdin` in a script that relies on the summary. When `git diff` fails, Codemap reads an empty list and says `exhausted`.
 
+### Files that no test imports
+
+A test can need a file without an import that leads to it. These count too:
+
+- **The config of Vitest, Jest, Mocha, AVA or Karma, and the setup files that it names,** such as `setupFiles` and `globalSetup`. The same goes for a file that a test script loads first, as in `node --test --import ./setup.mjs`. A change in one, or in what it imports, gives all tests of its `package.json`, with the file in `loaded_through`. When only running the config tells which files it names, the answer is `unresolved`.
+- **A `conftest.py`** for the tests below it, and the `__init__.py` of a package in Python.
+- **A path in the code:** `new Worker(new URL("./work.js", import.meta.url))`, `fork("./child.js")`, `require.resolve("./x")`, `path.join(__dirname, "x.js")`, or a file that `child_process` starts.
+- **A mock in `__mocks__`** for the tests that ask for it with `vi.mock` or `jest.mock`, and for all that import the package that it replaces.
+- **Every condition** in the `imports` and `exports` of a `package.json`, such as `development` and `default`.
+
 ### Updates of packages
 
 No file imports `pnpm-lock.yaml`, but whoever imports a package that it changes depends on it. So Codemap compares the lock file with the one of `--changed-since`. Without that it takes the last commit, and if nothing has changed since then, the commit before the last change of the file.
@@ -345,12 +357,12 @@ codemap affected package-lock.json
 ```
 
 - **Files:** `package-lock.json` and `npm-shrinkwrap.json` from npm 7 on, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. When only a `package.json` or `deno.json` has changed, its ranges are compared.
-- **A package that others need** counts for those that your `package.json` names. The answer says through which: "`express` through path-to-regexp 8.2.0 → 8.3.0".
+- **A package that others need** counts for those that your `package.json` names. The answer says through which: `express` counts when it gets another `path-to-regexp`.
 - **In a monorepo,** the nearest `package.json` that asks for the package decides which version a file gets.
 
 `terminated_by` is `unresolved`, and stderr has the reason, when nobody can know the tests:
 
-- A script or a config names the package, such as a build tool or a plugin.
+- A script, a config or a text in the code names the package, such as a build tool or a plugin. Code that hands the name to something like `loadPackage("mqtt")` counts as an import.
 - Nothing imports or names it. It can still bring types, or belong to a plugin.
 - Something else in a `package.json` has changed, such as `scripts` or `engines`, or in a `deno.json`, such as `tasks`.
 - The lock file can't be read, for example `bun.lockb`, one that Codemap doesn't know such as `deno.lock` or `uv.lock`, or one with the conflicts of a merge.
@@ -402,7 +414,7 @@ With `--json`, the entries are in `list`. `left_out` says how many `--limit` cut
 | Renamed | `renamed_from` | Only for a class with methods. A function with another name is one removed and one added |
 | Other signature | `signature_changed` | Parameters, return type, type parameters or base class differ |
 | Uses | `used_in` | `places` has each place that calls or names it, with `file_path` and `line_start`, without tests and imports. `files_outside_change` counts the files that the change doesn't touch. `through` names the base class or interface whose uses count too |
-| Possible uses | `possible_uses` | Calls of that name on an unknown class, or files that take the whole module. `count` says how many, and `first` has some of the places |
+| Possible uses | `possible_uses` | Calls of that name on an unknown class, files that take the whole module, or imports that lead to no file and may mean this one. `count` says how many, and `first` has some of the places. `through_unresolved` has the texts of those imports, such as `$lib/api` before an install |
 | Size | `lines`, `cognitive_complexity` | `base` and `now`. `position_pct` is the [part of the functions](#numbers-with-context) outside of tests with a smaller value |
 | Tests | `used_in.test_files`, `nearest_test` | Tests that use it, or else the test with the shortest way of imports to its file: its `file_path`, and how many `imports` away it is |
 | Coverage | `coverage_pct` | From a [coverage report](/guides/coverage-churn), else `null` |
@@ -424,7 +436,7 @@ Beside the list, JSON has:
 | `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
 
 ### Which settings count
 

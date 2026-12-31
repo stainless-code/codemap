@@ -99,8 +99,8 @@ interface AffectedTest {
   /** The import that only says which package the test needs. */
   package_fallback?: string;
   /**
-   * The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
-   * itself. No import leads to the test.
+   * What is loaded for the test without an import that leads to it: a setup file
+   * or the config of the test runner, a `conftest.py`, or an `__init__.py`.
    */
   loaded_through?: string;
 }
@@ -381,6 +381,11 @@ interface Uses {
 interface PossibleUses {
   count: number;
   first: Place[];
+  /**
+   * Imports such as `$lib/api` that lead to no file. The uses are there if they
+   * mean this one.
+   */
+  through_unresolved?: string[];
 }
 
 /** Which test comes next to code that no test uses. */
@@ -406,7 +411,10 @@ interface UnknownFacts {
   not_parsed: string[];
   not_in_base_index: string[];
   outside_project: number;
+  /** In the changed files. */
   unresolved_imports: UnresolvedImport[];
+  /** In other files, and they may mean a changed one. */
+  may_import_change?: UnresolvedImport[];
   is_coverage_measured: boolean;
 }
 
@@ -923,7 +931,7 @@ interface ImpactTarget {
   also_private_in?: string[];
 }
 
-type NodeKind = "symbol" | "file";
+type NodeKind = "symbol" | "file" | "package";
 
 type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
@@ -971,6 +979,7 @@ interface ImpactSummary {
   max_depth_reached: number;
   by_kind: {
     file?: number;
+    package?: number;
     symbol?: number;
   };
   terminated_by: ImpactEnd;

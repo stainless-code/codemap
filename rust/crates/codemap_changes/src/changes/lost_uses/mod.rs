@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Problem;
 use super::compare::{Change, Side};
+use super::open_aliases::OpenAliases;
 use super::unread::Unread;
 use crate::sql::{list, rows};
 
@@ -93,7 +94,11 @@ pub(crate) fn find_lost_uses(
         return Ok(lost);
     }
     let framework_entries = read_framework_entries(now.db, &lost)?;
+    let files = lost.iter().map(|lost| lost.file_path.clone()).collect();
+    let aliases = OpenAliases::read(now.db, modules, &files)?;
     for lost in &mut lost {
+        let may_use = aliases.uses_of(now.db, &lost.file_path, lost.name.as_deref())?;
+        lost.possible_uses.extend(may_use.into_iter().map(|(place, _)| place));
         keep_first_in_each_file(&mut lost.possible_uses);
         lost.is_framework_entry = framework_entries.contains(&lost.file_path);
     }

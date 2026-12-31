@@ -21,7 +21,11 @@ impl fmt::Display for Impact {
         }
         let mut groups: IndexMap<String, Vec<&ImpactMatch>> = IndexMap::new();
         for row in &self.matches {
-            let heading = heading_of(row.edge, row.depth, row.by_name, is_of_property);
+            let heading = if self.target.kind == Kind::Package && row.edge == Edge::UsedBy {
+                "Uses it".to_owned()
+            } else {
+                heading_of(row.edge, row.depth, row.by_name, is_of_property)
+            };
             groups.entry(heading).or_default().push(row);
         }
         parts.extend(groups.iter().map(|(heading, rows)| list(heading, rows, is_of_property)));
@@ -65,7 +69,7 @@ fn list(heading: &str, rows: &[&ImpactMatch], is_of_property: bool) -> String {
             let (folder, name) = row.file_path.split_at(slash);
             (if folder.is_empty() { "./" } else { folder }, name.to_owned())
         }),
-        (_, Kind::Symbol) => list_names(heading, rows, |row| {
+        (_, Kind::Symbol | Kind::Package) => list_names(heading, rows, |row| {
             let name = row.name.as_deref().unwrap_or_default();
             (&row.file_path, format!("{name}{}", marks(row)))
         }),

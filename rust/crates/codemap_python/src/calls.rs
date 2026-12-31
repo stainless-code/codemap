@@ -169,9 +169,15 @@ impl<'a> Walk<'a> {
             "exec" | "eval" => self.run_text(call),
             // `cast("Store", value)` names a type.
             "cast" | "typing.cast" | "t.cast" => {
-                if let Some(Expr::StringLiteral(typ)) = call.arguments.args.first() {
-                    typ.value.iter().for_each(|part| self.quoted_annotation(part));
-                }
+                call.arguments.args.first().into_iter().for_each(|one| self.quoted_types(one));
+            }
+            "TypeVar" | "typing.TypeVar" | "t.TypeVar" => {
+                let bound = call.arguments.find_keyword("bound").map(|keyword| &keyword.value);
+                let all = call.arguments.args.iter().skip(1).chain(bound);
+                all.for_each(|one| self.quoted_types(one));
+            }
+            "NewType" | "typing.NewType" | "t.NewType" => {
+                call.arguments.args.get(1).into_iter().for_each(|one| self.quoted_types(one));
             }
             _ => self.load_by_place(call),
         }

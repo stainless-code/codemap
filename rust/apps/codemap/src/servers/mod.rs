@@ -6,11 +6,14 @@ use std::time::Duration;
 use std::{env, fs, thread};
 
 use codemap_commits::Base;
-use codemap_index::{Line, Need, Opened, Part, Running, open_current, open_part};
+use codemap_index::{
+    AutoIndexed, Line, Need, Opened, Problem, Running, open_current, open_part, update_for_server,
+};
 use codemap_project::config::Overrides;
 use codemap_project::{Config, Refusal, paths};
 use codemap_serve::{
-    HttpOptions, Place, WatchOptions, check_host, run_http, run_mcp, run_watch, work_from_server,
+    HttpOptions, Order, Place, WatchOptions, check_host, run_http, run_mcp, run_watch,
+    work_from_server,
 };
 use codemap_text::js;
 
@@ -49,9 +52,9 @@ pub(crate) fn serve(project: &Project) -> Result<ExitCode, Refusal> {
 
 /// Makes the index for a server, and ends with it. Its messages go into the
 /// log of the server, the last one into the answer to whoever waits. What it
-/// did goes to stdout.
+/// did goes to stdout, and if the server wants that, then what it has looked at.
 pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
-    let (config, part) = work_of_server(project)?;
+    let (config, Order { part, hands_over, .. }) = work_of_server(project)?;
     // `open_current` waits too, but not longer than a person would. This ends
     // when that run is gone, with the server, or after 4 hours: then nobody
     // believes the lock any more. A call doesn't wait that long for this one.
@@ -64,11 +67,22 @@ pub(crate) fn index(project: &Project) -> Result<ExitCode, Refusal> {
             note(line);
         }
     };
+    let failed = |problem: Problem| Refusal(problem.to_string());
+    if hands_over && part.is_none() {
+        let tell = |run: Option<AutoIndexed>| {
+            print(run.map_or_else(String::new, |run| js::stringify(&run)));
+        };
+        let handed = update_for_server(&config, &need, tell, &mut report).map_err(failed)?;
+        if let Some(handed) = handed.and_then(|handed| serde_json::to_string(&handed).ok()) {
+            print(handed);
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let opened = match part {
         None => open_current(&config, &need, &mut report),
         part => open_part(&config, &need, &|| Ok(part.clone()), &mut report),
     };
-    let Opened { freshness, .. } = opened.map_err(|problem| Refusal(problem.to_string()))?;
+    let Opened { freshness, .. } = opened.map_err(failed)?;
     if let Some(run) = freshness.and_then(|freshness| freshness.auto_indexed) {
         print(js::stringify(&run));
     }
@@ -85,15 +99,16 @@ pub(crate) fn base_index(project: &Project) -> Result<ExitCode, Refusal> {
 }
 
 /// By the settings that the server uses, which has said what is wrong with them.
-fn work_of_server(project: &Project) -> Result<(Config, Option<Part>), Refusal> {
-    let (settings, part) = work_from_server()?;
+fn work_of_server(project: &Project) -> Result<(Config, Order), Refusal> {
+    let order = work_from_server()?;
     let Location { root, state_dir, .. } = project.find_location()?;
     // The server has made it. If it is gone, so is the project.
     if !state_dir.is_dir() {
         return Err(Refusal(format!("codemap: the folder {} is gone.", state_dir.display())));
     }
+    let settings = order.settings.clone();
     let config = Config::resolve(&root, &state_dir, settings, &Overrides::default(), &mut |_| {})?;
-    Ok((config, part))
+    Ok((config, order))
 }
 
 /// `codemap watch`

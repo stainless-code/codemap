@@ -6,9 +6,10 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
 use codemap_mentions::{
-    LookedFor, Problem, find_looked_for, find_name_mentions, find_word_mentions,
+    LookedFor, Problem, ScriptName, Way, find_configs, find_looked_for, find_name_mentions,
+    find_script_names, find_word_mentions,
 };
-use codemap_modules::PythonModules;
+use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 
@@ -21,6 +22,8 @@ const FILES: &str = "
 const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
+    DROP TABLE IF EXISTS temp.outside_modules;
+    CREATE TEMP TABLE outside_modules (source PRIMARY KEY);
     DROP TABLE IF EXISTS temp.computed_names;
     CREATE TEMP TABLE computed_names (pattern, file_path, line_start);
     DROP TABLE IF EXISTS temp.plain_decorators;
@@ -37,8 +40,10 @@ pub(super) fn fill(
     db.execute_batch(FILES)?;
     db.execute_batch(include_str!("loaded_files.sql"))?;
     add_looked_for(db, config)?;
+    add_configs(db, config)?;
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_lost_imports(db, config)?;
+    add_script_names(db, config, files)?;
     if !config.python {
         return Ok(());
     }
@@ -71,12 +76,53 @@ fn add_looked_for(db: &Connection, config: &Config) -> Result<(), Problem> {
     Ok(())
 }
 
+fn add_configs(db: &Connection, config: &Config) -> Result<(), Problem> {
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_files
+         VALUES (?, 'possibly', 'looks_like_config', NULL)",
+    )?;
+    for path in find_configs(db, config)? {
+        insert.execute([path])?;
+    }
+    Ok(())
+}
+
 fn add_lost_imports(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let mut insert = db.prepare(
         "INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
     )?;
     for AskedFor { path, name, seen_at } in lost_imports(db, &codemap_index::modules(config))? {
         insert.execute((path, name, seen_at))?;
+    }
+    Ok(())
+}
+
+fn add_script_names(
+    db: &Connection,
+    config: &Config,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    let mut insert_name = db
+        .prepare("INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?1, ?2, 'possibly', ?3, ?4)")?;
+    // The file itself is a question for those who look for files.
+    let mut insert_all = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_uses
+         SELECT file_path, name, 'possibly', ?2, ?3 FROM exports WHERE file_path = ?1
+         UNION
+         SELECT file_path, name, 'possibly', ?2, ?3 FROM symbols
+         WHERE file_path = ?1 AND is_default_export = 1",
+    )?;
+    for ScriptName { path, name, named_in, line, way } in find_script_names(db, config, files)? {
+        let why = match way {
+            Way::Text => "named_in_text",
+            Way::Template => "named_by_computed_name",
+            Way::Path => "loaded_by_computed_name",
+        };
+        let seen_at = format!("{named_in}:{line}");
+        match name {
+            Some(name) => insert_name.execute((path, name, why, seen_at))?,
+            None => insert_all.execute((path, why, seen_at))?,
+        };
     }
     Ok(())
 }
@@ -111,6 +157,17 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
         let file = file?;
         if modules.is_installed(&file) {
             insert.execute([file])?;
+        }
+    }
+    let mut sources = db.prepare(
+        "SELECT DISTINCT i.source FROM files f CROSS JOIN imports i ON i.file_path = f.path
+         WHERE f.language = 'python' AND i.resolved_path IS NULL AND i.source NOT GLOB '.*'",
+    )?;
+    let mut insert = db.prepare("INSERT INTO temp.outside_modules VALUES (?)")?;
+    for source in sources.query_map([], |row| row.get::<_, String>(0))? {
+        let source = source?;
+        if !comes_with_python(&source) {
+            insert.execute([source])?;
         }
     }
     let mut names = db.prepare(

@@ -265,6 +265,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **Four recipes have other columns.** `find-await-in-loop` names the `function` around the `await` instead of `caller_scope`, which was often `$anon_7`. `find-swallowed-errors` has `line_start` and `line_end`, so SARIF and annotations point to the place. `find-barrel-files` and `files-largest` say `file_path` like the others, and the first counts `re_exports`. Columns that were the same in every row are gone: `in_loop`, `is_barrel`, `catch_rethrows`.
 - **An empty answer tells a wrong name from a right one.** `call-path`, `type-ancestors`, `type-descendants` and `migrate-deprecated` say when nothing in the index has the name, as others do for a path, and a gate with it can't run. `call-path` also says when both names are right and no way leads there.
 - **`type-ancestors` ends with the base from outside the project,** such as `React.Component`, with no file. The answer was empty for a class that only extends a library.
+- **Fewer wrong rows in the lists of unused code.** An outside check read 66 rows in five projects. What it found is right now: the source of an entry in `dist/production/`, a name in a list of strings or made by a template, a file that code loads by its path, and what a page in Markdown tells its readers to import.
 - **`unimported-exports` tells an export that its own file uses from one that nothing uses.** `used` is `in_own_file` for the first, and `no` only for the second, so a program that asks for `used = 'no'` now gets what can go completely. The first line of the answer counts both, and each row has a `line_start`.
 - **Every recipe takes `row_limit`.** 29 refused it. They still show all rows without it. `codemap apply` refuses it for edits, because half of a change can break the code.
 - **`type-ancestors` says in `extended_in` which type names the base,** as `file:line`.
@@ -301,12 +302,19 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact` names what still imports or passes on something that nobody uses,** because those lines break when it's deleted: `2 lines in 2 files still import it or pass it on, and break without it, first src/b.ts:1.`
 - **`affected` takes `a.test.mjs` for a test,** and `.cjs`, `.mts` and `.cts`, also when it has no `describe`, `it` or `test`. It used to say that no test file imports the change.
 - **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
-- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it. `changes` names such imports as possible uses, where it said "no use outside of tests found".
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
+
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
 
 **Updates of packages**
 
 - **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
+
+- **`impact zod` lists which files import a package and which functions, classes, types and constants use it.** It was "No indexed file defines "zod"". `npm:zod` asks for the package when something else has the name.
 
 **Projects and files**
 

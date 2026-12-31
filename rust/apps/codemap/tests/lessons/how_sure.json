@@ -286,5 +286,209 @@
         "is": ["api/users/helper.ts", "api/users/v1/index.ts"]
       }
     ]
+  },
+  {
+    "name": "the end of a path may mean a file, in another package only where a path is put together",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "import { resolve } from \"node:path\";\nexport const load = (appDir: string, isAsync: boolean) => [\n  resolve(appDir, \"plugins/overlay.client\"),\n  resolve(appDir, isAsync ? \"entry.async\" : \"entry\"),\n];\nexport const label = \"parts/label\";\n",
+      "packages/app/src/plugins/overlay.client.ts": "export const a = 1;\n",
+      "packages/app/src/entry.async.ts": "export const a = 1;\n",
+      "packages/app/src/entry.ts": "export const a = 1;\n",
+      "packages/app/src/parts/label.ts": "export const a = 1;\n",
+      "packages/app/src/parts/other.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why"],
+        "is": [
+          "packages/app/src/entry.async.ts possibly named_in_text",
+          "packages/app/src/entry.ts possibly named_in_text",
+          "packages/app/src/parts/label.ts no no_use_found",
+          "packages/app/src/parts/other.ts no no_use_found",
+          "packages/app/src/plugins/overlay.client.ts possibly named_in_text"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a name in a table may mean a file if the code puts paths together",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { resolve } from \"node:path\";\nconst parts = [[\"DevOnly\", \"dev-only\"]];\nexport const paths = (dir: string) => parts.map(([, file]) => resolve(dir, \"components\", file));\n",
+      "src/a/components/dev-only.ts": "export const a = 1;\n",
+      "src/b/components/dev-only.ts": "export const a = 1;\n",
+      "src/components/prod-only.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/components/prod-only.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a script beside a package.json that gives away one object may be a config",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "export const a = 1;\n",
+      "packages/app/typedoc.mjs": "const config = { entryPoints: [\"./index.ts\"] };\nexport default config;\n",
+      "packages/app/build.ts": "export default defineBuild({ minify: true });\n",
+      "packages/app/word.ts": "export default \"word\";\n",
+      "packages/app/both.ts": "export default {};\nexport const other = 1;\n",
+      "packages/app/src/typedoc.mjs": "export default {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": [
+          "packages/app/both.ts",
+          "packages/app/src/typedoc.mjs",
+          "packages/app/word.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import that leads to its file means no other one",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "import { a } from \"./src/users/user.entity\";\nexport const b = a;\n",
+      "packages/kit/src/users/user.entity.ts": "export const a = 1;\n",
+      "packages/app/src/users/user.entity.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["packages/app/src/users/user.entity.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a string that names its file exactly means no other one",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "load(\"./parts/one.ts\");\n",
+      "parts/one.ts": "export const a = 1;\n",
+      "deep/parts/one.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["deep/parts/one.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a folder that code or an option names may be loaded as a whole, but not the one of all sources",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"src/index.ts\"}",
+      "src/index.ts": "import { join } from \"node:path\";\nexport const all = [join(import.meta.dirname, \"..\", \"db/migrations\"), join(__dirname, \"../src\")];\nexport const options = { pagesDir: \"site/_my pages\", outDir: \"gen/out\" };\n",
+      "db/migrations/001.ts": "export const a = 1;\n",
+      "db/old/001.ts": "export const a = 1;\n",
+      "site/_my pages/deep/a.tsx": "export const a = 1;\n",
+      "gen/out/a.ts": "export const a = 1;\n",
+      "src/lost.ts": "export const a = 1;\n",
+      "vitest.config.ts": "export default { resolve: { alias: { \"@web\": new URL(\"./web/parts\", import.meta.url).pathname } } };\n",
+      "web/parts/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["db/old/001.ts", "gen/out/a.ts", "src/lost.ts", "web/parts/a.ts"]
+      }
+    ]
+  },
+  {
+    "name": "the files that a script looks for by a pattern may be used",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { glob } from \"tinyglobby\";\nexport const input = await glob([\"src/run/**/*.ts\", \"!src/run/**/*.d.ts\"]);\nexport const checks = { files: [\"src/**/*.ts\"] };\n",
+      "src/run/deep/a.ts": "export const a = 1;\n",
+      "src/other/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/other/a.ts"]
+      }
+    ]
+  },
+  {
+    "name": "Fresh loads routes and islands also if only the workspace names it",
+    "write": {
+      "deno.json": "{\"workspace\": [\"./www\", \"./lib\"], \"imports\": {\"fresh\": \"jsr:@fresh/core@^2\"}}",
+      "www/deno.json": "{}",
+      "lib/deno.json": "{}",
+      "www/main.ts": "import { App } from \"fresh\";\nexport const app = new App();\n",
+      "www/routes/docs/index.tsx": "import { title } from \"../../parts/title.ts\";\nexport default () => title;\n",
+      "www/parts/title.ts": "export const title = 1;\n",
+      "www/islands/Menu.tsx": "export const a = 1;\n",
+      "www/parts/lost.ts": "export const a = 1;\n",
+      "lib/start.ts": "console.log(1);\n",
+      "lib/routes/a.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["lib/routes/a.ts", "www/parts/lost.ts"]
+      }
+    ]
+  },
+  {
+    "name": "the front matter of a page names the file beside it",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const a = 1;\n",
+      "examples/picker/README.md": "---\ntitle: Picker\ncomponent: ./Picker.tsx\n---\n\nAlso look at ./Other.tsx.\n",
+      "examples/picker/Picker.tsx": "import { b } from \"./part\";\nexport default b;\n",
+      "examples/picker/part.ts": "export const b = 1;\n",
+      "examples/picker/Other.tsx": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["examples/picker/Other.tsx"]
+      }
+    ]
+  },
+  {
+    "name": "parts that are joined with a slash can be several folders, and one name is one",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import \"./many/page\";\nimport \"./one/page\";\n",
+      "many/page.ts": "export const load = (slug: string[]) => import(`./parts/${slug.join(\"/\")}.tsx`);\n",
+      "one/page.ts": "export const load = (name: string) => import(`./parts/${name}.tsx`);\n",
+      "many/parts/a.tsx": "export const a = 1;\n",
+      "many/parts/deep/er/a.tsx": "export const a = 1;\n",
+      "one/parts/a.tsx": "export const a = 1;\n",
+      "one/parts/deep/a.tsx": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["one/parts/deep/a.tsx"]
+      }
+    ]
   }
 ]

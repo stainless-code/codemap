@@ -61,6 +61,7 @@
     ["packages/one/package.json","one",0,"export","./list","packages/one/src/list.mts"],
     ["packages/one/package.json","one",0,"export","./typed","packages/one/src/main.ts"],
     ["packages/one/package.json","one",0,"package",null,null],
+    ["packages/six/package.json","six",0,"export",".",null],
     ["packages/six/package.json","six",0,"package",null,null],
     ["packages/three/package.json","three",0,"export",".","packages/three/lib/index.js"],
     ["packages/three/package.json","three",0,"package",null,null],

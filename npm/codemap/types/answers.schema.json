@@ -230,7 +230,7 @@
         },
         "loaded_through": {
           "type": "string",
-          "description": "The `conftest.py` or `__init__.py` on the way that pytest or Python loads by\nitself. No import leads to the test."
+          "description": "What is loaded for the test without an import that leads to it: a setup file\nor the config of the test runner, a `conftest.py`, or an `__init__.py`."
         }
       },
       "required": [
@@ -1351,6 +1351,13 @@
           "items": {
             "$ref": "#/$defs/Place"
           }
+        },
+        "through_unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Imports such as `$lib/api` that lead to no file. The uses are there if they\nmean this one."
         }
       },
       "required": [
@@ -1454,7 +1461,15 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/UnresolvedImport"
-          }
+          },
+          "description": "In the changed files."
+        },
+        "may_import_change": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnresolvedImport"
+          },
+          "description": "In other files, and they may mean a changed one."
         },
         "is_coverage_measured": {
           "type": "boolean"
@@ -3298,7 +3313,8 @@
       "type": "string",
       "enum": [
         "symbol",
-        "file"
+        "file",
+        "package"
       ]
     },
     "PropertyKind": {
@@ -3458,6 +3474,11 @@
           "additionalProperties": false,
           "properties": {
             "file": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "package": {
               "type": "integer",
               "format": "uint",
               "minimum": 0

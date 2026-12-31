@@ -64,9 +64,35 @@ fn is_in_block(text: &str, start: usize, before: &str) -> bool {
         && text[..start].split('\n').filter(|line| line.trim_ascii() == "--8<--").count() % 2 == 1
 }
 
+/// `component: ./Example.tsx` in the front matter of a page. The page is found by
+/// something that reads this, so the path counts from its folder.
+pub(crate) fn is_in_front_matter(text: &str, at: usize) -> bool {
+    static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^\s*(?:-\s+)?[\w-]+:\s*["']?\.\.?(?:/[^\s"']*)?$"#).expect("a valid pattern")
+    });
+    let before = &text[..at];
+    let is_inside = before.starts_with("---") && !before[3..].contains("\n---");
+    is_inside && ENTRY.is_match(&before[before.rfind('\n').map_or(0, |end| end + 1)..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn front_matter_names_the_file_beside_the_page() {
+        let is_named = |text: &str| is_in_front_matter(text, text.find("/A.tsx").unwrap());
+        assert!(is_named("---\ntitle: A\ncomponent: ./A.tsx\n---\n"));
+        assert!(is_named("---\r\ncomponent: \"../b/A.tsx\"\r\n---\r\n"));
+        for text in [
+            "---\ntitle: A\n---\ncomponent: ./A.tsx\n",
+            "component: ./A.tsx\n",
+            "---\ntitle: see ./A.tsx\n---\n",
+            "---\ncomponent: src/A.tsx\n---\n",
+        ] {
+            assert!(!is_named(text), "{text}");
+        }
+    }
 
     fn is_included(line: &str) -> bool {
         let text = format!("# Title\n\n{line}\nend");

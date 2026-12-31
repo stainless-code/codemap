@@ -113,8 +113,70 @@ impl Names {
         // Nobody names a file of Python without its ending. Its module has another
         // name, `app.main`.
         found.retain(|path| !has_python_ending(path) || has_python_ending(name));
-        let is_import = self.imports.get(named_in).is_some_and(|sources| sources.contains(name));
-        if is_import { Paths::default() } else { found.into() }
+        if self.is_import(name, named_in) { Paths::default() } else { found.into() }
+    }
+
+    /// The files whose path ends with `name`, in the same package or in all, without
+    /// those that `files_named` finds. Nothing if there are too many to mean one of
+    /// them.
+    pub(crate) fn files_that_may_be(&self, name: &str, named_in: &str, in_all: bool) -> Paths {
+        const MOST: usize = 5;
+        let exact = self.resolve(name, named_in);
+        if !in_all && !exact.is_empty() {
+            return Paths::default();
+        }
+        let home = self.package_of(named_in);
+        let mut found = self.files_ending_with(name.trim_start_matches(['.', '/']));
+        found.retain(|path| in_all || self.package_of(path) == home);
+        if found.len() > MOST {
+            return Paths::default();
+        }
+        found.retain(|path| {
+            path != named_in
+                && self.unlinked.contains(path)
+                && !has_python_ending(path)
+                && !exact.contains(path)
+        });
+        found.into()
+    }
+
+    /// Whether `named_in` imports something by this name, and the index knows what.
+    pub(crate) fn is_import(&self, name: &str, named_in: &str) -> bool {
+        self.imports.get(named_in).is_some_and(|sources| sources.contains(name))
+    }
+
+    /// Whether this is the name of only one file, in the project or in this package.
+    pub(crate) fn is_rare(&self, name: &str, in_package: Option<&str>) -> bool {
+        let files = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
+        let is_there =
+            |path: &str| in_package.is_none_or(|package| self.package_of(path) == package);
+        files.iter().filter(|(path, _)| is_there(path)).count() == 1
+    }
+
+    /// All files below a folder that `path` names, seen from the file, its package or
+    /// the project.
+    pub(crate) fn files_in_folder(&self, path: &str, named_in: &str) -> Paths {
+        /// Naming one of these says nothing about a file in it.
+        const ORDINARY: [&str; 9] =
+            ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
+        for home in [folder_of(named_in), self.package_of(named_in), "."] {
+            let folder = join(home, path.trim_end_matches('/'));
+            if folder == "." || folder.starts_with("..") || ORDINARY.contains(&name_of(&folder)) {
+                continue;
+            }
+            let start = format!("{folder}/");
+            if named_in.starts_with(&start) || self.packages.contains(&folder) {
+                continue;
+            }
+            let found = shared(&self.between, start.clone(), || {
+                let below = self.in_order.iter().filter(|path| path.starts_with(&start));
+                below.filter(|path| !has_python_ending(path)).cloned().collect()
+            });
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        Paths::default()
     }
 
     fn resolve(&self, name: &str, named_in: &str) -> Vec<String> {
@@ -316,6 +378,11 @@ pub(crate) fn stem_of(path: &str) -> &str {
     } else {
         path
     }
+}
+
+/// `a` of `src/a.ts`
+pub(crate) fn name_of_stem(path: &str) -> &str {
+    name_of(stem_of(path))
 }
 
 /// A name at the end of a sentence has a dot behind it.
