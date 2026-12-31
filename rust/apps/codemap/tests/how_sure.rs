@@ -764,6 +764,23 @@ fn an_entry_that_only_a_build_writes_does_not_begin_in_a_test() {
     );
 }
 
+/// Its own `package.json` says where it begins, and `demo/` isn't it.
+#[test]
+fn a_package_can_name_its_source() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"tiny","main":"dist/tiny.js","source":"src/index.js"}"#,
+        "src/index.js": "export { tiny } from \"./create\";\n",
+        "src/create.js": "export const tiny = 1;\nexport const more = 1;\n",
+        "demo/tiny.js": "import { tiny } from \"../src\";\ntiny;\n",
+    }));
+    let words = ["file_path", "name", "used", "why"];
+    assert_eq!(
+        list(&root, "unimported-exports", "include_uncertain=1", &words),
+        // Without the field, it would be `unknown`.
+        ["src/create.js more no no_use_found"]
+    );
+}
+
 /// `lib-commonjs/index.js` comes from `src/index.ts` like `lib/index.js` does.
 #[test]
 fn a_build_can_have_a_folder_for_each_format() {

@@ -106,7 +106,8 @@ fn declared_entries(manifest: &ManifestFile) -> Vec<(&str, &str)> {
         Some(exports) => add(".", exports),
         None => {}
     }
-    for field in ["main", "module", "types", "typings"] {
+    // `source` is what microbundle and Parcel build it from.
+    for field in ["main", "module", "types", "typings", "source"] {
         if let Some(value) = manifest.fields.get(field) {
             add(".", value);
         }
