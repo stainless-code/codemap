@@ -12,7 +12,7 @@ pub use test_reads::wrong_test_reads;
 
 use codemap_db::unfollowed::FileCounts;
 use codemap_modules::load_patterns::PatternLoads;
-use codemap_modules::{Modules, PackageDependents};
+use codemap_modules::{Modules, NamedImport, PackageDependents};
 use codemap_project::config::TestReads;
 use codemap_project::{DiskSpelling, paths};
 use codemap_text::js;
@@ -21,6 +21,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::aliases::aliases_that_may_lead_to;
 use crate::coverage::ResolutionCoverage;
 use crate::module_objects::patterns::find_loads;
 use crate::place::Place;
@@ -324,6 +325,7 @@ fn answer(
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
+    open_ends.extend(open_aliases(&aliases_that_may_lead_to(db, modules, &walk.files)?));
     open_ends.extend(updates.open_ends.iter().cloned());
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
@@ -404,6 +406,7 @@ struct Walk {
     /// Where such a file may be loaded, by a name that is put together.
     possible_loads: Vec<(String, Place)>,
     unreadable: IndexSet<String>,
+    files: Vec<String>,
 }
 
 impl Walk {
@@ -473,6 +476,7 @@ impl Walk {
 
     fn visit(&mut self, packages: &PackageDependents, file: &str, depth: u32) {
         self.deepest = self.deepest.max(depth);
+        self.files.push(file.to_owned());
         if !has_test_name(file) {
             self.unreadable.extend(packages.unreadable_around(file));
         }
@@ -508,6 +512,17 @@ fn open_ends(unmappable: &[String], unreadable: &IndexSet<String>) -> Vec<String
         ));
     }
     warnings
+}
+
+fn open_aliases(imports: &[NamedImport]) -> Option<String> {
+    let NamedImport { file, specifier, .. } = imports.first()?;
+    let lead_nowhere = match imports.len() - 1 {
+        0 => "leads to no file, and may mean one".to_owned(),
+        more => format!("and {} lead to no file, and may mean ones", count(more, "more import")),
+    };
+    Some(format!(
+        "codemap affected: `{specifier}` in {file} {lead_nowhere} that this change reaches, so tests may be missing."
+    ))
 }
 
 /// Where one of these files may be loaded, if the code gets there with its name.

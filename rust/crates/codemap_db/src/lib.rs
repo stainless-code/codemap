@@ -62,6 +62,27 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
 }
 
+/// Runs `change` where nothing may be written, also for tables that only this
+/// connection sees.
+pub fn while_writable<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    change: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    db.pragma_update(None, "query_only", false)?;
+    let changed = change();
+    db.pragma_update(None, "query_only", before)?;
+    changed
+}
+
+/// Whether this connection has one of the tables that exist for a query only.
+pub fn has_query_table(db: &Connection, table: &str) -> rusqlite::Result<bool> {
+    let found = db
+        .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
+}
+
 const UNFINISHED: &str = ".codemap-new";
 
 /// How long to wait for another program that writes.
@@ -75,8 +96,18 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// Creates a file that is missing. One that isn't an index stays as it is: even
 /// these settings would change it.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default())
+}
+
+/// For an index that is there. If somebody has deleted it meanwhile, maybe with its
+/// whole project, no empty one takes its place.
+pub fn open_existing(path: &Path) -> rusqlite::Result<Connection> {
+    open_with(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)
+}
+
+fn open_with(path: &Path, flags: OpenFlags) -> rusqlite::Result<Connection> {
     own::refuse_foreign(path)?;
-    let db = Connection::open(path)?;
+    let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(BUSY)?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     db.execute_batch(SETTINGS)?;

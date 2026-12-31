@@ -4,7 +4,9 @@
 use std::cell::OnceCell;
 
 use codemap_db::rusqlite::{self, Connection};
-use codemap_impact::{Problem, aliases_without_a_file, left_out_note, unfollowed_aliases};
+use codemap_impact::{
+    DenoPackages, Problem, aliases_without_a_file, left_out_note, unfollowed_aliases,
+};
 use codemap_js::has_script_parts;
 use codemap_modules::{NamedImport, PackageDependents, most_frequent};
 use codemap_project::{Config, Included, git, paths};
@@ -28,6 +30,7 @@ struct Unfollowed {
     of_packages: Vec<NamedImport>,
     through_aliases: Vec<NamedImport>,
     missing_tsconfigs: Vec<String>,
+    of_deno: DenoPackages,
 }
 
 impl<'a> UnsafeLists<'a> {
@@ -83,6 +86,7 @@ impl<'a> UnsafeLists<'a> {
             of_packages: packages.unfollowed().into_iter().cloned().collect(),
             missing_tsconfigs: modules.missing_tsconfigs(&files),
             through_aliases,
+            of_deno: DenoPackages::read(self.db, &modules)?,
         };
         Ok(self.unfollowed.get_or_init(|| found))
     }
@@ -136,7 +140,14 @@ impl Unfollowed {
         if !aliases.is_empty() {
             let names = if aliases.len() == 1 { "an alias" } else { "aliases" };
             reasons.push(format!("{} through {names}", imports(aliases.len())));
-            steps.push(alias_step(&self.missing_tsconfigs));
+            let (of_deno, others): (Vec<_>, Vec<_>) =
+                aliases.iter().partition(|specifier| self.of_deno.has(specifier));
+            if !of_deno.is_empty() {
+                steps.push("Codemap doesn't read `deno.json` yet.".to_owned());
+            }
+            if !others.is_empty() {
+                steps.push(alias_step(&self.missing_tsconfigs));
+            }
         }
         if reasons.is_empty() {
             return None;

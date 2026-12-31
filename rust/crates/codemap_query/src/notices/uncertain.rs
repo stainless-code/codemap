@@ -1,6 +1,7 @@
 //! What a list of unused things leaves out, because something may use it.
 
 use codemap_answers::Rows;
+use codemap_db::has_query_table;
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
@@ -9,7 +10,6 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::Question;
-use crate::tables::is_there;
 
 /// Lists everything that isn't certainly unused, too.
 const SWITCH: &str = "include_uncertain";
@@ -96,7 +96,7 @@ pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Resu
         ("computed_names", PYTHON, "a Python module by a name"),
         ("module_object_uses", SCRIPTS, "a file by a path"),
     ] {
-        if !is_there(db, table)? {
+        if !has_query_table(db, table)? {
             continue;
         }
         let sql = format!(

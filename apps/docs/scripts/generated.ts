@@ -207,9 +207,12 @@ function argumentsOfTool({ inputSchema }: Tool): string {
 }
 
 function tools(): string {
-  const file = join(root, "rust/crates/codemap_serve/src/tools/tools.json");
-  const list = JSON.parse(readFileSync(file, "utf8")) as { tools: Tool[] };
-  const toolsByName = new Map(list.tools.map((tool) => [tool.name, tool]));
+  const folder = join(root, "rust/crates/codemap_serve/src/tools");
+  const list = ["tools.json", "own-tools.json"].flatMap((file) => {
+    const text = readFileSync(join(folder, file), "utf8");
+    return (JSON.parse(text) as { tools: Tool[] }).tools;
+  });
+  const toolsByName = new Map(list.map((tool) => [tool.name, tool]));
   compareNames(
     "tool-notes.ts",
     [...toolsByName.keys()],

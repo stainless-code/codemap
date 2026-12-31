@@ -2,14 +2,14 @@
 //! Python a decorator, a framework, a test tool or a text, in TypeScript and
 //! JavaScript an import that leads nowhere.
 
-use codemap_db::UNCERTAIN_USES;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
 use codemap_mentions::{Problem, find_name_mentions};
 use codemap_modules::PythonModules;
 use codemap_project::Config;
 
-use super::{computed, is_there};
+use super::computed;
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
@@ -62,7 +62,7 @@ pub(super) fn add_name_mentions(
     modules: &PythonModules,
     files: Option<&[String]>,
 ) -> Result<(), Problem> {
-    if is_there(db, "name_mentions")? {
+    if has_query_table(db, "name_mentions")? {
         return Ok(());
     }
     let mentions = find_name_mentions(db, config, modules, files)?;

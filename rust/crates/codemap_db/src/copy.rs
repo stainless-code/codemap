@@ -62,7 +62,19 @@ fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     Err(io::Error::other(String::from_utf8_lossy(&output.stderr).trim_ascii().to_owned()))
 }
 
+/// While Windows itself copies a file, nobody can open it for writing, and SQLite then
+/// calls the index of the project read-only.
 #[cfg(not(unix))]
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::copy(from, to).map(drop)
+    use std::fs::File;
+    use std::io::{Read, Write};
+
+    let (mut from, mut to) = (File::open(from)?, File::create(to)?);
+    let mut part = vec![0; 1 << 20];
+    loop {
+        match from.read(&mut part)? {
+            0 => return Ok(()),
+            length => to.write_all(&part[..length])?,
+        }
+    }
 }

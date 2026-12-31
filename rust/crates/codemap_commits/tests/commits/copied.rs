@@ -21,6 +21,7 @@ type Variants = BTreeMap<String, Vec<String>>;
 
 impl Project {
     fn index(&self) {
+        fs::create_dir_all(&self.config.state_dir).unwrap();
         run_update(&self.config, false, &mut |_| ()).unwrap();
         self.edit_index("UPDATE files SET indexed_at = 1");
     }

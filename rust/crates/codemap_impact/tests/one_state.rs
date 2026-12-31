@@ -50,6 +50,7 @@ fn an_answer_does_not_mix_two_states_of_the_index() {
         fs::write(root.join(name).with_extension("ts"), "export {};\n").unwrap();
     }
     let state = root.join(".codemap");
+    fs::create_dir_all(&state).unwrap();
     let config = Config::load(&root, &state, None, &Overrides::default(), &mut |_| ()).unwrap();
     let need = Need { reader: "This test", churn: false, no_update: false };
     open_current(&config, &need, &mut |_| ()).unwrap();

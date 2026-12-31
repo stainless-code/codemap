@@ -999,6 +999,7 @@ codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.n
 | `replacement` | Required. New name (`clock`) or path (`Date.now`). |
 | `in_file` | Only edits in this file, or in the files of this folder. |
 | `require_deprecated` | When true (default), the symbol must have @deprecated in its doc comment. |
+| `replacement_from` | The module that exports the replacement, when its callers have to import it - a file of the project or a package. |
 
 To write the edits: `codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --yes --force`
 

@@ -90,6 +90,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-cli-parity-e2e.test.ts
 
+- CLI parity e2e — fixtures/minimal > file not indexed uses MCP-aligned error text: On the command line, the message names the path and what may be meant, and no address of a server.
 - CLI parity e2e — partial index guard > file refuses a partial index with automatic indexing off: The test makes its partial index with `affected`, which makes none here. So the refusal says that there is no index.
 
 ### src/cli/cmd-css-crash.test.ts
