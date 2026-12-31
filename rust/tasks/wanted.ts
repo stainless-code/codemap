@@ -911,7 +911,9 @@ export const WANTED: readonly Wanted[] = [
     added: {
       dependencies: ({ from_path, kind }) =>
         kind === "dynamic" && String(from_path).endsWith(".svelte"),
-      dynamic_imports: ({ file_path }) => String(file_path).endsWith(".svelte"),
+      // The rows of a single case don't name their file.
+      dynamic_imports: ({ file_path = ".svelte" }) =>
+        String(file_path).endsWith(".svelte"),
     },
   },
   {
