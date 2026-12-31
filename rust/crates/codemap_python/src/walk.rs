@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 
 use codemap_text::{Lines, Position};
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
     Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
-    MatchCase, Pattern, Stmt, StmtIf, StmtTry, WithItem,
+    MatchCase, Pattern, Stmt, StmtIf, StmtTry, TypeParam, WithItem,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -520,6 +520,13 @@ impl<'a> Visitor<'a> for Walk<'a> {
     fn visit_annotation(&mut self, annotation: &'a Expr) {
         let was_annotation = std::mem::replace(&mut self.is_annotation, true);
         self.visit_expr(annotation);
+        self.is_annotation = was_annotation;
+    }
+
+    /// `Item` in `class Store[T: Item]`
+    fn visit_type_param(&mut self, param: &'a TypeParam) {
+        let was_annotation = std::mem::replace(&mut self.is_annotation, true);
+        walk_type_param(self, param);
         self.is_annotation = was_annotation;
     }
 

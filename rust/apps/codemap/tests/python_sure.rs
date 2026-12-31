@@ -128,6 +128,11 @@ const CASES: &[Sure] = &[
         ("shop/defaults.py", "PAGE_SIZE = 20\nLOST_SIZE = 1\nlower = 2\n"), ("settings.py", "from shop.defaults import *\n"),
         ("shop/views.py", "from django.conf import settings\nprint(settings.PAGE_SIZE, settings.lower)\n"),
     ], uses: &[("PAGE_SIZE", &["possibly called_on_unknown_object"]), ("LOST_SIZE", &["possibly passed_on"]), ("lower", &["no no_use_found"])] },
+    Sure { what: "the same function in several extensions", files: &[
+        ("bot/games/quiz.py", "def setup(bot): pass\ndef lost(bot): pass\n"), ("bot/help.py", "def setup(bot): pass\ndef lost(bot): pass\n"),
+        ("bot/other.py", "def used(): pass\n"), ("bot/more/news.py", "def setup(bot): pass\n"),
+        ("test_all.py", "from bot import help, other\nfrom bot.games import quiz\nfrom bot.more import news\n"),
+    ], uses: &[("setup", &["possibly same_name_in_folder"]), ("lost", &["no no_use_found"])] },
     Sure { what: "a command in each file of a folder", files: &[
         ("tool/commands/__init__.py", ""), ("tool/commands/a.py", "class Command: pass\ndef helper(): pass\n"),
         ("tool/commands/b.py", "class Command: pass\n"), ("tool/commands/c.py", "class Command: pass\n"),
@@ -344,6 +349,10 @@ fn an_import_can_be_there_for_what_it_does() {
         ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
         ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
+        (
+            "generic.py",
+            "from typing import Any, List, Mapping, Sequence, Set\nclass A[T: Sequence]: pass\ndef f[U: 'Set'](one: U): pass\ntype B[V: Any] = list[V]\nclass C:\n    def g[W: Mapping](self): pass\n",
+        ),
         ("lint.py", "import registry  # pylint: disable=cyclic-import\n"),
         ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
         ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
@@ -364,6 +373,7 @@ fn an_import_can_be_there_for_what_it_does() {
     let certain = [
         r#"app.py ["quiet"] no -"#,
         r#"conftest.py ["plain"] no -"#,
+        r#"generic.py ["List"] no -"#,
         r#"kept.py ["registry"] no -"#,
         r#"kept2.py ["quiet"] no -"#,
         r#"lint.py ["registry"] no -"#,
@@ -380,8 +390,8 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 12);
-    assert_eq!(rows[10], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 13);
+    assert_eq!(rows[11], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]
