@@ -377,5 +377,21 @@
         "is": ["packages/app/src/users/user.entity.ts"]
       }
     ]
+  },
+  {
+    "name": "a string that names its file exactly means no other one",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "load(\"./parts/one.ts\");\n",
+      "parts/one.ts": "export const a = 1;\n",
+      "deep/parts/one.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["deep/parts/one.ts"]
+      }
+    ]
   }
 ]

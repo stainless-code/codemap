@@ -116,18 +116,26 @@ impl Names {
         if self.is_import(name, named_in) { Paths::default() } else { found.into() }
     }
 
-    /// The files whose path ends with `end`, in the same package or in all. Nothing
-    /// if there are too many to mean one of them.
-    pub(crate) fn files_that_may_be(&self, end: &str, named_in: &str, in_all: bool) -> Paths {
+    /// The files whose path ends with `name`, in the same package or in all, without
+    /// those that `files_named` finds. Nothing if there are too many to mean one of
+    /// them.
+    pub(crate) fn files_that_may_be(&self, name: &str, named_in: &str, in_all: bool) -> Paths {
         const MOST: usize = 5;
+        let exact = self.resolve(name, named_in);
+        if !in_all && !exact.is_empty() {
+            return Paths::default();
+        }
         let home = self.package_of(named_in);
-        let mut found = self.files_ending_with(end);
+        let mut found = self.files_ending_with(name.trim_start_matches(['.', '/']));
         found.retain(|path| in_all || self.package_of(path) == home);
         if found.len() > MOST {
             return Paths::default();
         }
         found.retain(|path| {
-            path != named_in && self.unlinked.contains(path) && !has_python_ending(path)
+            path != named_in
+                && self.unlinked.contains(path)
+                && !has_python_ending(path)
+                && !exact.contains(path)
         });
         found.into()
     }

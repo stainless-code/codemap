@@ -232,6 +232,17 @@ mod tests {
         assert_eq!(lines_in(text, "ci.yml"), [a(1), a(2)]);
     }
 
+    #[test]
+    fn a_string_that_names_one_file_is_one_place() {
+        for text in [
+            "load(\"./pages/a.ts\");",
+            "edit(join(root, \"src/pages/a.ts\"));",
+            "edit(join(root, \"pages/a\"));",
+        ] {
+            assert_eq!(lines_in(text, "src/main.ts"), [("src/pages/a.ts".to_owned(), 1)], "{text}");
+        }
+    }
+
     fn used_in(package_json: &str) -> Vec<String> {
         let mut used = all_in(package_json, "package.json");
         used.retain(|mention| !mention.is_note);

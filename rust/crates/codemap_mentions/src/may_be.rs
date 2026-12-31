@@ -33,7 +33,7 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
                 || says_something && *joins.get_or_insert_with(|| joins_a_variable(text))
         };
         if may_mean_a_file {
-            let paths = names.files_that_may_be(path, named_in, is_joined);
+            let paths = names.files_that_may_be(end.as_str(), named_in, is_joined);
             if !paths.is_empty() {
                 places.push(Place { at: end.start(), paths, is_string: true });
             }
