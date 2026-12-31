@@ -730,7 +730,14 @@ fn is_for_imports(comment: &str, mark: &str) -> bool {
     let start = comment.get(..mark.len()).filter(|start| start.eq_ignore_ascii_case(mark));
     let Some(rules) = start.map(|start| &comment[start.len()..]) else { return false };
     match rules.trim_ascii_start().strip_prefix(':') {
-        Some(rules) => rules.to_ascii_uppercase().contains("F401"),
+        Some(rules) => {
+            let rules = rules.trim_ascii_start().to_ascii_uppercase();
+            let letters = rules.bytes().take_while(u8::is_ascii_alphabetic).count();
+            // `# noqa: the tests need it` names no rule, so it is for all of them.
+            let has_rule =
+                letters > 0 && rules.as_bytes().get(letters).is_some_and(u8::is_ascii_digit);
+            !has_rule || rules.contains("F401")
+        }
         None => !rules.starts_with(|c: char| c.is_alphanumeric()),
     }
 }

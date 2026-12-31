@@ -228,10 +228,13 @@ const CASES: &[Sure] = &[
         ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
         ("app/clean.zcml", "<subscriber handler=\".tidy._sweep\" />\n"), ("app/tidy.py", "def _sweep(event): pass\ndef _swept(event): pass\n"), ("app/__init__.py", ""),
         ("tests/__init__.py", ""), ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
-        ("app/words.py", "class Many(list): pass\nclass Locale:\n    Many = Many\n"),
+        ("docs/how.rst", "Call :func:`app.words.told`.\n"), ("CHANGES.md", "- `app.words.untold` is new\n"),
+        ("tests/test_types.py", "from typing import assert_type\ndef _loads(a: int) -> None:\n    assert_type(a, int)\ndef test_c(): pass\n"), ("tests/conftest.py", "pytest_collect_file = Sybil()\n"),
+        ("app/words.py", "def told(): pass\ndef untold(): pass\nclass Many(list): pass\nclass Locale:\n    Many = Many\n"),
     ], uses: &[
         ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
         ("_sweep", &["possibly named_in_text"]), ("_swept", UNUSED), ("InShapes", &["possibly named_in_text"]), ("Listener", &["possibly named_in_text"]),
+        ("told", &["possibly named_in_text"]), ("untold", UNUSED), ("_loads", &["possibly called_by_test_tool"]), ("pytest_collect_file", &["unknown called_by_test_tool"]),
     ] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
@@ -504,6 +507,8 @@ fn an_import_can_be_there_for_what_it_does() {
             "__all__ = []\ntry:\n    if 1 > 0:\n        __all__ += ['dumps']\nexcept ValueError: pass\nif 1 > 0:\n    from json import dumps, loads\n",
         ),
         ("ios/sitecustomize.py", "import _cross\n"),
+        ("kept8.py", "import registry  # noqa: the tests need it\n"),
+        ("only_types.py", "from typing import Dict\nfrom json import dumps\n"),
         ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
         ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
@@ -550,11 +555,11 @@ fn an_import_can_be_there_for_what_it_does() {
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
     let left_out =
-        r#""count":10,"why":{"passed_on":4,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
+        r#""count":12,"why":{"passed_on":6,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 25);
+    assert_eq!(rows.len(), 27);
     assert!(
         rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()),
         "{rows:#?}"

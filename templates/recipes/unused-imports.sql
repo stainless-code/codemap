@@ -114,7 +114,10 @@ ordered AS (
 -- A file that mostly imports what it doesn't use is there to pass that on.
 passing AS MATERIALIZED (
   SELECT file_path FROM marked WHERE is_python = 1
-  GROUP BY file_path HAVING SUM(is_unused) > 2 AND SUM(is_unused) * 2 > COUNT(*)
+  GROUP BY file_path
+  HAVING SUM(is_unused) > 2 AND SUM(is_unused) * 2 > COUNT(*)
+    OR SUM(is_unused) = COUNT(*) AND COUNT(*) > 1
+      AND NOT EXISTS (SELECT 1 FROM symbols s WHERE s.file_path = marked.file_path)
 ),
 unused AS (
   SELECT import_id, json_group_array(local_name) AS unused_names

@@ -45,7 +45,7 @@ Each row carries `source` (the module specifier), `unused_names` (a JSON array o
 **`used`** is `no`, and only in Python it can be `possibly`. Then `why` says:
 
 - **`runs_when_loaded`:** the module does something when it is loaded, such as registering a handler. Python has no import without a name, so the edit can't keep the module and drop the name. `seen_at` is the module. In TypeScript and JavaScript the edit keeps it, see [below](#apply-scope).
-- **`passed_on`:** the file may only pass the name on. It is an `__init__.py` without an `__all__`, or it uses less than half of what it imports, with three names or more, or a linter has to leave unused imports in it alone: `per-file-ignores` of Ruff or Flake8 with `F401`. `seen_at` is then the file with that setting.
+- **`passed_on`:** the file may only pass the name on. It is an `__init__.py` without an `__all__`, or it uses less than half of what it imports, with three names or more, or it does nothing but import, or a linter has to leave unused imports in it alone: `per-file-ignores` of Ruff or Flake8 with `F401`. `seen_at` is then the file with that setting.
 - **`test_data`:** the file is data that tests read, or a template with `{{…}}` in its path.
 - **`syntax_error`:** the file is broken, so codemap knows only a part of it.
 

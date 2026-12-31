@@ -357,7 +357,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
   UNION ALL
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
-  WHERE s.kind = 'function' AND s.name GLOB 'pytest_*'
+  WHERE s.name GLOB 'pytest_*'
     OR s.name IN (
       'pytestmark', 'pytest_plugins', 'collect_ignore', 'collect_ignore_glob', 'load_tests',
       'setUpModule', 'tearDownModule', 'setup_module', 'teardown_module', 'setup_function',
@@ -390,6 +390,15 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN symbols s ON s.file_path = m.path AND s.line_start = k.line_start
     AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
   UNION ALL
+  -- A type checker reads `assert_type(load(), Item)`, and nobody calls the function.
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', k.file_path || ':' || MIN(k.line_start)
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path
+    AND k.callee_name IN ('assert_type', 'reveal_type', 'typing.assert_type', 'typing.reveal_type')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind = 'function'
+    AND k.line_start BETWEEN s.line_start AND s.line_end
+  GROUP BY s.file_path, s.name
+  UNION ALL
   -- `database = factories.postgresql_proc()`, and a test that takes `database`
   SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', p.file_path || ':' || MIN(p.line_start)
   FROM module m
@@ -412,6 +421,13 @@ found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 3, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
   FROM temp.name_mentions
   WHERE is_note = 0 AND name IS NOT NULL
+  UNION ALL
+  -- `shop.tools.scale` in the documentation, but not in what a new version changes
+  SELECT 5, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
+  FROM temp.name_mentions
+  WHERE is_note = 1 AND name IS NOT NULL AND (named_in GLOB '*.md' OR named_in GLOB '*.rst')
+    AND lower(named_in) NOT GLOB '*chang*' AND lower(named_in) NOT GLOB '*history*'
+    AND lower(named_in) NOT GLOB '*news*' AND lower(named_in) NOT GLOB '*releas*'
   UNION ALL
   -- `apphook="ParentApp"`
   SELECT 4, path, name, 'possibly', 'named_in_text', named_in || ':' || line_start
