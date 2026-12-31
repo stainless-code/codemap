@@ -3,9 +3,8 @@
 
 use std::env;
 use std::path::{Path, PathBuf};
-use std::thread;
 
-use codemap_disk::{doubt, exists, read_to_string};
+use codemap_disk::{doubt, exists, metadata, read_to_string};
 
 use crate::git;
 
@@ -19,6 +18,9 @@ pub fn look_at_files_of_git(folder: &Path) {
     else {
         return;
     };
+    if git::is_only_named(folder) {
+        doubt();
+    }
     for name in ["index", "config.worktree", "info/sparse-checkout", "reftable/tables.list"] {
         exists(&git_dir.join(name));
     }
@@ -28,11 +30,22 @@ pub fn look_at_files_of_git(folder: &Path) {
     look_at_head(&git_dir, &common);
     let top = git::find_top(folder).unwrap_or_else(|| folder.to_owned());
     for above in folder.ancestors().take_while(|above| above.starts_with(&top)) {
-        exists(&above.join(".gitignore"));
+        look_for(&above.join(".gitignore"));
     }
-    let usual = usual_settings();
-    for file in &usual {
-        exists(file);
+    for file in usual_settings() {
+        // It counts from the folder that Git starts in, and not from ours.
+        if file.is_relative() {
+            doubt();
+        }
+        look_for(&file);
+    }
+}
+
+/// Git reads it while we don't look, and it could come and go in that time. That
+/// changes the folder.
+fn look_for(file: &Path) {
+    if !exists(file) {
+        file.ancestors().skip(1).find(|folder| metadata(folder).is_ok());
     }
 }
 
@@ -74,26 +87,24 @@ pub fn look_at_settings_of_git(folder: &Path) {
     }
     let top = git::find_top(folder).unwrap_or_else(|| folder.to_owned());
     let home = env::home_dir();
-    let [listed, place] = thread::scope(|scope| {
-        let ask = |args: &'static [&'static str]| {
-            scope.spawn(move || git::command(folder).args(args).output().ok())
-        };
-        let listed = ask(&["config", "--list", "--show-origin", "--includes", "-z"]);
+    let ask = |args: &[&str]| git::command(folder).args(args).output().ok();
+    let (listed, place) = codemap_disk::both(
+        || ask(&["config", "--list", "--show-origin", "--includes", "-z"]),
         // Where a new file would count for everybody.
-        let place = ask(&["var", "GIT_CONFIG_SYSTEM"]);
-        [listed, place].map(|asked| asked.join().expect("asking Git doesn't panic"))
-    });
+        || ask(&["var", "GIT_CONFIG_SYSTEM"]),
+    );
     if let Some(place) = place {
         let place = String::from_utf8_lossy(&place.stdout).into_owned();
         place.split('\n').filter(|file| !file.is_empty()).for_each(|file| {
-            exists(Path::new(file));
+            look_for(Path::new(file));
         });
     }
     let Some(listed) = listed.filter(|listed| listed.status.success()) else { return doubt() };
     let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
     let mut parts = listed.split('\0');
     while let (Some(origin), Some(setting)) = (parts.next(), parts.next()) {
-        let origin = origin.strip_prefix("file:").map(|file| folder.join(file));
+        // Git names those of the repository from its top.
+        let origin = origin.strip_prefix("file:").map(|file| top.join(file));
         if let Some(origin) = &origin {
             exists(origin);
         }
@@ -104,11 +115,45 @@ pub fn look_at_settings_of_git(folder: &Path) {
         }
         let beside = origin.as_deref().and_then(Path::parent).unwrap_or(folder);
         match (value.strip_prefix("~/"), &home) {
-            (Some(rest), Some(home)) => drop(exists(&home.join(rest))),
+            (Some(rest), Some(home)) => look_for(&home.join(rest)),
             // Of another person, or in the folder of Git itself.
             _ if value.starts_with(['~', '%', ':']) => doubt(),
-            _ if is_include => drop(exists(&beside.join(value))),
-            _ => drop(exists(&top.join(value))),
+            _ if is_include => look_for(&beside.join(value)),
+            _ => look_for(&top.join(value)),
         }
+    }
+}
+
+#[cfg(unix)]
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+    use std::{fs, thread};
+
+    use codemap_disk::{Clock, Remembered, noting};
+
+    use super::*;
+
+    #[test]
+    fn a_file_that_comes_and_goes_meanwhile_leaves_a_doubt() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("there/not/ignore");
+        fs::create_dir(folder.path().join("there")).unwrap();
+        let look = |meanwhile: &dyn Fn()| {
+            thread::sleep(Duration::from_millis(20));
+            let clock = Clock::read(&folder.path().join("clock")).unwrap();
+            let ((), notes) = noting(|| {
+                look_for(&file);
+                meanwhile();
+                look_for(&file);
+            });
+            Remembered::of(notes, clock).is_some()
+        };
+        assert!(look(&|| {}));
+        assert!(!look(&|| {
+            fs::create_dir(file.parent().unwrap()).unwrap();
+            fs::write(&file, "*\n").unwrap();
+            fs::remove_dir_all(file.parent().unwrap()).unwrap();
+        }));
     }
 }

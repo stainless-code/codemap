@@ -202,7 +202,7 @@ impl World {
             "./new/c",
         ]);
         let code = format!("import '{to}';\nexport const {name}{} = {n};\n", n % 5);
-        match dice.roll(46) {
+        match dice.roll(53) {
             0..=7 => {
                 self.write(&file, &code);
                 format!("write {file}")
@@ -443,7 +443,10 @@ impl World {
                     ("above/codemap.json", r#"{ "excludeDirNames": ["node_modules", "deep"] }"#),
                     ("app/.codemap/config.json", "{}"),
                     ("app/.codemap/own.ts", "export const own = 1;\n"),
-                ][usize::try_from(dice.roll(5)).unwrap()];
+                    // Which of them are folders can change later.
+                    ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
+                    ("app/.codemap/config.json", r#"{ "include": ["src", "later", "new"] }"#),
+                ][usize::try_from(dice.roll(7)).unwrap()];
                 self.write(place, text);
                 format!("{place}: {text}")
             }
@@ -466,6 +469,44 @@ impl World {
                 ]);
                 self.codemap(&args.split(' ').filter(|arg| !arg.is_empty()).collect::<Vec<_>>());
                 format!("codemap {args}")
+            }
+            45 | 46 => {
+                // Files with such long lines are left out.
+                let line = "var a=1;".repeat(if dice.roll(2) == 0 { 4000 } else { 1 });
+                self.write("app/src/bundle.js", &format!("{line}\nimport '{to}';\n"));
+                format!("a line with {} bytes in bundle.js", line.len())
+            }
+            47 => {
+                let gone = dice.pick(&[
+                    "home/.config/git/ignore",
+                    "home/.config/git",
+                    "home/.gitconfig",
+                    "app/.git/info/exclude",
+                    "app/.gitignore",
+                    "app/.codemap/config.json",
+                ]);
+                drop(fs::remove_file(self.at(gone)));
+                drop(fs::remove_dir_all(self.at(gone)));
+                format!("delete {gone}")
+            }
+            48 => {
+                // Not ours, although they begin like it.
+                let name = dice.pick(&["index.db.ts", "index.lock.ts", ".gitignore.ts"]);
+                self.write(&format!("app/.codemap/{name}"), &code);
+                format!("write .codemap/{name}")
+            }
+            49 => {
+                drop(fs::remove_file(self.at("app/.codemap/index.db.ts")));
+                "delete .codemap/index.db.ts".to_owned()
+            }
+            50 | 51 => {
+                let (from, to) = if self.at("app/.git").exists() {
+                    ("app/.git", "git")
+                } else {
+                    ("git", "app/.git")
+                };
+                drop(fs::rename(self.at(from), self.at(to)));
+                format!("rename {from} to {to}")
             }
             _ => {
                 drop(fs::remove_file(self.at("app/.codemap/index.db")));

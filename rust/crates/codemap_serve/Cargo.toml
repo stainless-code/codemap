@@ -20,6 +20,7 @@ codemap_changes.workspace = true
 codemap_commits.workspace = true
 codemap_coverage.workspace = true
 codemap_db.workspace = true
+codemap_disk.workspace = true
 codemap_edits.workspace = true
 codemap_impact.workspace = true
 codemap_index.workspace = true

@@ -187,7 +187,7 @@ interface ApplyConflict {
 }
 
 /** Why a row can't be applied. */
-type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash";
+type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "path belongs to another worktree or repository" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash";
 
 interface ApplySummary {
   files: number;

@@ -10,7 +10,6 @@ use codemap_text::hash;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::now;
-use crate::parallel;
 use crate::read::{Unreadable, modified, read_text};
 
 /// Some file systems store times in steps of two seconds.
@@ -67,7 +66,7 @@ impl Look {
             .prepare("SELECT path, last_modified FROM files ORDER BY path")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
-        let times = parallel::map(&indexed, |(path, _)| {
+        let times = codemap_disk::map(&indexed, |(path, _)| {
             if paths::is_excluded(path, &config.exclude_tracked_dir_names) {
                 return None;
             }
@@ -257,7 +256,7 @@ impl Changes {
         paths: Vec<String>,
         written_at: impl Fn(&str) -> Option<i64>,
     ) -> rusqlite::Result<()> {
-        let hashes = parallel::map(&paths, |path| {
+        let hashes = codemap_disk::map(&paths, |path| {
             read_text(&config.root.join(path)).map(|(text, _)| hash(&text))
         });
         let known = known_hashes(db, &paths)?;
@@ -395,7 +394,7 @@ fn find_unchanged_folders<'a>(
     // The ones above come first.
     let mut folders: Vec<&str> = folders.into_iter().collect();
     folders.sort_unstable();
-    let are_unchanged = parallel::map(&folders, |folder| {
+    let are_unchanged = codemap_disk::map(&folders, |folder| {
         codemap_disk::symlink_metadata(&config.root.join(folder)).is_ok_and(|found| {
             found.is_dir() && paths::changed_at(&found).is_some_and(|at| at < listed_at - TIME_STEP)
         })

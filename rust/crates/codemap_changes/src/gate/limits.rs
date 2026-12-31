@@ -87,7 +87,7 @@ impl Limits {
         warn: &mut dyn FnMut(&str),
     ) -> Result<Config, Refusal> {
         let Some(BaseLimits { commit, user, .. }) = &self.base else {
-            let Location { root, state_dir, config_file } = location;
+            let Location { root, state_dir, config_file, .. } = location;
             return Config::load(root, state_dir, config_file, overrides, warn);
         };
         let user = user.clone().with_auto_index();
