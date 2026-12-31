@@ -14,6 +14,8 @@ actions:
 
 Empty and log-only catch blocks when investigating potentially swallowed failures.
 
+`line_start` and `line_end` are those of the `try`.
+
 Try/catch blocks whose catch body is empty (`catch_is_empty`, also when it holds only a comment) or only logs to `console.*` (`catch_logs_only`). A logger other than `console` doesn't count, and `promise.catch(…)` isn't listed.
 
 ```bash

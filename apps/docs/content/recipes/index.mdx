@@ -470,7 +470,7 @@ codemap query --recipe find-barrel-files
 ```
 
 ```json
-{ "path": "packages/kit/src/index.ts", "language": "ts", "is_barrel": 1,
+{ "file_path": "packages/kit/src/index.ts", "re_exports": 1,
  "has_side_effects": 0 }
 ```
 
@@ -662,8 +662,8 @@ codemap query --recipe files-largest
 ```
 
 ```json
-{ "path": "src/lib/complexity-fixture.ts", "line_count": 105, "size": 1846,
- "language": "ts" }
+{ "file_path": "src/lib/complexity-fixture.ts", "line_count": 105,
+ "size": 1846, "language": "ts" }
 ```
 
 | Parameter | Meaning |
@@ -904,9 +904,8 @@ codemap query --recipe find-swallowed-errors
 ```
 
 ```json
-{ "file_path": "src/lib/cache.ts", "try_line_start": 20, "try_line_end": 22,
- "catch_param": "err", "catch_is_empty": 0, "catch_logs_only": 1,
- "catch_rethrows": 0 }
+{ "file_path": "src/lib/cache.ts", "line_start": 20, "line_end": 22,
+ "catch_param": "err", "catch_is_empty": 0, "catch_logs_only": 1 }
 ```
 
 [All about `find-swallowed-errors`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-swallowed-errors.md)
@@ -918,9 +917,9 @@ codemap query --recipe find-await-in-loop
 ```
 
 ```json
-{ "file_path": "src/consumer.ts", "caller_scope": "prefetch.$anon_2",
- "awaited_expression": "await import(\"./lib/cache\")",
- "awaited_callee_name": null, "line_start": 17, "in_loop": 1, "in_try": 0 }
+{ "file_path": "src/consumer.ts", "line_start": 17, "function": "prefetch",
+ "awaited_callee_name": null,
+ "awaited_expression": "await import(\"./lib/cache\")", "in_try": 0 }
 ```
 
 [All about `find-await-in-loop`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/find-await-in-loop.md)
