@@ -7,6 +7,8 @@ mod project;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::Command;
 
 use project::codemap;
 use serde_json::Value;
@@ -300,6 +302,8 @@ fn a_function_for_each_system() {
     for file in ["run_unix.go", "run_windows.go"] {
         let found = ask(&root, &format!("impact open --in {file} --json"));
         assert_eq!(found["matches"][0]["name"], "main", "{file}: {found:#}");
+        let note = found["note"].as_str().unwrap();
+        assert!(note.contains("`open` also stands in run_"), "{file}: {found:#}");
     }
 }
 
@@ -516,4 +520,133 @@ fn a_name_that_leads_nowhere_makes_a_list_unsure() {
     let all = ask(&root, &format!("{list} --params include_uncertain=1,file_path=internal/a/a.go"));
     let lost = all.as_array().unwrap().iter().find(|one| one["name"] == "Lost").unwrap();
     assert_eq!((&lost["used"], &lost["seen_at"]), (&"possibly".into(), &"b/b.go:3".into()));
+}
+
+/// Go reads the file behind a link in the package where the link is. So what stands
+/// beside the link may have a use, and what is in the file, too.
+#[cfg(unix)]
+#[test]
+fn a_link_makes_a_list_unsure() {
+    let (_folder, root) = project(&[
+        ("client/main_test.go", "package client\n\nfunc endpoints() {}\n"),
+        (
+            "tests/kv/example_test.go",
+            "package client\n\nfunc ExampleKv() { endpoints() }\n\nfunc help() {}\n",
+        ),
+        ("tests/kv/other.go", "package client\n\nfunc endpoints() {}\n\nfunc other() {}\n"),
+        ("lib/v2/lib.go", "package lib\n\nfunc open() {}\n"),
+    ]);
+    std::os::unix::fs::symlink("../tests/kv/example_test.go", root.join("client/example_test.go"))
+        .unwrap();
+    std::os::unix::fs::symlink("v2", root.join("lib/latest")).unwrap();
+    for args in [["init", "-q"], ["add", "-A"]] {
+        assert!(Command::new("git").args(args).current_dir(&root).status().unwrap().success());
+    }
+    let list =
+        "query --json --recipe exported-functions-without-callers --params include_uncertain=1";
+    let all = ask(&root, list);
+    let text = |row: &Value, column: &str| row[column].as_str().unwrap_or("-").to_owned();
+    let mut rows: Vec<String> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| ["name", "used", "why", "seen_at"].map(|column| text(row, column)).join(" "))
+        .collect();
+    rows.sort();
+    let expected = [
+        "endpoints possibly behind_link client/example_test.go",
+        "help possibly behind_link client/example_test.go",
+        "open possibly behind_link lib/latest",
+        "other no no_use_found -",
+    ];
+    assert_eq!(rows, expected);
+    let impact = ask(&root, "impact help --json");
+    let note = impact["note"].as_str().unwrap();
+    assert!(note.contains("through the symbolic link client/example_test.go"), "{impact:#}");
+}
+
+/// What the list and `impact` say about a function: `possibly called_by_other_code a.s:3`,
+/// and whether `impact` is as sure that nobody calls it as the list is.
+fn doubt(root: &Path, file: &str, name: &str) -> String {
+    let list = "query --json --recipe exported-functions-without-callers --params";
+    let all = ask(root, &format!("{list} include_uncertain=1,file_path={file}"));
+    let row = all.as_array().unwrap().iter().find(|row| row["name"] == name);
+    let impact = ask(root, &format!("impact {name} --in {file} --json"));
+    let is_certain = impact["answer"].as_str().unwrap().contains("knows of no place");
+    let Some(row) = row else { return format!("not listed, certain: {is_certain}") };
+    assert_eq!(row["used"] == "no", is_certain, "{name}: {row:#}{impact:#}");
+    let columns = ["used", "why", "seen_at"].map(|column| row[column].as_str().unwrap_or("-"));
+    columns.join(" ")
+}
+
+/// C, WebAssembly, assembly and the linker know a function by a name in a comment or in
+/// a file that codemap doesn't read for the index.
+#[test]
+fn code_that_is_no_go_can_call_a_function() {
+    let (_folder, root) = project(&[
+        (
+            "main.go",
+            "package main\n\nimport \"C\"\n\n//export goSide\nfunc goSide() {}\n\n// adds them.\n//\n//go:wasmexport add_all\nfunc addAll() {}\n\nfunc unused() {}\n\nfunc main() {}\n",
+        ),
+        (
+            "internal/a/a.go",
+            "package a\n\nfunc secret() {}\n\nfunc fromAsm() {}\n\nfunc Enter()\n\nfunc far() {}\n\nfunc local() {}\n\n//go:linkname offered\nfunc offered() {}\n",
+        ),
+        (
+            "internal/a/a_amd64.s",
+            "#include \"textflag.h\"\n\nTEXT ·Enter(SB), NOSPLIT, $0\n\t// CALL ·local(SB)\n\tCALL ·fromAsm(SB)\n\tCALL local<>(SB)\n\tRET\n",
+        ),
+        (
+            "b/b.go",
+            "package b\n\nimport _ \"unsafe\"\n\n//go:linkname secret example.com/app/internal/a.secret\nfunc secret()\n\nfunc Use() { secret() }\n",
+        ),
+        ("b/b.s", "TEXT ·b(SB), 0, $0\n\tJMP example·com∕app∕internal∕a·far(SB)\n"),
+    ]);
+    let of = |file: &str, name: &str| doubt(&root, file, name);
+    assert_eq!(of("main.go", "goSide"), "possibly called_by_other_code main.go:5");
+    assert_eq!(of("main.go", "addAll"), "possibly called_by_other_code main.go:10");
+    assert_eq!(of("main.go", "unused"), "no no_use_found -");
+    let a = "internal/a/a.go";
+    assert_eq!(of(a, "secret"), "possibly called_by_other_code b/b.go:5");
+    assert_eq!(of(a, "fromAsm"), "possibly called_by_other_code internal/a/a_amd64.s:5");
+    assert_eq!(of(a, "Enter"), "possibly called_by_other_code internal/a/a_amd64.s:3");
+    assert_eq!(of(a, "far"), "possibly called_by_other_code b/b.s:2");
+    assert_eq!(of(a, "offered"), "possibly called_by_other_code internal/a/a.go:13");
+    assert_eq!(of(a, "local"), "no no_use_found -");
+}
+
+#[test]
+fn a_plugin_is_for_somebody_else() {
+    let (_folder, root) = project(&[
+        ("plug/plug.go", "package main\n\nfunc New() {}\n\nfunc inner() {}\n"),
+        ("tool/tool.go", "package main\n\nfunc Run() {}\n\nfunc Gone() {}\n\nfunc main() {}\n"),
+        (
+            "host/host.go",
+            "package host\n\nimport \"plugin\"\n\nfunc Load(p *plugin.Plugin) { p.Lookup(\"Run\") }\n",
+        ),
+    ]);
+    assert_eq!(doubt(&root, "plug/plug.go", "New"), "unknown called_from_outside plug/plug.go:1");
+    assert_eq!(doubt(&root, "plug/plug.go", "inner"), "no no_use_found -");
+    assert_eq!(doubt(&root, "tool/tool.go", "Run"), "possibly named_in_text host/host.go:5");
+    assert_eq!(doubt(&root, "tool/tool.go", "Gone"), "no no_use_found -");
+}
+
+/// Nobody calls these in the code, and still they run.
+#[test]
+fn go_runs_some_functions_itself() {
+    let (_folder, root) = project(&[
+        ("main.go", "package main\n\nfunc init() {}\n\nfunc main() {}\n"),
+        (
+            "a_test.go",
+            "package main\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) {}\n\nfunc BenchmarkA(b *testing.B) {}\n",
+        ),
+    ]);
+    for (file, name) in [
+        ("main.go", "init"),
+        ("main.go", "main"),
+        ("a_test.go", "TestMain"),
+        ("a_test.go", "BenchmarkA"),
+    ] {
+        assert_eq!(doubt(&root, file, name), "not listed, certain: false", "{name}");
+    }
 }

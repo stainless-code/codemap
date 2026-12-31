@@ -542,6 +542,9 @@ fn check_with_gaps(
     let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
     found.gaps.extend(called_by_itself(db, project, &target_ids, callers)?);
     if !rows.is_empty() {
+        found.gaps.extend(go::with_other_versions(db, &target_ids)?);
+    }
+    if !rows.is_empty() {
         found.gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
     }
     check_callers(db, walk, rows, callers, found)

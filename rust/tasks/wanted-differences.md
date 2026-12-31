@@ -300,6 +300,8 @@ These can't reach the Rust program. Each entry names the Rust test for the same 
 
 ### src/application/run-index.test.ts
 
+- runCodemapIndex > rebuilds an on-disk older v41 index via --full: It puts today's indexes over a table of that time with the TypeScript code, and fails there, before codemap is asked. `way_back.rs` begins with a real index of 0.18.1.
+- runCodemapIndex > rebuilds an on-disk older v41 index via --files: The same.
 - runCodemapIndex > after a run > keeps no answer about own packages (failed: true): It lets a run fail with settings that the config doesn't allow. `a_row_that_the_schema_refuses_ends_the_run_and_keeps_the_index` in `apps/codemap/tests/runs.rs` checks a failed run.
 - runCodemapIndex > after a run > that failed, Git no longer reads the history: The same settings. Rust refuses them before Git starts.
 - runCodemapIndex > a reconcile failure does not mask the error that ended the run: It replaces two functions of the TypeScript code. No Rust test counts it.
