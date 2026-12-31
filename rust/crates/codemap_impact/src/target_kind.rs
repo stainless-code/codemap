@@ -50,6 +50,8 @@ pub(crate) struct NoFunction {
     pub(crate) what: &'static str,
     pub(crate) may_hold_function: bool,
     pub(crate) uses: Vec<Place>,
+    /// Where something gets all that is beside it.
+    pub(crate) unclear: Vec<Place>,
 }
 
 const KINDS: &str = "
@@ -89,10 +91,15 @@ pub(crate) fn read_no_function(
     let may_hold_function = kinds.iter().any(|(_, may_be_called)| *may_be_called);
     let uses: Vec<Place> = rows(db, &USES, [&targets], |row| Place::read(row, 0))?;
     let mut uses: IndexSet<_> = uses.into_iter().collect();
+    let mut unclear = Vec::new();
     if !may_hold_function {
         let through_modules = find_module_object_uses(db, target_ids)?;
         uses.extend(through_modules.uses.into_iter().map(|found| found.place));
+        if !matches!(&**first, "interface" | "type") {
+            unclear.extend(through_modules.unclear.into_iter().map(|found| found.place));
+            unclear.sort_by(Place::compare);
+        }
     }
     uses.sort_by(Place::compare);
-    Ok(Some(NoFunction { what, may_hold_function, uses: uses.into_iter().collect() }))
+    Ok(Some(NoFunction { what, may_hold_function, uses: uses.into_iter().collect(), unclear }))
 }

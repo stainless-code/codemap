@@ -1,4 +1,4 @@
-SELECT step.value ->> 'step' AS step, object.id
+SELECT step.value ->> 'step' AS step, object.id, s.id
 FROM json_each(?) step
 CROSS JOIN json_each(step.value, '$.ids') id
 CROSS JOIN symbols s ON s.id = id.value

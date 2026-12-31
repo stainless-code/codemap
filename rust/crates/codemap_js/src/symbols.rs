@@ -1,11 +1,13 @@
 //! Everything that a file declares.
 
+use indexmap::IndexMap;
 use oxc::allocator::{Address, UnstableAddress};
 use oxc::ast::ast::{
     AssignmentExpression, AssignmentOperator, Declaration, ExportDefaultDeclarationKind,
-    Expression, Function, FunctionType, MemberExpression, ObjectProperty, Program, PropertyKey,
-    PropertyKind, Statement, TSEnumDeclaration, TSEnumMemberName, TSInterfaceDeclaration, TSType,
-    TSTypeAliasDeclaration, VariableDeclaration, VariableDeclarationKind,
+    Expression, Function, FunctionType, MemberExpression, ObjectProperty, ObjectPropertyKind,
+    Program, PropertyKey, PropertyKind, Statement, TSEnumDeclaration, TSEnumMemberName,
+    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, VariableDeclaration,
+    VariableDeclarationKind,
 };
 use oxc::span::{GetSpan, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -15,7 +17,7 @@ use crate::components::Components;
 use crate::context::{Context, MemberKind, NamedFunction, columns};
 use crate::heritage::Child;
 use crate::modules::Modules;
-use crate::object_paths::{ObjectPaths, object_paths};
+use crate::object_paths::{ObjectPaths, literal_of, object_paths};
 use crate::patterns::{Owner, Pattern, plain_symbol};
 use crate::rows::{OwnerKind, ScopeKind, SymbolKind, SymbolRow};
 use crate::value_types::{aliased_type, constructed_by_interface, function_result, value_type_of};
@@ -277,6 +279,9 @@ impl<'a> Symbols<'a> {
                 let signature = cx.arena.alloc_concat_strs_array([kind.as_str(), " ", name]);
                 row.signature = self.modules.mark_declared(cx, declaration.declare, signature);
                 row.value = cx.literal_value(init);
+                if kind == SymbolKind::Const {
+                    row.members = init.and_then(|init| texts_in_object(cx, init));
+                }
                 let names = cx.names_here();
                 let value = init.and_then(|init| value_type_of(cx, init, names));
                 row.value_type = Pattern::Variable(variable).value_type(cx, names, value);
@@ -513,6 +518,35 @@ fn enum_members<'a>(cx: &Context<'a>, node: &'a TSEnumDeclaration<'a>) -> Option
     }
     json.push(']');
     Some(cx.keep(&json))
+}
+
+/// `const Keys = { Run: "run" }`, which code uses like an enum. In the same form,
+/// and only the texts that nothing behind them in the object replaces.
+fn texts_in_object<'a>(cx: &Context<'a>, value: &'a Expression<'a>) -> Option<&'a str> {
+    let mut texts: IndexMap<&str, Option<&str>> = IndexMap::new();
+    for property in &literal_of(cx, value)?.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            texts.clear();
+            continue;
+        };
+        let Some(name) = cx.member_name(&property.key, property.computed) else {
+            texts.clear();
+            continue;
+        };
+        let text = match unwrap_types(&property.value) {
+            Expression::StringLiteral(text) => Some(cx.string(text.value)),
+            _ => None,
+        };
+        texts.insert(name, text);
+    }
+    let texts: Vec<_> = texts
+        .into_iter()
+        .filter_map(|(name, text)| {
+            let (name, text) = (json_string(name), json_string(text?));
+            Some(format!("{{\"name\":{name},\"value\":{text}}}"))
+        })
+        .collect();
+    (!texts.is_empty()).then(|| cx.keep(&format!("[{}]", texts.join(","))))
 }
 
 pub(crate) fn json_string(text: &str) -> String {

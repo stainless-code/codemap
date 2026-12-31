@@ -16,6 +16,7 @@ unread_files AS MATERIALIZED (
       SELECT 1 FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
     )
     AND NOT EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
+    AND f.path NOT GLOB '*.test.*' AND f.path NOT GLOB '*.spec.*'
     -- `import("./types")` in a comment of JavaScript is no import to `dependencies`.
     AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
     AND f.language NOT IN ('python', 'go', 'rust')
@@ -113,27 +114,29 @@ taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   CROSS JOIN exports o ON o.file_path = w.module
   WHERE t.why IS NOT NULL
 ),
--- `import(path)`, and nobody knows the path.
+-- `import(path)`, and nobody knows the path. It can lead to files of its package.
 open_loads AS MATERIALIZED (
-  SELECT MIN(d.file_path || ':' || d.line_start) AS place
+  SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place,
+    ifnull((
+      SELECT substr(p.path, 1, length(p.path) - length('package.json'))
+      FROM files p
+      WHERE '/' || p.path GLOB '*/package.json'
+        AND substr(d.file_path, 1, length(p.path) - length('package.json'))
+          = substr(p.path, 1, length(p.path) - length('package.json'))
+      ORDER BY length(p.path) DESC
+      LIMIT 1
+    ), '') AS folder
   FROM dynamic_imports d
   CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
   WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
     AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+  GROUP BY d.file_path
 ),
 -- What the file with such a load then takes from any object: `loaded.serve`.
 asked_for AS MATERIALIZED (
-  SELECT r.name, MIN(l.place) AS place
-  FROM (
-    SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place
-    FROM dynamic_imports d
-    CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
-    WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
-      AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
-    GROUP BY d.file_path
-  ) l
+  SELECT DISTINCT r.name, l.folder, l.place
+  FROM open_loads l
   CROSS JOIN "references" r ON r.file_path = l.file_path AND r.kind = 'member'
-  GROUP BY r.name
 ),
 -- A call of a name that leads nowhere.
 open_calls AS MATERIALIZED (
@@ -244,12 +247,20 @@ judged AS MATERIALIZED (
       ELSE 'no_use_found'
     END AS why
   FROM (
-    SELECT uncalled.*, asked_for.place AS asked_at, open_loads.place AS open_load,
+    SELECT uncalled.*,
+      (
+        SELECT MIN(a.place) FROM asked_for a
+        WHERE a.name = uncalled.name AND substr(uncalled.file_path, 1, length(a.folder)) = a.folder
+      ) AS asked_at,
+      (
+        SELECT MIN(l.place) FROM open_loads l
+        WHERE substr(uncalled.file_path, 1, length(l.folder)) = l.folder
+      ) AS open_load,
       -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
       COUNT(*) OVER (
         PARTITION BY uncalled.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
-    FROM uncalled CROSS JOIN open_loads LEFT JOIN asked_for ON asked_for.name = uncalled.name
+    FROM uncalled
     WHERE outside IS NULL OR outside > '1'
   )
 ),

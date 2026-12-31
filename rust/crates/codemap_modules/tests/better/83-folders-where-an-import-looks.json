@@ -1,0 +1,14 @@
+{
+  "package_entries": [
+    ["package.json","r",0,"package",null,null],
+    ["packages/dep/package.json","dep",0,"export",".","packages/dep/lib/main.js"],
+    ["packages/dep/package.json","dep",0,"package",null,null],
+    ["packages/one/package.json","one",0,"export",".","packages/one/src/index.ts"],
+    ["packages/one/package.json","one",0,"export","./index","packages/one/src/index.ts"],
+    ["packages/one/package.json","one",0,"export","./package.json","packages/one/package.json"],
+    ["packages/one/package.json","one",0,"export","./tsconfig.json","packages/one/tsconfig.json"],
+    ["packages/one/package.json","one",0,"package",null,null],
+    ["src/dir/package.json","dir",0,"export",".","src/dir/src/index.ts"],
+    ["src/dir/package.json","dir",0,"package",null,null]
+  ]
+}

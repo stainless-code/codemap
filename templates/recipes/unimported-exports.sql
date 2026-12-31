@@ -75,6 +75,16 @@ passed_on AS MATERIALIZED (
         )
     )
 ),
+-- The `helper.d.ts` beside a `helper.js`.
+declarations(path, script) AS MATERIALIZED (
+  SELECT d.path, s.path
+  FROM files d
+  CROSS JOIN files s ON s.path IN (
+    substr(d.path, 1, length(d.path) - 5) || '.js', substr(d.path, 1, length(d.path) - 5) || '.jsx',
+    substr(d.path, 1, length(d.path) - 6) || '.mjs', substr(d.path, 1, length(d.path) - 6) || '.cjs'
+  )
+  WHERE d.path GLOB '*.d.ts' OR d.path GLOB '*.d.[mc]ts'
+),
 -- Nobody imports them. What loads such a file by its name can read all of it,
 -- except that a test tool reads nothing.
 unread_files AS MATERIALIZED (
@@ -83,8 +93,12 @@ unread_files AS MATERIALIZED (
       SELECT 1 FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
     )
     AND NOT EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
+    AND f.path NOT GLOB '*.test.*' AND f.path NOT GLOB '*.spec.*'
     -- `import("./types")` in a comment of JavaScript is no import to `dependencies`.
     AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
+    AND f.path NOT IN (
+      SELECT d.path FROM declarations d CROSS JOIN dependencies i ON i.to_path = d.script
+    )
     AND f.path NOT IN (SELECT path FROM other_languages)
 ),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
@@ -186,6 +200,9 @@ reads(path, name, reader, place) AS (
     AND file_path NOT IN (SELECT path FROM other_languages)
   GROUP BY re_export_resolved_path, re_export_imported_name
   UNION
+  SELECT d.path, r.name, r.reader, r.place
+  FROM reads r CROSS JOIN declarations d ON d.script = r.path
+  UNION
   SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r
   CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = r.name
@@ -237,6 +254,7 @@ unimported AS (
     e.is_default,
     e.re_export_source,
     e.is_re_export,
+    e.is_type_only,
     COALESCE(e.re_export_imported_name, e.name) AS local_name,
     d.exported_by,
     CASE substr(d.unclear, 1, 1) WHEN '1' THEN 'component' WHEN '2' THEN 'whole object' WHEN '3' THEN 'passed on' END
@@ -265,27 +283,29 @@ computed_paths AS MATERIALIZED (
   FROM dynamic_imports
   WHERE source_kind IN ('template', 'expression', 'pattern')
 ),
--- `import(path)`, and nobody knows the path.
+-- `import(path)`, and nobody knows the path. It can lead to files of its package.
 open_loads AS MATERIALIZED (
-  SELECT MIN(d.file_path || ':' || d.line_start) AS place
+  SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place,
+    ifnull((
+      SELECT substr(p.path, 1, length(p.path) - length('package.json'))
+      FROM files p
+      WHERE '/' || p.path GLOB '*/package.json'
+        AND substr(d.file_path, 1, length(p.path) - length('package.json'))
+          = substr(p.path, 1, length(p.path) - length('package.json'))
+      ORDER BY length(p.path) DESC
+      LIMIT 1
+    ), '') AS folder
   FROM dynamic_imports d
   CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
   WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
     AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+  GROUP BY d.file_path
 ),
 -- What the file with such a load then takes from any object: `loaded.serve`.
 asked_for AS MATERIALIZED (
-  SELECT r.name, MIN(l.place) AS place
-  FROM (
-    SELECT d.file_path, MIN(d.file_path || ':' || d.line_start) AS place
-    FROM dynamic_imports d
-    CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
-    WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
-      AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
-    GROUP BY d.file_path
-  ) l
+  SELECT DISTINCT r.name, l.folder, l.place
+  FROM open_loads l
   CROSS JOIN "references" r ON r.file_path = l.file_path AND r.kind = 'member'
-  GROUP BY r.name
 ),
 marked AS MATERIALIZED (
   SELECT
@@ -332,17 +352,26 @@ judged AS MATERIALIZED (
       WHEN uncertain IS NOT NULL THEN uncertain_why
       WHEN file_path IN (SELECT path FROM unread_files) THEN 'file_not_imported'
       WHEN unclear_reader = 'passed on' THEN 'passed_on'
-      WHEN (same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL) AND is_re_export = 0 THEN 'loaded_by_computed_name'
+      WHEN (same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL) AND is_re_export = 0 AND is_type_only = 0
+      THEN 'loaded_by_computed_name'
       WHEN own_use THEN 'only_in_own_file'
       ELSE 'no_use_found'
     END AS why
   FROM (
-    SELECT marked.*, asked_for.place AS asked_at, open_loads.place AS open_load,
+    SELECT marked.*,
+      (
+        SELECT MIN(a.place) FROM asked_for a
+        WHERE a.name = marked.name AND substr(marked.file_path, 1, length(a.folder)) = a.folder
+      ) AS asked_at,
+      (
+        SELECT MIN(l.place) FROM open_loads l
+        WHERE substr(marked.file_path, 1, length(l.folder)) = l.folder
+      ) AS open_load,
       -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
       COUNT(*) OVER (
         PARTITION BY marked.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
-    FROM marked CROSS JOIN open_loads LEFT JOIN asked_for ON asked_for.name = marked.name
+    FROM marked
   )
 ),
 ranked AS MATERIALIZED (
