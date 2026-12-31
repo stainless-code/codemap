@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `dbFilePath` of `Snapshotter` (server/etcdserver/api/snap/db.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Snapshotter.dbFilePath",
+      "--in",
+      "server/etcdserver/api/snap/db.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "server/etcdserver/api/snap/db.go#Snapshotter.DBFilePath",
+    "server/etcdserver/api/snap/db.go#Snapshotter.SaveDBFrom",
+    "server/etcdserver/api/snap/db_test.go#TestSaveDBFromSyncsDirectory"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

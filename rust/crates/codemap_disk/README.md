@@ -31,6 +31,8 @@ For each path that somebody asked for, also if nothing was there: the disk, the 
 
 `ctime` is what catches a program that sets the old time again, and a change through another name of the same file.
 
+`Remembered::to_bytes` is the same for a file. The newest files are compared first, because people edit the same ones again and again.
+
 ## When it is sure
 
 Two changes in a row can have the same time: on ext4 the clock only moves every 4 ms. So `Clock::read` writes a small file right before the look, and only what is **older** than that file counts. Then whatever changes later has another time, however slow the clock is, and nothing has changed while somebody was looking. Right after an edit nobody can be sure, so the next question looks once more.

@@ -1,0 +1,28 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in exporters/otlp/otlpmetric/otlpmetricgrpc/internal/x/observ.go reach? Go builds and tests whole packages, so all of each package that has this one in it.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "affected",
+      "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/x/observ.go",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/client_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/compressor_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/example_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/exporter_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/observ/instrumentation_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/observ/target_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/internal/x/x_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/selfobservability_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/shutdown_internal_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/shutdown_test.go",
+    "exporters/otlp/otlpmetric/otlpmetricgrpc/version_test.go"
+  ],
+  "found": "Go's list of packages (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

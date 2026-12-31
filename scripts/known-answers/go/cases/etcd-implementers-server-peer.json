@@ -1,0 +1,23 @@
+{
+  "kind": "implementers",
+  "question": "Which types of the project have all methods of the interface `ServerPeer` (server/etcdserver/server.go), themselves or through a pointer, with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=ServerPeer,file_path=server/etcdserver/server.go,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "server/etcdserver/adapters.go#serverVersionAdapter",
+    "server/etcdserver/corrupt.go#hasherAdapter",
+    "server/etcdserver/server.go#EtcdServer"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, types.Implements",
+  "with_tests": true
+}

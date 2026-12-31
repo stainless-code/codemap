@@ -61,8 +61,9 @@ struct FileMembers {
 
 /// One `extends` or `implements`.
 struct Heritage {
-    /// The first name of the clause. Whoever reads the row depends on it.
-    written: Name,
+    /// What an import can name of the clause: `a` in `a.B`, and also `a.b` in
+    /// `a.b.C` in Python. Whoever reads the row depends on it.
+    written: Vec<Name>,
     is_extends: bool,
     base: Option<Owner>,
 }
@@ -258,11 +259,12 @@ impl<'a> ClassMembers<'a> {
             let mut of_file: FxHashMap<u32, Vec<Heritage>> = FxHashMap::default();
             let mut rows = self.heritage_rows.query([self.texts.path(owner.file)])?;
             while let Some(row) = rows.next()? {
-                let written = row.text(1)?.split('.').next().unwrap_or_default();
+                let written = row.text(1)?;
+                let ends = written.match_indices('.').map(|(end, _)| end).chain([written.len()]);
                 let file = row.optional_file(2, self.texts)?;
                 let scope: Option<u32> = row.get(3)?;
                 of_file.entry(row.get(4)?).or_default().push(Heritage {
-                    written: self.texts.name(written),
+                    written: ends.map(|end| self.texts.name(&written[..end])).collect(),
                     is_extends: row.get(0)?,
                     base: file.zip(scope).map(|(file, scope)| Owner { file, scope }),
                 });
@@ -271,8 +273,8 @@ impl<'a> ClassMembers<'a> {
             self.heritage.insert(owner.file, of_file);
         }
         let heritage = self.heritage[&owner.file].get(&owner.scope).cloned().unwrap_or_default();
-        for row in &*heritage {
-            self.reads.add_name(self.index, owner.file, row.written);
+        for &name in heritage.iter().flat_map(|row| &row.written) {
+            self.reads.add_name(self.index, owner.file, name);
         }
         Ok(heritage)
     }

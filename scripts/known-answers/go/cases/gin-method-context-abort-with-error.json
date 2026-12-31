@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `AbortWithError` of `Context` (context.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Context.AbortWithError",
+      "--in",
+      "context.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "context.go#Context.BindUri",
+    "context.go#Context.MustBindWith",
+    "context.go#Context.Negotiate",
+    "context_test.go#TestContextAbortWithError",
+    "logger_test.go#TestErrorLogger",
+    "middleware_test.go#TestMiddlewareFailHandlersChain"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}

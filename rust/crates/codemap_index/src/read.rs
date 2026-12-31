@@ -16,7 +16,7 @@ use crate::languages::{Extracted, SourceFile, add_failure, language_of};
 use crate::now;
 use crate::pool::Work;
 use crate::python::PythonProject;
-use crate::rows::{add_markers, add_suppressions};
+use crate::rows::{add_loads, add_markers, add_suppressions};
 
 /// The longest text that JavaScript can hold.
 const MAX_LENGTH: u64 = 0x1fff_ffe8;
@@ -148,6 +148,9 @@ pub(crate) fn read(
         let markers = extracted.markers.unwrap_or_else(|| markers(&source));
         add_markers(&mut rows, place, &markers);
         add_suppressions(&mut rows, place, &suppressions(&source));
+    }
+    if !is_given_up {
+        add_loads(&mut rows, path, &source);
     }
     let clone_tokens = extracted.clone_tokens.map(|tokens| (content_hash, tokens));
     Ok(Content { rows, clone_tokens, failure: extracted.failure, took: started.elapsed() })

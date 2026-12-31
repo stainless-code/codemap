@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in client/v3/leasing/txn.go reach? Go builds and tests whole packages, so all of each package that has this one in it.",
+  "project": "etcd",
+  "ask": {
+    "codemap": ["affected", "client/v3/leasing/txn.go", "--json"]
+  },
+  "unit": "files",
+  "answer": [
+    "client/v3/leasing/util_test.go",
+    "server/etcdmain/config_test.go",
+    "server/etcdmain/grpc_proxy_logger_test.go",
+    "tests/integration/clientv3/lease/lease_test.go",
+    "tests/integration/clientv3/lease/leasing_test.go",
+    "tests/integration/clientv3/lease/main_test.go"
+  ],
+  "found": "Go's list of packages (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

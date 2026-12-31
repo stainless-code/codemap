@@ -348,6 +348,20 @@ CREATE TABLE IF NOT EXISTS files (
       type_taken TEXT
     ) STRICT;
 
+    -- What a file loads without an import, as its own text says it. Which file a
+    -- target means is asked anew each time. Only the version in Rust fills it.
+    CREATE TABLE IF NOT EXISTS file_loads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN (
+        'path','program-path','word','mock','setup','alias','condition','unknown'
+      )),
+      name TEXT,
+      target TEXT NOT NULL,
+      condition TEXT,
+      line_start INTEGER
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS jsx_elements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,

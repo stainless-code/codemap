@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls `StringToBytes` (internal/bytesconv/bytesconv.go), with tests and in files for any system?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "StringToBytes",
+      "--in",
+      "internal/bytesconv/bytesconv.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "auth.go#authPairs.searchCredential",
+    "auth.go#authorizationHeader",
+    "binding/form_mapping.go#setWithProperType",
+    "internal/bytesconv/bytesconv_test.go#BenchmarkBytesConvStrToBytes",
+    "internal/bytesconv/bytesconv_test.go#TestStringToBytes",
+    "internal/bytesconv/bytesconv_test.go#TestStringToBytesEmpty",
+    "render/json.go#JsonpJSON.Render",
+    "render/json.go#SecureJSON.Render",
+    "render/text.go#WriteString"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}
