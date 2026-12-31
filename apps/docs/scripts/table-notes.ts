@@ -357,6 +357,11 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         holds:
           "The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.",
       },
+      kept_import_files: {
+        holds:
+          "Python files whose unused imports may stay, because the settings of a linter say so. Codemap fills it when a question reads it.",
+        columns: { said_in: "The file with those settings" },
+      },
       uncertain_uses: {
         holds:
           "Python code that nothing uses, but that a decorator or a framework may still call, with the reason. Codemap fills it when a question reads it.",

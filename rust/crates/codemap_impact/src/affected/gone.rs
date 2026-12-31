@@ -108,7 +108,7 @@ pub fn find_gone_files(
     for (importer, name) in rows(db, PATCHED, [], |row| Ok((row.get(0)?, row.get(1)?)))? {
         let (importer, name): (String, String) = (importer, name);
         for path in &gone {
-            if modules.python_name_was_in(&importer, &name, path) {
+            if modules.name_was_in(&importer, &name, path) {
                 add(path, importer.clone());
             }
         }

@@ -161,14 +161,14 @@ impl Modules {
 
     /// The folders where the full name of a module begins for this file, the first
     /// one first.
-    pub fn python_starts(&self, file: &str) -> Vec<String> {
-        self.resolver.python.as_ref().map_or_else(Vec::new, |python| python.starts(file))
+    pub fn module_starts(&self, file: &str) -> Vec<String> {
+        self.resolver.language_of(file).map_or_else(Vec::new, |modules| modules.starts(file))
     }
 
     /// Whether `name`, such as `app.tasks.send` or `app.tasks:Send`, would have
     /// been in the file `gone`.
-    pub fn python_name_was_in(&self, file: &str, name: &str, gone: &str) -> bool {
-        modules_in(name).any(|module| self.python_module_was_in(file, module, gone))
+    pub fn name_was_in(&self, file: &str, name: &str, gone: &str) -> bool {
+        modules_in(name).any(|module| self.module_was_in(file, module, gone))
     }
 
     /// Whether an import that leads to no file belongs to a library.
