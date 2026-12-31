@@ -2,8 +2,8 @@
 
 use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion,
-    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore,
-    find_impact, nothing_affected, trace,
+    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, concerns_packages,
+    explore, find_impact, nothing_affected, trace,
 };
 use codemap_index::{Need, count_files};
 use codemap_project::paths;
@@ -153,6 +153,7 @@ pub(super) fn answer_affected(
     let AffectedArgs { paths, changed_since, test_glob, max_depth, test_glob_only } = read(args)?;
     let config = &call.config;
     let are_typed = paths.is_some();
+    let since = if are_typed { None } else { changed_since.as_deref() };
     let written = match paths {
         Some(paths) => paths,
         None => files_changed_since(changed_since.as_deref().unwrap_or("HEAD"), config)
@@ -177,7 +178,11 @@ pub(super) fn answer_affected(
         ));
     } else {
         let need = Need { reader: "codemap affected", churn: false, no_update: false };
-        server.index.open_imports(config, &need, call)?
+        if concerns_packages(&changed) {
+            server.index.open(config, &need, call)?
+        } else {
+            server.index.open_imports(config, &need, call)?
+        }
     };
     let project = AffectedProject {
         root: &config.root,
@@ -185,7 +190,7 @@ pub(super) fn answer_affected(
         test_reads: &config.test_reads,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
-    let question = AffectedQuestion { changed: &changed, are_typed, filter, max_depth };
+    let question = AffectedQuestion { changed: &changed, are_typed, filter, since, max_depth };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
     Ok(answer_of_affected(found).with(open))
 }

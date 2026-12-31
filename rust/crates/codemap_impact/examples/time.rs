@@ -127,6 +127,7 @@ impl Question {
                     changed,
                     are_typed: false,
                     filter,
+                    since: None,
                     max_depth: self.max_depth,
                 };
                 serde_json::to_string(&affected(db, &project, &question)?)?

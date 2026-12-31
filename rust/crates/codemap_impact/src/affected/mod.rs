@@ -3,6 +3,7 @@
 mod gone;
 mod known;
 mod test_reads;
+mod updates;
 mod walk;
 
 use std::path::Path;
@@ -25,6 +26,8 @@ use crate::sql::has_rows;
 use crate::words::{by_count, count};
 use crate::{Problem, glob, in_snapshot};
 pub use gone::{GoneFiles, find_gone_files};
+use updates::Updates;
+pub use updates::{PackageUpdate, concerns_packages};
 pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_with_packages};
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
@@ -69,6 +72,9 @@ pub struct AffectedQuestion<'a> {
     /// Whether somebody wrote the paths, who can mistype one. Those from Git are
     /// right.
     pub are_typed: bool,
+    /// The commit where the change starts, if somebody named one. Packages are
+    /// compared with it.
+    pub since: Option<&'a str>,
     /// How many imports to follow. The default is 50.
     pub max_depth: Option<u32>,
 }
@@ -121,6 +127,9 @@ pub struct AffectedSummary {
     pub max_depth_reached: u32,
     pub terminated_by: AffectedEnd,
     pub coverage: AffectedCoverage,
+    /// What a changed lock file or `package.json` brings.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub package_updates: Vec<PackageUpdate>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
 }
@@ -226,6 +235,7 @@ pub fn nothing_affected(root: &Path, test_reads: &[TestReads], indexed_files: us
             max_depth_reached: 0,
             terminated_by: AffectedEnd::Exhausted,
             coverage: AffectedCoverage::full(indexed_files),
+            package_updates: Vec::new(),
             warnings: assessment.warnings,
         },
     }
@@ -260,6 +270,10 @@ fn answer(
     let unfollowed = Unfollowed::among(db, changed.iter().map(String::as_str))?;
     let mut gone = find_gone_files(db, root, modules, changed)?;
     gone.add_unindexed(db, modules, changed)?;
+    let updates = updates::find(db, project, question)?;
+    for (path, files) in &updates.importers {
+        gone.importers.entry(path.clone()).or_default().extend(files.iter().cloned());
+    }
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
     let walk = Walk::along(db, project, question, &gone, max_depth)?;
@@ -282,6 +296,7 @@ fn answer(
 
     let mut open_ends = open_ends(&gone.unmappable, &walk.unreadable);
     open_ends.extend(possible_loads(&walk.possible_loads));
+    open_ends.extend(updates.open_ends.iter().cloned());
     open_ends.extend(unfollowed.as_ref().map(|files| {
         format!(
             "codemap affected: nothing follows the imports in {files} of this change yet, so tests that concern {} may be missing.",
@@ -305,6 +320,7 @@ fn answer(
             AffectedEnd::Unresolved
         },
         coverage: AffectedCoverage::full(indexed_files),
+        package_updates: updates.packages.clone(),
         warnings: open_ends.into_iter().chain(doubt).chain(reads.warnings).collect(),
     };
     Ok(Affected {
@@ -315,6 +331,7 @@ fn answer(
             filter,
             cut_at: walk.is_cut.then_some(max_depth),
             unfollowed: if is_all_unfollowed { unfollowed } else { None },
+            updates: &updates,
         }
         .to_string(),
         actions: if matches.is_empty() { Vec::new() } else { vec![RUN_TESTS] },
@@ -515,6 +532,7 @@ struct Description<'a> {
     cut_at: Option<u32>,
     /// If the change is only about them.
     unfollowed: Option<Unfollowed>,
+    updates: &'a Updates,
 }
 
 impl std::fmt::Display for Description<'_> {
@@ -522,11 +540,26 @@ impl std::fmt::Display for Description<'_> {
         let changed_tests = self.linked.iter().filter(|test| test.impact_depth == 0).count();
         let importing = self.linked.len() - changed_tests;
         let by_package = self.linked.iter().filter(|test| test.package_fallback.is_some()).count();
+        let updates = self.updates;
         let what = match self.changed {
+            _ if updates.is_all && !updates.packages.is_empty() => {
+                by_count(updates.packages.len(), "it", "one of them").to_owned()
+            }
+            many if !updates.packages.is_empty() => {
+                format!("one of the {} changed files or of the updated packages", many.len())
+            }
             [one] => format!("`{one}`"),
             many => format!("one of the {} changed files", many.len()),
         };
-        let mut sentences = Vec::new();
+        let mut sentences = updates.said.clone();
+        // Then "no test file imports it" would look like an answer.
+        if updates.is_all && updates.packages.is_empty() && self.linked.is_empty() {
+            if self.added_by_reads > 0 {
+                let tests = count(self.added_by_reads, "test file");
+                sentences.push(format!("The setting `testReads` adds {tests}."));
+            }
+            return formatter.write_str(&sentences.join(" "));
+        }
         if changed_tests > 0 {
             let are = by_count(changed_tests, "is a test file itself", "are test files themselves");
             sentences.push(format!("{} {are}.", count(changed_tests, "changed file")));

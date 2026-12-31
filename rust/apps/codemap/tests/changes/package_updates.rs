@@ -1,0 +1,164 @@
+//! What an update of a package reaches: `affected` on a lock file or a
+//! `package.json`.
+
+use std::fs;
+
+use serde_json::{Value, json};
+
+use crate::repository::{Answer, Project};
+
+const MANIFEST: &str = r#"{
+  "name": "shop",
+  "scripts": { "build": "bundler src", "test": "runner" },
+  "dependencies": { "cart": "^1.0.0", "money": "^1.0.0", "silent": "1" },
+  "devDependencies": { "bundler": "1" }
+}"#;
+
+/// `cart` needs `deep`, and `money` nothing.
+fn lock(versions: &[(&str, &str)]) -> String {
+    let version = |name: &str| {
+        versions.iter().find(|(one, _)| *one == name).map_or("1.0.0", |(_, version)| version)
+    };
+    let mut packages = json!({ "": serde_json::from_str::<Value>(MANIFEST).unwrap() });
+    for name in ["bundler", "cart", "deep", "money", "silent"] {
+        let needs = if name == "cart" { json!({ "deep": "^1" }) } else { json!({}) };
+        let package = json!({ "version": version(name), "dependencies": needs });
+        packages[format!("node_modules/{name}")] = package;
+    }
+    json!({ "lockfileVersion": 3, "packages": packages }).to_string()
+}
+
+fn project() -> Project {
+    Project::new(&[
+        ("package.json", MANIFEST),
+        ("package-lock.json", &lock(&[])),
+        ("src/cart.ts", "import { sum } from \"cart/sum\";\nexport const total = sum;\n"),
+        ("src/shop.ts", "export { total } from \"./cart\";\n"),
+        ("src/shop.test.ts", "import { total } from \"./shop\";\nit(\"sums\", () => total);\n"),
+        ("src/money.test.ts", "import { euro } from \"money\";\nit(\"counts\", () => euro);\n"),
+        ("src/other.test.ts", "it(\"is alone\", () => 1);\n"),
+    ])
+}
+
+#[track_caller]
+fn has(answer: &Answer, parts: &[&str]) {
+    for part in parts {
+        assert!(answer.notes.contains(part), "no {part:?} in\n{}", answer.notes);
+    }
+}
+
+#[track_caller]
+fn ends(project: &Project, args: &[&str], end: &str) {
+    let answer = project.codemap(&[&["affected"], args, &["--json", "--with-summary"]].concat());
+    let end = format!("\"terminated_by\":\"{end}\"");
+    assert!(answer.out.contains(&end), "no {end} in {}", answer.out);
+}
+
+#[test]
+fn an_update_reaches_the_tests_behind_its_imports() {
+    let project = project();
+    project.write(&[("package-lock.json", &lock(&[("money", "1.1.0")]))]);
+    for args in [&["package-lock.json"][..], &[]] {
+        let answer = project.codemap(&[&["affected"], args].concat());
+        assert_eq!(answer.out, "src/money.test.ts\t(depth 1)\n");
+        has(&answer, &["`money` 1.0.0 → 1.1.0", "than HEAD", "1 test file imports it"]);
+        ends(&project, args, "exhausted");
+    }
+}
+
+#[test]
+fn a_package_counts_for_the_one_that_needs_it() {
+    let project = project();
+    project.write(&[("package-lock.json", &lock(&[("deep", "1.0.1")]))]);
+    let answer = project.codemap(&["affected", "package-lock.json"]);
+    assert_eq!(answer.out, "src/shop.test.ts\t(depth 3)\n");
+    has(&answer, &["`cart` through deep 1.0.0 → 1.0.1"]);
+    let json = project.codemap(&["affected", "--json", "--with-summary"]).out;
+    let update = r#""package_updates":[{"package":"cart","folder":".","before":"1.0.0","after":"1.0.0","through":["deep 1.0.0 → 1.0.1"],"import_files":1}]"#;
+    assert!(json.contains(update), "{json}");
+}
+
+#[test]
+fn what_nobody_can_know_leaves_the_answer_open() {
+    let project = project();
+    for (name, parts) in [
+        ("bundler", ["`bundler`, for example package.json:3", "run all tests"]),
+        ("silent", ["imports or names `silent`", "Types and plugins"]),
+    ] {
+        project.write(&[("package-lock.json", &lock(&[(name, "2.0.0")]))]);
+        has(&project.codemap(&["affected", "package-lock.json"]), &parts);
+        ends(&project, &["package-lock.json"], "unresolved");
+    }
+}
+
+#[test]
+fn a_lock_file_that_cannot_be_read_is_never_no_test() {
+    let project = project();
+    project.write(&[("bun.lockb", "binary"), ("web/yarn.lock", "# yarn lockfile v1\n")]);
+    for (path, reason) in [("bun.lockb", "only Bun reads"), ("web/yarn.lock", "no older version")] {
+        let answer = project.codemap(&["affected", path]);
+        has(&answer, &["can't tell which packages", reason, "run all tests"]);
+        assert!(!answer.notes.contains("No test file"), "{}", answer.notes);
+        ends(&project, &[path], "unresolved");
+    }
+    fs::remove_file(project.root.join("package-lock.json")).unwrap();
+    has(&project.codemap(&["affected", "package-lock.json"]), &["it is gone", "run all tests"]);
+}
+
+#[test]
+fn the_same_packages_change_nothing() {
+    let project = project();
+    project.write(&[("package-lock.json", &format!("{}\n", lock(&[])))]);
+    let answer = project.codemap(&["affected"]);
+    has(&answer, &["brings the same packages as in HEAD"]);
+    ends(&project, &[], "exhausted");
+}
+
+/// With a clean checkout, somebody asks about the last update.
+#[test]
+fn it_is_compared_with_the_commit_before() {
+    let project = project();
+    project.write(&[("package-lock.json", &lock(&[("money", "1.1.0")]))]);
+    project.commit();
+    project.write(&[("src/new.ts", "export {};\n")]);
+    project.commit();
+    assert_eq!(project.affected(&["package-lock.json"]), ["src/money.test.ts"]);
+    assert_eq!(project.affected(&["--changed-since", "HEAD~2"]), ["src/money.test.ts"]);
+    let nothing: [&str; 0] = [];
+    assert_eq!(project.affected(&["--changed-since", "HEAD~1"]), nothing);
+}
+
+/// Each folder can have a package in its own version.
+#[test]
+fn the_nearest_manifest_decides_who_gets_an_update() {
+    let manifest = r#"{ "dependencies": { "money": "^1.0.0" } }"#;
+    let lock = |version: &str| {
+        format!(
+            "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      money:\n        specifier: ^1.0.0\n        version: 1.0.0\n\n  packages/app:\n    dependencies:\n      money:\n        specifier: ^1.0.0\n        version: {version}\n\npackages:\n\n  money@1.0.0: {{}}\n\n  money@{version}: {{}}\n\nsnapshots:\n\n  money@1.0.0: {{}}\n\n  money@{version}: {{}}\n"
+        )
+    };
+    let test = "import \"money\";\nit(\"counts\", () => 1);\n";
+    let project = Project::new(&[
+        ("package.json", manifest),
+        ("packages/app/package.json", manifest),
+        ("pnpm-lock.yaml", &lock("1.0.1")),
+        ("a.test.ts", test),
+        ("packages/app/src/b.test.ts", test),
+    ]);
+    project.write(&[("pnpm-lock.yaml", &lock("1.2.0"))]);
+    assert_eq!(project.affected(&[]), ["packages/app/src/b.test.ts"]);
+}
+
+#[test]
+fn a_changed_manifest_counts_too() {
+    let project = project();
+    project
+        .write(&[("package.json", &MANIFEST.replace(r#""money": "^1.0.0""#, r#""money": "2""#))]);
+    let answer = project.codemap(&["affected", "package.json"]);
+    assert_eq!(answer.out, "src/money.test.ts\t(depth 1)\n");
+    has(&answer, &["`money` ^1.0.0 → 2"]);
+
+    project.write(&[("package.json", &MANIFEST.replace("bundler src", "bundler lib"))]);
+    has(&project.codemap(&["affected", "package.json"]), &["another `scripts`"]);
+    ends(&project, &["package.json"], "unresolved");
+}
