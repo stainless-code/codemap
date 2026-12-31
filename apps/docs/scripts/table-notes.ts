@@ -286,7 +286,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
     tables: {
       css_variables: {
         holds: "Custom properties such as `--blue-50`.",
-        columns: { scope: "`:root`, `@theme` or the selector" },
+        columns: { scope: "`@theme`, or `:root` for every other place" },
       },
       css_classes: {
         holds: "Class names.",

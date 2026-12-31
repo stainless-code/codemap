@@ -257,7 +257,7 @@ fn files_that_change_and_no_test_reaches_come_first() {
     project.run(codemap, &["--full"]);
     let ask = ["query", "--json", "--recipe", "files-by-untested-churn"];
     let (rows, notes) = project.run(codemap, &ask);
-    assert_eq!(rows.trim(), "[]");
+    assert_eq!(rows.trim_ascii(), "[]");
     assert!(notes.contains("No coverage data is loaded") && !notes.contains("ranked"), "{notes}");
 
     let record = |file: &str, hits: [u8; 3]| {
