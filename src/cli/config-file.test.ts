@@ -70,8 +70,8 @@ it("is byte for byte the same after each command", () => {
   }
 }, 120_000);
 
-const SETTINGS =
-  "The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.";
+const GO_IN_RUST = process.env["CODEMAP_IN_RUST"] ? " go," : "";
+const SETTINGS = `The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency,${GO_IN_RUST} testReads, entryFiles, churn, apply, boundaries, rules, $schema.`;
 
 it("may name a JSON schema for the editor", () => {
   const root = project({ [JSON_FILE]: '{ "$schema": "./codemap.json" }' });
