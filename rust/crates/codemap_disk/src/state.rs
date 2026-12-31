@@ -136,6 +136,14 @@ impl Remembered {
             return None;
         }
         let is_old = |state: &State| clock.is_after(state);
+        let is_still = |folder: &PathBuf| {
+            let place = Place::now(folder, true);
+            place.own.is_some_and(|own| clock.is_after(&own))
+                && place.target.is_none_or(|target| clock.is_after(&target))
+        };
+        if !notes.still.iter().all(is_still) {
+            return None;
+        }
         let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Was)> = notes.paths.into_iter().collect();
         notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));

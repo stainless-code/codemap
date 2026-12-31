@@ -26,6 +26,8 @@ pub struct Notes {
     paths: FxHashMap<PathBuf, Was>,
     is_doubtful: bool,
     has_left_out: bool,
+    /// Folders that nobody may have changed during the look.
+    still: Vec<PathBuf>,
 }
 
 /// Whether something was there.
@@ -58,6 +60,7 @@ pub fn add(notes: Notes) {
         if let Some(open) = open {
             open.is_doubtful |= notes.is_doubtful;
             open.has_left_out |= notes.has_left_out;
+            open.still.extend(notes.still);
             #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
             for (path, was) in notes.paths {
                 open.note(path, was);
@@ -74,6 +77,18 @@ pub fn doubt() {
             open.is_doubtful = true;
         }
     });
+}
+
+/// No name in the folder may come or go during the look. Whatever happens in it later
+/// doesn't matter. Gives whether there is one.
+pub fn stays_still(folder: &Path) -> bool {
+    let is_there = fs::metadata(folder).is_ok_and(|found| found.is_dir());
+    OPEN.with_borrow_mut(|open| {
+        if let Some(open) = open.as_mut().filter(|_| is_there) {
+            open.still.push(folder.to_owned());
+        }
+    });
+    is_there
 }
 
 /// There are files that the look doesn't depend on, but maybe somebody else. See
