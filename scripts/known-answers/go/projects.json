@@ -1,0 +1,34 @@
+{
+  "cobra": {
+    "url": "https://github.com/spf13/cobra.git",
+    "commit": "7e347144575b042e329f09a3d14110197f6d293a"
+  },
+  "gin": {
+    "url": "https://github.com/gin-gonic/gin.git",
+    "commit": "83c3daf63456e7c05774e27678c345cad2f11a8d"
+  },
+  "prometheus": {
+    "url": "https://github.com/prometheus/prometheus.git",
+    "commit": "4b63a2068d41021cbf1f57fed9f39d8f4a1f4d60"
+  },
+  "hugo": {
+    "url": "https://github.com/gohugoio/hugo.git",
+    "commit": "d08855cd6650a8efb88365317b5657929e6d4952"
+  },
+  "fzf": {
+    "url": "https://github.com/junegunn/fzf.git",
+    "commit": "f344eab223f217f3ab2bad8005c4eedb19a96634"
+  },
+  "etcd": {
+    "url": "https://github.com/etcd-io/etcd.git",
+    "commit": "ebc79446e22b1771bc940bc5833cb7f5ecf01383"
+  },
+  "opentelemetry-go": {
+    "url": "https://github.com/open-telemetry/opentelemetry-go.git",
+    "commit": "a8467500ce9dbacb236b03db0a7d9c1461466106"
+  },
+  "fsnotify": {
+    "url": "https://github.com/fsnotify/fsnotify.git",
+    "commit": "20b1e15ef3c70caeb37ea2bd184f48ef8382669e"
+  }
+}

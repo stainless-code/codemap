@@ -6,15 +6,12 @@ use std::thread::{self, JoinHandle};
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_disk::{Notes, noting};
-use codemap_project::{Config, GitTree, look_at_folders};
+use codemap_project::{Config, GitTree, VERSION, look_at_folders};
 use serde::{Deserialize, Serialize};
 
 use crate::inspect::{OfGit, State, inspect_with};
 use crate::memory::{Before, Index, Moment, UpToDate, is_possible_here};
 use crate::{on_disk, settings};
-
-/// Another version may look at other places.
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Written by the run, and read by the server that has started it.
 #[derive(Debug, Deserialize, Serialize)]

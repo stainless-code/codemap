@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `WithMaxModRev` (client/v3/op.go), with tests and in files for any system?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "WithMaxModRev",
+      "--in",
+      "client/v3/op.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "client/v3/experimental/recipes/rwmutex.go#RWMutex.waitOnLastRev",
+    "etcdctl/ctlv3/command/get_command.go#getGetOp",
+    "server/proxy/grpcproxy/kv.go#RangeRequestToOp",
+    "tests/framework/integration/integration.go#integrationClient.Get",
+    "tests/integration/cache_test.go#TestCacheUnsupportedGetOptions"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

@@ -75,7 +75,7 @@ const fn fields(of: &'static [Field]) -> Kind {
 }
 
 /// Not documented until version 1, so no message and no published type names it.
-const PREVIEW: &str = "python";
+const PREVIEWS: [&str; 2] = ["python", "go"];
 
 const SAFE: f64 = 9_007_199_254_740_991.0;
 const ANY_NUMBER: Limits = Limits { is_whole: false, above: None, from: None, to: None };
@@ -181,7 +181,8 @@ const SETTINGS: &[Field] = &[
         "Remembers in the index when each recipe ran. Default: `true`.",
         Kind::Bool,
     ),
-    optional(PREVIEW, "Reads Python files too.", Kind::Bool),
+    optional(PREVIEWS[0], "Reads Python files too.", Kind::Bool),
+    optional(PREVIEWS[1], "Reads Go files too.", Kind::Bool),
     optional(
         "testReads",
         "Tests that read files instead of importing them, for `codemap affected`.",
@@ -301,7 +302,7 @@ pub fn settings_schema() -> Value {
 fn schema_of_fields(fields: &[Field]) -> Map<String, Value> {
     let properties: Map<String, Value> = fields
         .iter()
-        .filter(|field| field.name != PREVIEW)
+        .filter(|field| !PREVIEWS.contains(&field.name))
         .map(|field| {
             let mut schema = schema_of(&field.kind);
             schema.insert("description".to_owned(), field.about.into());
@@ -572,7 +573,8 @@ impl Problems {
     }
 
     fn describe(&self, settings: &Value) -> String {
-        let documented = SETTINGS.iter().map(|field| field.name).filter(|name| *name != PREVIEW);
+        let documented =
+            SETTINGS.iter().map(|field| field.name).filter(|name| !PREVIEWS.contains(name));
         let names: Vec<&str> = documented.collect();
         let mut lines = Vec::new();
         for Problem { path, what, .. } in &self.found {

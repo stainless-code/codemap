@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in internal/debug_freebsd.go reach? Go builds and tests whole packages, so all of each package that has this one in it.",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": ["affected", "internal/debug_freebsd.go", "--json"]
+  },
+  "unit": "files",
+  "answer": [
+    "backend_inotify_test.go",
+    "backend_kqueue_test.go",
+    "backend_windows_test.go",
+    "fsnotify_test.go",
+    "helpers_test.go",
+    "synctest_test.go"
+  ],
+  "found": "Go's list of packages (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}

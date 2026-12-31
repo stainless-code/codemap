@@ -1,0 +1,20 @@
+{
+  "kind": "tests",
+  "question": "Which tests, benchmarks left out, are in path_test.go?",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE parent_suite_id IS NULL AND file_path = 'path_test.go'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "TestPathClean",
+    "TestPathCleanMallocs",
+    "TestPathCleanLong",
+    "TestRemoveRepeatedChar"
+  ],
+  "found": "go/ast"
+}

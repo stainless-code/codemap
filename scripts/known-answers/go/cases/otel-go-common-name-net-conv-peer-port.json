@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `PeerPort` of `NetConv` (semconv/internal/v4/net.go), with tests and in files for any system? A call through an interface isn't one of this type. 3 types of the project have a method of this name.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "NetConv.PeerPort",
+      "--in",
+      "semconv/internal/v4/net.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "semconv/internal/v4/http.go#HTTPConv.ClientRequest",
+    "semconv/internal/v4/net.go#NetConv.Client",
+    "semconv/internal/v4/net.go#NetConv.Peer",
+    "semconv/internal/v4/net_test.go#TestNetClientTCP",
+    "semconv/internal/v4/net_test.go#TestNetClientTCPNilLocal",
+    "semconv/internal/v4/net_test.go#TestNetPeer",
+    "semconv/internal/v4/net_test.go#TestNetPeerPort"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

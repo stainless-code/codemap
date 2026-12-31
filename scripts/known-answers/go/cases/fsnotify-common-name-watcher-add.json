@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `Add` of `Watcher` (fsnotify.go), with tests and in files for any system? A call through an interface isn't one of this type. 4 types of the project have a method of this name.",
+  "project": "fsnotify",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Watcher.Add",
+      "--in",
+      "fsnotify.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "backend_inotify_test.go#TestRemoveState",
+    "backend_kqueue_test.go#TestRemoveState",
+    "backend_windows_test.go#TestRemoveState",
+    "cmd/fsnotify/dedup.go#dedup",
+    "cmd/fsnotify/file.go#file",
+    "cmd/fsnotify/watch.go#watch",
+    [
+      "fsnotify_test.go#BenchmarkAddRemove",
+      "fsnotify_test.go#BenchmarkAddRemove.do"
+    ],
+    ["fsnotify_test.go#BenchmarkWatch", "fsnotify_test.go#BenchmarkWatch.do"],
+    "fsnotify_test.go#TestAdd",
+    "fsnotify_test.go#TestClose",
+    "fsnotify_test.go#TestRace",
+    "helpers_test.go#addWatch",
+    "helpers_test.go#newWatcher"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD",
+  "with_tests": true
+}

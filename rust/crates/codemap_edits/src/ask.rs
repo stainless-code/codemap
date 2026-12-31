@@ -58,7 +58,16 @@ impl<'a> Ask<'a> {
 
     /// `Python`, if codemap doesn't edit this file.
     pub(crate) fn unfollowed_language(&self, path: &str) -> Option<&'static str> {
-        unfollowed::other_language(self.db, path).unwrap_or_else(|error| {
+        self.language(unfollowed::other_language(self.db, path))
+    }
+
+    /// `Go`, if codemap can't say what else changes when this file moves.
+    pub(crate) fn unmoved_language(&self, path: &str) -> Option<&'static str> {
+        self.language(unfollowed::unmoved_language(self.db, path))
+    }
+
+    fn language(&self, found: rusqlite::Result<Option<&'static str>>) -> Option<&'static str> {
+        found.unwrap_or_else(|error| {
             self.failed.borrow_mut().get_or_insert(error);
             None
         })

@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `TraceFlags` of `Record` (sdk/log/record.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Record.TraceFlags",
+      "--in",
+      "sdk/log/record.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "exporters/otlp/otlplog/otlploggrpc/internal/transform/log.go#LogRecord",
+    "exporters/otlp/otlplog/otlploghttp/internal/transform/log.go#LogRecord",
+    "exporters/stdout/stdoutlog/record.go#Exporter.newRecordJSON",
+    "sdk/log/logtest/factory_test.go#TestRecordFactory",
+    "sdk/log/logtest/factory_test.go#TestRecordFactoryEmpty",
+    "sdk/log/record_test.go#TestRecordClone",
+    "sdk/log/record_test.go#TestRecordTraceFlags"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

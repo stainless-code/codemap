@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions, not methods, does nobody use, in no file for any system and in no test? Those that other modules can import are left out, and generated code and tests.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows. Compared with staticcheck 2026.2.2 (U1000)"
+}
