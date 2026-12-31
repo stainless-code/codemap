@@ -12,7 +12,6 @@ use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
-use crate::sphinx::{described_in, is_document};
 use crate::{LineCounter, Problem, read_texts};
 
 /// One place that names a module of Python, or something in it.
@@ -143,7 +142,7 @@ fn mentions_in(
     modules: &PythonModules,
 ) -> Vec<NameMention> {
     let is_python = has_python_ending(named_in);
-    let mut mentions = Vec::new();
+    let mut mentions = benchmarks_in(text, named_in, own);
     let mut comments = None;
     let mut lines = LineCounter { text, line: 1, start: 0 };
     for found in NAME.find_iter(text) {
@@ -162,18 +161,10 @@ fn mentions_in(
             });
             continue;
         }
-        let is_quoted = stands_alone(text, found.range(), is_python);
-        if !is_quoted {
-            // Code in a long text: a program that a test hands to something else. The
-            // code around it says itself what it uses.
-            let may_be_in_a_text = is_python && stands_alone(text, found.range(), false);
-            if !may_be_in_a_text
-                || !comments.get_or_insert_with(|| Comments::new(named_in, text)).has(found.start())
-            {
-                continue;
-            }
+        if !stands_alone(text, found.range(), is_python) {
+            continue;
         }
-        if is_quoted && is_python && !found.as_str().contains(':') {
+        if is_python && !found.as_str().contains(':') {
             let words = words_behind(&text[found.end() + 1..]);
             let named = if words.is_empty() { None } else { Some(own.ending_with(found.as_str())) };
             let named: Vec<&String> = named.into_iter().flatten().collect();
@@ -194,18 +185,15 @@ fn mentions_in(
         let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else { continue };
         let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
         let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-        let is_only_a_name = is_quoted && is_python;
-        let imported =
-            if is_only_a_name { Vec::new() } else { imported_names(&text[found.end()..]) };
-        // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up. An
-        // import in a docstring tells others how to get it.
-        if path == named_in && imported.is_empty() && (name.is_none() || is_note) {
+        // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up.
+        if path == named_in && (name.is_none() || is_note || !is_python) {
             continue;
         }
         let mut add = |name| {
             let (path, named_in) = (path.clone(), named_in.to_owned());
             mentions.push(NameMention { path, name, named_in, line, is_note });
         };
+        let imported = if is_python { Vec::new() } else { imported_names(&text[found.end()..]) };
         if imported.is_empty() {
             add(name);
         }
@@ -213,15 +201,35 @@ fn mentions_in(
             add(Some(name.to_owned()));
         }
     }
-    if is_document(named_in) {
-        mentions.extend(described_in(text).into_iter().filter_map(|one| {
-            let (path, name) = meant_by(&one.name, named_in, modules)?;
-            let name = if one.is_whole_module { Some("*".to_owned()) } else { name };
-            let named_in = named_in.to_owned();
-            Some(NameMention { path, name, named_in, line: one.line, is_note: true })
-        }));
-    }
     mentions
+}
+
+/// All files in the `benchmark_dir` of `asv`, which looks for names in them.
+/// <https://asv.readthedocs.io/en/stable/asv.conf.json.html>
+fn benchmarks_in(text: &str, named_in: &str, own: &OwnModules) -> Vec<NameMention> {
+    static FOLDER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?m)^\s*"benchmark_dir"\s*:\s*"(?:\./)?([^"]*?)/?""#)
+            .expect("a valid pattern")
+    });
+    let (around, name) = named_in.split_at(named_in.rfind('/').map_or(0, |slash| slash + 1));
+    if !matches!(name, "asv.conf.json" | "asv.conf.jsonc") {
+        return Vec::new();
+    }
+    let found = FOLDER.captures(text).and_then(|found| found.get(1));
+    let folder = format!("{around}{}/", found.map_or("benchmarks", |folder| folder.as_str()));
+    let at = found.map_or(0, |folder| folder.start());
+    let line = LineCounter { text, line: 1, start: 0 }.at(at);
+    let mut paths: Vec<&String> =
+        own.paths.iter().filter(|path| path.starts_with(&folder)).collect();
+    paths.sort_unstable();
+    let mention = |path: &String| NameMention {
+        path: path.clone(),
+        name: Some("*".to_owned()),
+        named_in: named_in.to_owned(),
+        line,
+        is_note: false,
+    };
+    paths.into_iter().map(mention).collect()
 }
 
 /// `build.py` in the `script = "build.py"` of a `pyproject.toml`. Before a `=`, it says
@@ -233,7 +241,7 @@ fn script_of(
     own: &OwnModules,
 ) -> Option<String> {
     let folder = named_in.strip_suffix("pyproject.toml")?;
-    if !text[found.clone()].ends_with(".py") {
+    if !has_python_ending(&text[found.clone()]) {
         return None;
     }
     let start = text[..found.start].rfind(['"', '\''])? + 1;
@@ -357,10 +365,6 @@ mod tests {
             ("X = 'other.auth.Backend'", ""),
             ("# 'app.auth.Backend'", "app/auth.py#Backend (note)"),
             ("X = 'main.run'", "main.py#run"),
-            (
-                "T = \"\"\"\nimport app.auth\napp.auth.login()\nfrom app.auth import a, b\n\"\"\"",
-                "app/auth.py# (note) app/auth.py#login (note) app/auth.py#a (note) app/auth.py#b (note)",
-            ),
             // Whoever gets both may look for the one in the other.
             ("a = get('app.auth', 'Backend')", "app/auth.py#Backend app/auth.py#"),
             ("a = {'app.auth': ('A', ['B', 'c d']), 'x': 'C'}, 'D'", "app/auth.py#"),

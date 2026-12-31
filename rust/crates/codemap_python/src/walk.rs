@@ -6,7 +6,7 @@ use codemap_text::{Lines, Position};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
     Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda, MatchCase,
-    Pattern, Stmt, StmtIf, StmtTry,
+    Pattern, Stmt, StmtIf, StmtTry, WithItem,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -85,6 +85,8 @@ pub(crate) struct Walk<'a> {
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
     pub(crate) is_annotation: bool,
+    /// In a `with` that waits for an error or a warning.
+    is_tested: bool,
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
@@ -113,6 +115,7 @@ impl<'a> Walk<'a> {
             is_type_checking: false,
             is_outside: false,
             is_annotation: false,
+            is_tested: false,
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
@@ -220,6 +223,29 @@ impl<'a> Walk<'a> {
         let (at, end) = self.columns(range);
         let scope = self.innermost().scope;
         self.facts.runtime_markers.push(RuntimeMarker { kind, at, end, detail, scope });
+    }
+
+    /// `with pytest.raises(ImportError): import gone`: the import is what is tested.
+    fn mark_tested(&mut self, import: TextRange) {
+        if self.is_tested {
+            self.mark("tested-import", import, None);
+        }
+    }
+
+    fn waits_for_an_error(&self, item: &WithItem) -> bool {
+        let Expr::Call(call) = &item.context_expr else { return false };
+        let callee = self.text(call.func.range());
+        matches!(
+            callee.rsplit('.').next().unwrap_or(callee),
+            "raises"
+                | "warns"
+                | "deprecated_call"
+                | "assertRaises"
+                | "assertRaisesRegex"
+                | "assertWarns"
+                | "assertWarnsRegex"
+                | "catch_warnings"
+        )
     }
 
     pub(crate) fn is_in_loop(&self) -> bool {
@@ -406,8 +432,14 @@ impl<'a> Visitor<'a> for Walk<'a> {
         match statement {
             Stmt::FunctionDef(function) => self.function(function),
             Stmt::ClassDef(class) => self.class(class),
-            Stmt::Import(import) => self.import(import),
-            Stmt::ImportFrom(import) => self.import_from(import),
+            Stmt::Import(import) => {
+                self.mark_tested(import.range());
+                self.import(import);
+            }
+            Stmt::ImportFrom(import) => {
+                self.mark_tested(import.range());
+                self.import_from(import);
+            }
             Stmt::If(statement) => self.if_statement(statement),
             Stmt::Try(statement) => self.try_statement(statement),
             Stmt::For(statement) => {
@@ -425,6 +457,13 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 self.here().complexity.structure();
                 self.visit_expr(&statement.subject);
                 statement.cases.iter().for_each(|case| self.case(case));
+            }
+            Stmt::With(with) => {
+                let is_tested = with.items.iter().any(|item| self.waits_for_an_error(item));
+                let was_tested = self.is_tested;
+                self.is_tested |= is_tested;
+                walk_stmt(self, statement);
+                self.is_tested = was_tested;
             }
             Stmt::Raise(raise) => {
                 self.mark_raise(raise);

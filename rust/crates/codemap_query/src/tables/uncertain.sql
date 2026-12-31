@@ -151,11 +151,12 @@ found(rank, file_path, name, used, why, seen_at) AS (
   -- that it has. A script does its work itself, and so does a test.
   SELECT 7, e.file_path, e.name, 'possibly', 'file_not_imported', NULL
   FROM module m
-  -- A decorator is something that a file does, but in a folder of tests that's data too.
-  CROSS JOIN files f ON f.path = m.path AND (
-    f.has_side_effects = 0 OR m.place GLOB '*/tests/*' OR m.place GLOB '*/test/*'
-  )
   CROSS JOIN exports e ON e.file_path = m.path AND e.is_re_export = 0 AND e.kind <> 'internal'
+  -- What a script leaves unused is unused. But `PAGE_SIZE` is a setting, and in a folder
+  -- of tests a decorator is data too.
+  CROSS JOIN files f ON f.path = m.path AND (
+    f.has_side_effects = 0 OR e.name = upper(e.name) OR m.place GLOB '*/tests/*' OR m.place GLOB '*/test/*'
+  )
   WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = m.path)
     -- `tool = "app.cli:main"` says what it takes.
     AND m.path NOT IN (
@@ -182,6 +183,13 @@ found(rank, file_path, name, used, why, seen_at) AS (
   FROM loaded l CROSS JOIN exports e ON e.file_path = l.path
   WHERE e.kind <> 'internal' AND e.name <> '*'
     AND (l.seen_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = l.path))
+  UNION ALL
+  -- A package offers its names to those who install it, whatever it does with them
+  -- itself. A `_` says that they are its own.
+  SELECT 5, e.file_path, e.name, 'unknown', 'called_from_outside', NULL
+  FROM temp.installed_modules i
+  CROSS JOIN exports e ON e.file_path = i.path AND e.is_re_export = 0 AND e.kind <> 'internal'
+  WHERE replace('/' || i.path, '/__', '') NOT GLOB '*/_*'
   UNION ALL
   -- `Command` in each file of `commands/`: somebody loads them all and asks for it.
   SELECT 5, path, same.name, 'possibly', 'same_name_in_folder', NULL
@@ -216,12 +224,14 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND replace(named_in, rtrim(named_in, replace(named_in, '/', '')), '')
       IN ('pyproject.toml', 'setup.cfg', 'setup.py', 'entry_points.txt')
   UNION ALL
-  -- `script = "build.py"`, and `.. automodule:: app.tools` for those who install it.
-  SELECT iif(n.is_note = 0, 1, 4), n.path, e.name, iif(n.is_note = 0, 'unknown', 'possibly'),
-    iif(n.is_note = 0, 'called_from_outside', 'named_in_text'), n.named_in || ':' || n.line_start
+  -- `script = "build.py"`, and all files of the benchmarks of `asv`
+  SELECT 1, n.path, e.name, 'unknown', 'called_from_outside', n.named_in || ':' || n.line_start
   FROM temp.name_mentions n
-  CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 0 AND e.kind <> 'internal'
-  WHERE n.name = '*' AND (n.is_note = 0 OR n.path IN (SELECT path FROM temp.installed_modules))
+  CROSS JOIN (
+    SELECT file_path, name FROM exports WHERE is_re_export = 0 AND kind <> 'internal'
+    UNION ALL SELECT path, '*' FROM module
+  ) e ON e.file_path = n.path
+  WHERE n.name = '*' AND n.is_note = 0
   UNION ALL
   -- Classes and names that Django, a server or a build asks for.
   SELECT 1, s.file_path, s.name, 'unknown', 'called_from_outside', NULL
@@ -258,6 +268,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
       'setUpModule', 'tearDownModule', 'setup_module', 'teardown_module', 'setup_function',
       'teardown_function'
     )
+    -- `TestShop = Machine.TestCase`: pytest goes by the name.
+    OR (s.name GLOB '[Tt]est*' AND (m.place GLOB '*/test_*.py' OR m.place GLOB '*_test.py'))
   UNION ALL
   SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
   FROM tested t CROSS JOIN symbols s ON s.id = t.id
@@ -269,6 +281,14 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND replace(d.args_text, ' ', '') GLOB '*autouse=*'
     AND replace(d.args_text, ' ', '') NOT GLOB '*autouse=False*'
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
+  UNION ALL
+  -- `def browser(browser)`: it goes on with the fixture of that name that a plugin has,
+  -- and takes its place there.
+  SELECT 1, s.file_path, s.name, 'unknown', 'called_by_test_tool', NULL
+  FROM module m
+  CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
+  CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
+  WHERE substr(s.signature, instr(s.signature, '(')) GLOB '*[(, ]' || s.name || '[,:)]*'
   UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line
@@ -305,31 +325,11 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN exports e ON e.file_path = i.resolved_path AND e.kind <> 'internal'
   WHERE m.place GLOB '*/conftest.py'
   UNION ALL
-  -- What a module offers to those who install it.
-  SELECT 4, a.file_path, n.value, 'possibly', 'called_from_outside', a.file_path || ':' || a.line_start
-  FROM temp.installed_modules i
-  CROSS JOIN symbols a ON a.file_path = i.path AND a.name = '__all__' AND a.scope_local_id = 0
-    AND json_valid(a.value)
-  CROSS JOIN json_each(a.value) n
-  UNION ALL
-  -- The documentation of something that others install.
-  SELECT 4, n.path, n.name, 'possibly', 'named_in_text', n.named_in || ':' || n.line_start
-  FROM temp.name_mentions n
-  WHERE n.is_note = 1 AND n.name IS NOT NULL
-    AND n.path IN (SELECT path FROM temp.installed_modules)
-  UNION ALL
   -- Whoever loads a module by its name reads these.
   SELECT 3, e.file_path, e.name, 'possibly', 'named_in_text', n.seen_at
   FROM named n
   CROSS JOIN exports e ON e.file_path = n.path AND e.is_re_export = 0
     AND (e.name = upper(e.name) OR e.name IN ('urlpatterns', 'app_name', 'app', 'application', 'setup', 'handler400', 'handler403', 'handler404', 'handler500'))
-  UNION ALL
-  -- "Use :func:`make_server` for that", in something that others install.
-  SELECT 4, e.file_path, e.name, 'possibly', 'named_in_text', d.file_path || ':' || d.line_start
-  FROM temp.installed_modules i
-  CROSS JOIN symbols d ON d.file_path = i.path AND d.doc_comment GLOB '*`*'
-  CROSS JOIN exports e ON e.file_path = i.path AND e.is_re_export = 0 AND e.kind <> 'internal'
-    AND e.name <> d.name AND instr(d.doc_comment, '`' || e.name || '`') > 0
   UNION ALL
   -- An `__init__.py` offers it, and nobody in the project takes it from there.
   SELECT 4, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start

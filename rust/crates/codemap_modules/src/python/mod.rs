@@ -21,6 +21,11 @@ use roots::Roots;
 pub(crate) use roots::what_counts;
 use standard_library::{is_loaded_first, is_standard};
 
+/// Whether a name such as `os.path` belongs to Python itself.
+pub fn comes_with_python(module: &str) -> bool {
+    is_standard(module.split('.').next().unwrap_or(module))
+}
+
 /// Where an import leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -184,6 +189,10 @@ impl PythonModules {
     /// Whether others who install the project can import this file.
     pub fn is_installed(&self, file: &str) -> bool {
         let folder = around(file);
+        // Some packages bring their tests along, but nobody imports those.
+        if folder.split('/').any(|part| part == "tests") {
+            return false;
+        }
         if let Some(source) = self.roots.sources_around(folder) {
             return self.roots.is_installed_from(source);
         }
@@ -191,15 +200,7 @@ impl PythonModules {
         while !top.is_empty() && self.is_package(top) {
             (top, package) = (around(top), top);
         }
-        // Some packages bring their tests along, but nobody imports those.
-        top != folder
-            && !matches!(name_of(package), "test" | "tests")
-            && self.roots.is_installed_from(top)
-    }
-
-    /// Whether a name such as `os.path` belongs to Python itself.
-    pub fn comes_with_python(&self, module: &str) -> bool {
-        standard_library::is_standard(module.split('.').next().unwrap_or(module))
+        top != folder && name_of(package) != "test" && self.roots.is_installed_from(top)
     }
 
     /// Where a new file could change an answer that leads to no file.

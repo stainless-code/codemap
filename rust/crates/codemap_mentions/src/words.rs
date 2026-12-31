@@ -126,6 +126,12 @@ fn words_in(text: &str, named_in: &str, meanings: &Meanings) -> Vec<(String, u32
         let length = rest.iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
         let end = next + length;
         let word = match bytes[sign] {
+            // `"%s.Middleware" % module.__name__`, `f"{module}.Middleware"`
+            b'.' if (text[..sign].ends_with('}') || text[..sign].ends_with("%s"))
+                && matches!(bytes.get(end), Some(b'"' | b'\'')) =>
+            {
+                &text[next..end]
+            }
             b'.' => &text[sign..end],
             quote if bytes.get(end) == Some(&quote) => &text[next..end],
             _ => continue,
@@ -157,10 +163,14 @@ mod tests {
     #[test]
     fn a_word_stands_alone_in_quotes_or_behind_a_dot() {
         let meaning = |word: &str| (word.to_owned(), Vec::new());
-        let meanings = ["page_size", "ParentApp", ".SIZE"].into_iter().map(meaning).collect();
-        let text = "a = 'the page_size'\n# 'ParentApp'\nb = x['page_size']\nc = \"ParentApp\"\nd = 'ParentApp'\ne = conf.SIZE + conf.SIZES + SIZE\n";
+        let meanings = ["page_size", "ParentApp", ".SIZE", "Reverse", "Outer"]
+            .into_iter()
+            .map(meaning)
+            .collect();
+        let text = "a = 'the page_size'\n# 'ParentApp'\nb = x['page_size']\nc = \"ParentApp\"\nd = 'ParentApp'\ne = conf.SIZE + conf.SIZES + SIZE\nf = '%s.Reverse' % m\ng = f\"{m}.Outer\"\n";
         let found = words_in(text, "a.py", &meanings);
-        let expected = [("page_size", 3), ("ParentApp", 4), (".SIZE", 6)];
+        let expected =
+            [("page_size", 3), ("ParentApp", 4), (".SIZE", 6), ("Reverse", 7), ("Outer", 8)];
         assert_eq!(found, expected.map(|(word, line)| (word.to_owned(), line)));
     }
 }

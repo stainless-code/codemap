@@ -111,7 +111,7 @@ How many others there are, and why, comes with the answer: as a sentence, and fo
 ## Reading the results
 
 - **A file that nobody imports** is a question of its own: [`unreached-files`](unreached-files.md) says whether anything leads to it. This list is about exports of files that are in use.
-- **Is `called_from_outside` wrong?** A package without `"private": true` in its `package.json` counts as published. If nobody else installs it, add that line, and its unused exports are listed.
+- **Is `called_from_outside` wrong?** A package without `"private": true` in its `package.json` counts as published. If nobody else installs it, add that line, and its unused exports are listed. In Python, a `[build-system]` in the `pyproject.toml` says that others can install the package, and `classifiers = ["Private :: Do Not Upload"]` that they can't.
 - **`kind`** `re-export` is a re-export that no import goes through, for example a line in an `index.ts` that nobody needs. The original export has its own row when nothing imports it either. The name `*` stands for `export * from`; it is listed only when no import takes a name through it.
 - **`exported_by`** says who can load the name from outside: a file that a `package.json` names in `exports`, `main`, `module` or `types`, or an entry file (see below). The file exports the name directly or through any number of re-exports, `export *` included. `public package` and `entry file` are the reason for `called_from_outside`. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports is unused. Null: neither leads to the name. A package that exports `"./*"` makes every file public.
 - **`is_default`** is 1 for `export default`.

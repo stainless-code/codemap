@@ -49,6 +49,11 @@ specifiers AS (
       WHERE t.file_path = isp.file_path AND t.has_catch = 1
         AND i.line_number BETWEEN t.try_line_start AND t.try_line_end
     ))
+    -- `with pytest.raises(ImportError): import gone`
+    AND NOT (f.language = 'python' AND EXISTS (
+      SELECT 1 FROM runtime_markers m
+      WHERE m.file_path = f.path AND m.kind = 'tested-import' AND m.line_start = i.line_number
+    ))
     AND NOT EXISTS (
       SELECT 1
       FROM import_specifiers other
@@ -148,7 +153,11 @@ judged AS MATERIALIZED (
 -- drop such an import, so the program that writes the edit has the last word.
 sure AS (
   SELECT *,
-    iif(is_python AND loads != '', loads, NULL) AS runs,
+    CASE
+      WHEN NOT is_python THEN NULL
+      WHEN file_path IN (SELECT path FROM test_data_files) THEN 'test_data'
+      WHEN loads != '' THEN 'runs_when_loaded'
+    END AS doubt,
     iif(is_python, NULL, loads) AS edit_loads
   FROM judged
 )
@@ -167,12 +176,12 @@ SELECT
   g.edit_payload,
   CASE WHEN g.unused_count = g.sib_count THEN 'import_line' ELSE 'import_specifier' END AS location_kind,
   0 AS chain_depth,
-  iif(g.runs IS NULL, 'no', 'possibly') AS used,
-  iif(g.runs IS NULL, 'no_use_found', 'runs_when_loaded') AS why,
-  g.runs AS seen_at,
+  iif(g.doubt IS NULL, 'no', 'possibly') AS used,
+  ifnull(g.doubt, 'no_use_found') AS why,
+  iif(g.doubt = 'runs_when_loaded', g.loads, NULL) AS seen_at,
   g.edit_loads
 FROM sure g
 JOIN unused u ON u.import_id = g.import_id
 CROSS JOIN params p
-WHERE p.include_uncertain = 1 OR g.runs IS NULL
+WHERE p.include_uncertain = 1 OR g.doubt IS NULL
 ORDER BY g.file_path, g.statement_line;

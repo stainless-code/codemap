@@ -17,6 +17,15 @@ reached(path) AS (
   SELECT file_path FROM suppressions WHERE recipe_id = 'unreached-files' AND line_number = 0
   UNION
   SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
+  UNION
+  -- Python runs the package around a module first.
+  SELECT u.path
+  FROM reached r
+  CROSS JOIN unlinked u ON u.path = rtrim(
+      iif(r.path GLOB '*/__init__.py', substr(r.path, 1, length(r.path) - 12), r.path),
+      replace(iif(r.path GLOB '*/__init__.py', substr(r.path, 1, length(r.path) - 12), r.path), '/', '')
+    ) || '__init__.py'
+  WHERE r.path GLOB '*.py'
 ),
 -- The package of each file.
 packages(manifest, folder) AS MATERIALIZED (

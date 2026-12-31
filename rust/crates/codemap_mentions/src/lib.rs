@@ -7,7 +7,6 @@ mod dotted;
 mod names;
 mod patterns;
 mod scan;
-mod sphinx;
 mod strings;
 mod words;
 

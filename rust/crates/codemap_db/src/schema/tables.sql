@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names','tested-import')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -876,6 +876,23 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*_test.[jt]sx'
       OR '/' || f.path GLOB '*_test.m[jt]s'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
+
+    -- What a test reads as a file.
+    CREATE VIEW IF NOT EXISTS test_data_files AS
+    WITH data(path) AS (
+      SELECT path FROM files
+      WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
+        OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
+        OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
+        OR '/' || path GLOB '*/__testdata__/*'
+        OR '/' || path GLOB '*/tests/*samples/*' OR '/' || path GLOB '*/tests/*snapshots/*'
+        OR '/' || path GLOB '*/tests/data/*'
+    )
+    SELECT t.path FROM data t
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dependencies d
+      WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM data)
+    );
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS

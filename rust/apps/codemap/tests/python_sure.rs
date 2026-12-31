@@ -67,6 +67,7 @@ const FIXTURE: &str = "import pytest\n@pytest.fixture\ndef special():\n    retur
 const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
 /// Nobody imports its file, and it does nothing by itself.
 const UNREAD: &[&str] = &["possibly file_not_imported"];
+const DATA: &[&str] = &["possibly test_data"];
 const OWN: &[&str] = &["no only_in_own_file"];
 
 #[rustfmt::skip]
@@ -134,9 +135,18 @@ const CASES: &[Sure] = &[
     ], uses: &[("Command", &["possibly same_name_in_folder"]), ("helper", &["no no_use_found"])] },
     Sure { what: "what a package offers", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\n"),
-        ("tool/__init__.py", ""), ("tool/text.py", "__all__ = ['indent', 'join']\ndef indent(): pass\ndef join(): pass\ndef fill(): pass\ndef lost(): pass\ndef make(): pass\ndef made():\n    \"\"\"Use :func:`make` for that.\"\"\"\n"),
-        ("docs/api.md", "Use `tool.text.fill()` for that.\n"), ("tool/use.py", "from .text import join\njoin()\n"),
-    ], uses: &[("indent", &["possibly called_from_outside"]), ("join", &[]), ("fill", &["possibly named_in_text"]), ("make", &["possibly named_in_text"]), ("lost", &["no no_use_found"])] },
+        ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\ndef fill(): pass\nfill()\ndef _own(): pass\n"),
+        ("tool/_db.py", "def lost(): pass\n"), ("tool/use.py", "from .text import *\nfrom ._db import *\njoin()\n"),
+        ("tool/tests/__init__.py", ""), ("tool/tests/helpers.py", "def inner(): pass\ninner()\n"),
+        ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
+    ], uses: &[
+        ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
+        ("lost", &["no no_use_found"]), ("inner", &["no only_in_own_file"]), ("helper", &["no only_in_own_file"]),
+    ] },
+    Sure { what: "a package that nobody else installs", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),
+        ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\n"), ("tool/use.py", "from .text import join\njoin()\n"),
+    ], uses: &[("indent", &["no no_use_found"])] },
     Sure { what: "a word in quotes", files: &[
         ("docs/_ext/mydocs.py", "def setup(app): pass\n"), ("docs/conf.py", "extensions = ['mydocs']\n"),
         ("shop/__init__.py", ""), ("shop/cms_apps.py", "class ParentApp: pass\nclass ChildApp: pass\ndef remove(): pass\n"),
@@ -158,26 +168,15 @@ const CASES: &[Sure] = &[
     ] },
     Sure { what: "names that pytest and unittest look for", files: &[
         ("tests/base.py", "import unittest\nclass Shared(unittest.TestCase):\n    def test_a(self): pass\n"),
-        ("tests/test_a.py", "import pytest\nfrom tests.base import Shared\npytestmark = pytest.mark.slow\nother = 1\nclass More(Shared):\n    size = 2\nclass Deep(More): pass\n"),
+        ("tests/test_a.py", "import pytest\nfrom tests.base import Shared\npytestmark = pytest.mark.slow\nother = 1\nclass More(Shared):\n    size = 2\nclass Deep(More): pass\nTestMachine = Deep.TestCase\n"),
     ], uses: &[
         ("pytestmark", &["unknown called_by_test_tool"]), ("More", &["unknown called_by_test_tool"]),
-        ("Deep", &["unknown called_by_test_tool"]), ("other", &["no no_use_found"]),
+        ("Deep", &["unknown called_by_test_tool"]), ("TestMachine", &["unknown called_by_test_tool"]), ("other", &["no no_use_found"]),
     ] },
     Sure { what: "a script that the build runs", files: &[
         ("pyproject.toml", "[tool.poetry.build]\nscript = \"tools/build.py\"\n[tool.ruff.per-file-ignores]\n\"tools/lost.py\" = [\"T201\"]\n"),
         ("tools/build.py", "def build(setup): pass\n"), ("tools/lost.py", "def lost(): pass\n"),
     ], uses: &[("build", &["unknown called_from_outside"]), ("lost", UNREAD)] },
-    Sure { what: "what a library documents", files: &[
-        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\n"),
-        ("tool/__init__.py", ""), ("tool/errors.py", "class PoolError(Exception): pass\n"), ("tool/db.py", "def commit(): pass\ndef lost(): pass\ndef ready(): pass\n"),
-        ("docs/api.rst", ".. automodule:: tool.errors\n    :members:\n\n.. module:: tool.db\n\n.. function:: commit(sid)\n"),
-        ("tool/use.py", "from .errors import *\nfrom .db import *\n"),
-        ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
-        ("tests/test_a.py", "CODE = \"\"\"\nimport tool.db\ntool.db.ready()\n\"\"\"\ndef test_a(): run(CODE)\n"),
-    ], uses: &[
-        ("PoolError", &["possibly named_in_text"]), ("commit", &["possibly named_in_text"]), ("ready", &["possibly named_in_text"]),
-        ("lost", &["no no_use_found"]), ("helper", &["no only_in_own_file"]),
-    ] },
     Sure { what: "classes below one of an installed package", files: &[
         ("app/__init__.py", ""), ("app/schema.py", "from enum import Enum\nfrom drf.extensions import Extension\nclass Scheme(Extension): pass\nclass Used(Extension): pass\nclass Plain: pass\nclass Color(Enum): pass\nUsed()\n"),
         ("app/use.py", "from .schema import *\n"),
@@ -191,12 +190,32 @@ const CASES: &[Sure] = &[
         ("shop/app.py", "from .nodes import *\nEXTENSIONS = ['shop.nodes']\nprint(EXTENSIONS)\n"),
         ("site/base.py", "USE_TZ = True\n"), ("site/dev.py", "from .base import *\nDEBUG = True\n"),
         ("tests/data/deco.py", "from shop.app import mark\n@mark\ndef one(): pass\ndef two(): pass\n"),
-        ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef nobody(): pass\n"),
-        ("run.py", "def dead(): pass\nprint(1)\n"),
+        ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef nobody(): pass\n@pytest.fixture\ndef browser(browser): pass\n"),
+        ("run.py", "def dead(): pass\nprint(1)\n"), ("blog.py", "import sys\nsys.path.append('.')\nTHEME = 'x'\n"),
     ], uses: &[
         ("html_theme", &["unknown called_from_outside"]), ("setup", &["possibly named_in_text"]), ("lost", &["no no_use_found"]),
-        ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", UNREAD),
-        ("nobody", &["no no_use_found"]), ("dead", &["no no_use_found"]),
+        ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
+        ("browser", &["unknown called_by_test_tool"]), ("nobody", &["no no_use_found"]), ("dead", &["no no_use_found"]), ("THEME", UNREAD),
+    ] },
+    Sure { what: "an extension of Sphinx in a package", files: &[
+        ("docs/conf.py", "extensions = ['docs.ext.codes']\n"), ("docs/__init__.py", ""), ("docs/ext/__init__.py", ""),
+        ("docs/ext/codes.py", "def setup(app): pass\n"),
+    ], uses: &[
+        ("setup", &["possibly named_in_text"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+    ] },
+    Sure { what: "benchmarks that asv finds", files: &[
+        ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
+        ("perf/asv/speed.py", "class Suite:\n    def setup(self): pass\n    def time_it(self): pass\ndef track_size(): return 1\n"), ("perf/other.py", "def lost(): pass\nprint(1)\n"),
+        ("lib/asv.conf.jsonc", "{}\n"), ("lib/benchmarks/mem.py", "def mem_all(): pass\n"),
+    ], uses: &[
+        ("Suite", &["unknown called_from_outside"]), ("track_size", &["unknown called_from_outside"]), ("perf/asv/speed.py", &[]),
+        ("mem_all", &["unknown called_from_outside"]), ("lost", &["no no_use_found"]),
+    ] },
+    Sure { what: "files that tests read as data", files: &[
+        ("tests/fixtures/noqa/noqa.py", "import os\nSIZE = 1\nprint(SIZE)\ndef lost(): pass\n"), ("tests/data/a.py", "def data(): pass\nprint(1)\n"),
+        ("tests/fixtures/shared.py", "def helper(): pass\ndef dead(): pass\nprint(2)\n"), ("tests/test_a.py", "from tests.fixtures.shared import helper\ndef test_a(): helper()\n"),
+    ], uses: &[
+        ("SIZE", DATA), ("lost", DATA), ("data", DATA), ("tests/fixtures/noqa/noqa.py", &[]), ("dead", &["no no_use_found"]),
     ] },
     Sure { what: "a class that its own file names in a text", files: &[
         ("app/__init__.py", ""), ("app/auth.py", "class Backend: pass\nclass Lost: pass\nBACKENDS = ['app.auth.Backend']\nprint(BACKENDS)\n"), ("app/use.py", "from .auth import *\n"),
@@ -229,10 +248,10 @@ fn nothing_is_called_unused_that_something_may_use() {
     };
     let parts = CASES.chunks(CASES.len().div_ceil(4));
     let wrong: Vec<String> = thread::scope(|scope| {
-        let start = |part: &'static [Sure]| {
-            scope.spawn(move || part.iter().flat_map(wrong_in).collect::<Vec<_>>())
-        };
-        let started: Vec<_> = parts.map(start).collect();
+        let mut started = Vec::new();
+        for part in parts {
+            started.push(scope.spawn(move || part.iter().flat_map(wrong_in).collect::<Vec<_>>()));
+        }
         started.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -287,19 +306,27 @@ fn an_import_can_be_there_for_what_it_does() {
             "import logging\nLOG = logging.getLogger()\nif __name__ == '__main__':\n    LOG.info(1)\n",
         ),
         ("own.py", "import quiet\ndef get(name):\n    return globals()[name]\n"),
+        (
+            "test_gone.py",
+            "import pytest, warnings\ndef test_a(self):\n    with pytest.raises(ImportError):\n        import quiet\n    with self.assertWarns(Warning) as seen, open('a'):\n        from fx import plain\n    with warnings.catch_warnings():\n        if seen:\n            import registry\n    with open('b'):\n        import quiet as lost\n",
+        ),
+        ("tests/fixtures/noqa.py", "import quiet\n"),
     ]);
     let certain = [
         r#"app.py ["quiet"] no -"#,
         r#"conftest.py ["plain"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
+        r#"test_gone.py ["lost"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
-    assert!(said.contains(r#""count":1,"why":{"runs_when_loaded":1}"#), "{said}");
+    let left_out = r#""count":2,"why":{"runs_when_loaded":1,"test_data":1}"#;
+    assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[5], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
 use codemap_mentions::{Problem, find_name_mentions, find_word_mentions};
-use codemap_modules::PythonModules;
+use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 
@@ -108,7 +108,7 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
     let mut insert = db.prepare("INSERT INTO temp.outside_modules VALUES (?)")?;
     for source in sources.query_map([], |row| row.get::<_, String>(0))? {
         let source = source?;
-        if !modules.comes_with_python(&source) {
+        if !comes_with_python(&source) {
             insert.execute([source])?;
         }
     }

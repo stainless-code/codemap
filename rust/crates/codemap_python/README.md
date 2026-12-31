@@ -62,11 +62,12 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 
 - **A decorator** may keep what it gets, except those that are known to give it back, such as `@cache`.
 - **A string** names a module or something in it only with its whole dotted name: `"app.tasks.clean"`. A bare word counts behind a module in the same call, `get_class("checkout.forms", "Address")`, and there the end of the module's name is enough. Alone, it counts if it can hardly mean something else, such as `"ParentApp"` or `"page_size"`, but not `"remove"`, and for a module outside of a package that nobody imports: `extensions = ["mydocs"]`. Whoever loads a module by its name reads its settings too, also those that it takes with `import *`. `settings.PAGE_SIZE` may mean any `PAGE_SIZE`.
-- **From outside:** `[project.scripts]` and other entry points, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, and each module of a package that others can install, if nothing in the project imports it. With a `_` in its path it is `possibly`: the name says that others shouldn't use it, and some do.
-- **By its base:** a class whose base has a metaclass or `__init_subclass__`, a model of Django or SQLAlchemy, and every class below them.
+- **From outside:** `[project.scripts]` and other entry points, a script that the build runs, names that an `__init__.py` offers, `Command`, `Migration` and `urlpatterns` of Django, `application` in a `wsgi.py`, the settings of Sphinx.
+- **A library:** if a `pyproject.toml` has a `[build-system]`, others can install the package and use every name in it, so all of them are `unknown`. Not those with a `_` in their path, and not its tests. If it is an application that nobody installs, `classifiers = ["Private :: Do Not Upload"]` says so, and its unused names are listed.
+- **By its base:** a class whose base has a metaclass or `__init_subclass__`, a model of Django or SQLAlchemy, and every class below them. Also a class below one of an installed package, unless its own file uses it: nobody looks into that package.
 - **By most files of a folder:** `Command` in each file of `commands/`.
-- **By its documentation:** in a package that others can install, a name in `__all__`, in a file of the documentation, or in backquotes in a docstring of its file.
-- **By pytest:** what a `conftest.py` takes with `import *`.
+- **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, a fixture that goes on with one of a plugin, and what a `conftest.py` takes with `import *`.
+- **In a file that nobody imports:** what the file itself doesn't use either. Data of a test, a config or a plugin is loaded by its name. A script does its work itself, so there only names like `PAGE_SIZE` count.
 - **A broken file:** nothing in it is `no`.
 - **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. It changes no row, but the answer says how many such places there are, and names the first one.
 
