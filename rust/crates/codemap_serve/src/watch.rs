@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use codemap_index::{AutoIndexed, Freshness};
@@ -23,6 +24,8 @@ const LONGEST_REST: Duration = Duration::from_secs(5);
 /// After a look that failed. It doubles each time, for what stays broken.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_mins(5);
+/// The watcher can notice that somebody deletes a folder before it is gone.
+const TIME_TO_DELETE: Duration = Duration::from_secs(1);
 
 /// How somebody follows the files.
 #[derive(Clone, Debug)]
@@ -155,6 +158,12 @@ impl Watch {
         });
         self.is_active.store(false, Ordering::Release);
         if let End::Failed(reason) = end {
+            if ends_without.is_some() {
+                thread::sleep(TIME_TO_DELETE);
+            }
+            if is_over() {
+                return;
+            }
             log(format!(
                 "{label}: the file watcher failed: {reason}. Changes may no longer be picked up in the background, as with --no-watch. Restart codemap to watch again."
             ));
