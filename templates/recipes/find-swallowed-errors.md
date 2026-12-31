@@ -12,7 +12,7 @@ actions:
     description: Catch blocks that are empty, or that only log to console.* without rethrowing.
 ---
 
-Empty and log-only catch blocks when investigating potentially swallowed failures.
+Every `catch` that is empty or only logs the error.
 
 `line_start` and `line_end` are those of the `try`.
 

@@ -16,7 +16,7 @@ actions:
     description: Decorator sites with the decorated target and the decorator arguments.
 ---
 
-Decorator sites linked to symbols when inspecting decorator application.
+Where decorators stand, what each one decorates, and the arguments it gets.
 
 Decorators on classes, methods, accessors, properties and parameters.
 

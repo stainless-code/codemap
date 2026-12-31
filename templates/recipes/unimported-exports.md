@@ -44,7 +44,7 @@ actions:
     description: "No import of this export was found, and `why` says what was. `only_in_own_file`: other files don't use it, so `export` (in Python its place in `__all__`) can go, the code can't. With `used` = `possibly` or `unknown`, look at `seen_at` before you remove it. With `kind` = `re-export` the row is the re-export, not the original."
 ---
 
-Exports without a detectable importer, with evidence for reviewing candidates.
+Exports that nothing imports, with how sure that is and what may still use them.
 
 For a report, save the surface with `codemap query --surface .codemap/surfaces/review.json --recipe unimported-exports`, put each finding's `[codemap:sig_...]` token next to its claim in the report itself, and check with `codemap verify` (see `codemap skill citations`).
 

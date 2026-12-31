@@ -8,12 +8,10 @@ actions:
     description: "The code reads this variable through `process.env` in `uses` places over `files` files."
 ---
 
-Environment variable accesses with use and file counts when auditing deployment configuration.
-
-Every distinct `process.env.X` access in the codebase, with use count and file fan-out.
+Which environment variables the code reads, how often, and in how many files.
 
 ```bash
 codemap query --recipe env-var-audit
 ```
 
-Only direct `process.env.X` patterns are detected; `Bun.env`, `Deno.env.get('X')`, `import.meta.env.X` (Vite) are not yet covered.
+It finds `process.env.X`, and in Python `os.environ` and `os.getenv`. It doesn't find `import.meta.env.X` (Vite), `Bun.env` or `Deno.env.get("X")`. So an empty list doesn't mean that the project reads no variables.

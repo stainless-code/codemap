@@ -23,9 +23,9 @@ actions:
     command: codemap apply migrate-import-source --params old_source={{row.source}},new_source=NEW_SOURCE --dry-run
 ---
 
-Named import binding positions when preparing precise import edits.
+Every import of a name, with line, column, and the name it has in that file.
 
-List every import site of a named binding — across every file that imports it, with column-precise position of the local-binding token. Foundation for specifier-precise import rewrites (rename, dedupe, type-only migration). Complements `codemap show` (definition side), `find-export-sites` (export side), `find-call-sites` (use side).
+`codemap show` finds the definition, `find-export-sites` the exports, `find-call-sites` the calls.
 
 ```bash
 codemap query --recipe find-import-sites --params imported_name=usePermissions

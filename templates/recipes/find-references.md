@@ -16,9 +16,9 @@ actions:
     description: "One use of the name, as a value, type or JSX tag; `file_path`, `line_start` and `column_start` point at the name itself. `is_write` = 1: this use writes, also to a property (an assignment, a declaration with a value, a loop variable, `++`, `delete`). The table `scopes` has the function or class around it."
 ---
 
-Identifier uses with scope and write flags when surveying occurrences by name.
+Every place that mentions a name, also other things with the same name, and whether it is changed there.
 
-Every identifier USE matching `name` — across the entire indexed codebase — with column-precise position, write flag, and enclosing scope. The substrate behind app-wide rename and "where is X used?" queries.
+The definition itself is no row, except where it sets a value. For the uses of one definition only, ask `find-symbol-references`.
 
 ```bash
 codemap query --recipe find-references --params name=extractFileData

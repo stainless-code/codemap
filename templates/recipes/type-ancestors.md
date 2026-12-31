@@ -30,15 +30,13 @@ actions:
     description: "Heritage rows — pair with `codemap show` on `ancestor_name` + `ancestor_file_path`."
 ---
 
-Base types and direct implemented interfaces when tracing a type's inheritance contracts.
+What a class or interface extends and implements, step by step.
 
-Transitive **`extends`** chain plus direct **`implements`** interfaces for a class or interface.
+It follows `extends` over several steps (`depth`), and `implements` for one.
 
 A base that isn't in the project ends the way. Its row has a name and no file: `React.Component`, `Error`. A base that an expression makes (`extends mixin(Base)`) has no row.
 
-Heritage edges come from the indexed **`type_heritage`** table (AST extraction + import-aware resolve pass). Generic type arguments are stored in `type_args` but graph walks use `base_simple_name`.
-
-Direct `implements` edges are depth 1 only (not transitive).
+The table behind it is `type_heritage`. It also has the type arguments, in `type_args`.
 
 ```bash
 codemap query --recipe type-ancestors --params symbol_name=Dog

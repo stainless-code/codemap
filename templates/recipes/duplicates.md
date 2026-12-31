@@ -41,9 +41,9 @@ actions:
     description: "These function bodies have the same structure; names and literal values may differ. Compare them with `codemap show <name> --source`."
 ---
 
-Functions whose bodies have the same structure, grouped, most repeated lines first; 20 groups by default.
+Whole functions that are written alike under any name, grouped, most repeated lines first; 20 groups by default.
 
-Symbols whose **`body_hash`** collides — structurally identical function bodies (top-level `function`, named arrow/const inits, class methods/getters/setters). Distinct from token-level copy-paste / suffix-array duplication engines.
+It compares whole bodies of functions, named arrow functions, methods, getters and setters. Names and values don't count, only how the code is built. For copied parts of functions there is `clones`.
 
 ```bash
 codemap query --recipe duplicates

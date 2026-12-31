@@ -25,9 +25,7 @@ actions:
     command: codemap apply migrate-jsx-prop --params old_name={{old_name}},new_name={{new_name}},component_name={{component_name}},in_file={{in_file}} --dry-run --force
 ---
 
-JSX attribute rename edit rows when migrating a component prop.
-
-Diff-shape rows from `jsx_attributes` × `jsx_elements` for **attribute name** renames.
+Edits that rename a prop wherever a component gets it in JSX.
 
 ```bash
 codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-testid --format diff-json

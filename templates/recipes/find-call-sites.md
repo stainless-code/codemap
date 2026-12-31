@@ -27,9 +27,9 @@ actions:
     description: "`file_path`, `line_start` and `column_start` point at the name of the called function."
 ---
 
-Parse-resolved call sites with precise positions when locating calls to a function.
+Every place that calls a function, by its name, with line and column.
 
-List every parse-resolved call site of a named function with column-precise position that is written in the code. The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
+The list goes by name, so it also has calls of a library's function or a test framework's global with that name; `calls.callee_resolution_kind` is `library` for those.
 
 ```bash
 codemap query --recipe find-call-sites --params callee=createClient
