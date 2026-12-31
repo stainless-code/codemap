@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { CodemapDatabase } from "../../src/db";
 import { openCodemapDatabase } from "../../src/sqlite-db";
@@ -28,24 +29,27 @@ import {
 } from "../../src/test-helpers/workspace-variants";
 import COMPONENT_VARIANTS from "../crates/codemap_index/tests/updates/components.json";
 import GO_VARIANTS from "../crates/codemap_index/tests/updates/go.json";
+import RUST_VARIANTS from "../crates/codemap_index/tests/updates/rust.json";
 import { goSteps, isGo } from "./go-steps";
 import { isPython, pythonSteps } from "./python-steps";
+import { isRust, rustSteps } from "./rust-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | components> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | small-rust | components> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time, "small-go" is the same in Go, and "components" with Vue
-and Nuxt. A project gets the steps for the language that most of its files have.
-UPDATES=<n> compares only after n updates, for large projects. KEEP=<folder>
-keeps the state before and after a step that went wrong. ONLY=<regex> takes only
-the steps with such a name. SERVER=1 asks a server after each step, which runs
-and watches all the time.`;
+step takes little time, "small-go" and "small-rust" are the same in these
+languages, and "components" with Vue and Nuxt. A project gets the steps for the
+language that most of its files have. UPDATES=<n> compares only after n updates,
+for large projects. KEEP=<folder> keeps the state before and after a step that
+went wrong. ONLY=<regex> takes only the steps with such a name. SERVER=1 asks a
+server after each step, which runs and watches all the time.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
 const VARIANTS = {
   small: WORKSPACE_VARIANTS,
   "small-go": GO_VARIANTS as Record<string, string[]>,
+  "small-rust": RUST_VARIANTS as Record<string, string[]>,
   components: COMPONENT_VARIANTS as Record<string, string[]>,
 }[given];
 const isSmall = VARIANTS !== undefined;
@@ -113,16 +117,17 @@ const isScript = (path: string) => /\.(?:[cm]?[jt]sx?|vue)$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
+    // Git also names the folder of a submodule.
     .filter(
       (path) =>
         path !== "" &&
-        // A deleted file can be a folder by now.
-        statSync(at(path), { throwIfNoEntry: false })?.isDirectory() === false,
+        statSync(at(path), { throwIfNoEntry: false })?.isFile() === true,
     );
 const LANGUAGES = [
   { isCode: isScript, again: ["again.ts", "export const again = 1;\n"] },
   { isCode: isGo, preview: "go", again: ["again.go", "package again\n"] },
   { isCode: isPython, preview: "python", again: ["again.py", "again = 1\n"] },
+  { isCode: isRust, preview: "rust", again: ["again.rs", "fn again() {}\n"] },
 ];
 const count = ({ isCode }: { isCode: (path: string) => boolean }) =>
   files().filter(isCode).length;
@@ -461,6 +466,17 @@ const stepsOfLanguage = () => {
     return goSteps({ next, pick, read, write, files, remove, exists: has });
   if (preview === "python")
     return pythonSteps({ files, has, read, write, move, remove, next });
+  if (preview === "rust")
+    return rustSteps({
+      next,
+      pick,
+      read,
+      write,
+      files,
+      move,
+      remove,
+      exists: has,
+    });
   return TYPESCRIPT_STEPS;
 };
 Object.assign(STEPS, stepsOfLanguage());
@@ -617,6 +633,8 @@ try {
       }
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);
+      // So that the server begins an update in the middle of the edits.
+      if (server && next(2) === 0) await sleep(next(500));
     }
     const question = "SELECT 1, 'churn'";
     const args = steps % 3 === 2 ? ["query", question] : [];

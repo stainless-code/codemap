@@ -58,7 +58,7 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let Found { mut rows, mut changed, mut left_alone, known, lost } = names.find();
     left_alone.extend(names.no_longer_given());
     let python = Python::new(&ask, config, &root, &plan)?;
-    let python = python.map_or_default(|python| python.find());
+    let python = python.map(|python| python.find(&ask)).transpose()?.unwrap_or_default();
     rows.extend(python.rows);
     changed.extend(python.changed);
     left_alone.extend(python.left_alone);

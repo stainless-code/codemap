@@ -103,7 +103,7 @@ pub(crate) fn resolve_imports(
             Source::Type => (&mut update_dynamic, (target != file).then_some("static")),
         };
         update.execute(params![target, id])?;
-        if let Some(kind) = edge.filter(|_| is_indexed) {
+        if let Some(kind) = edge.filter(|_| is_indexed && !resolver.has_edges_from_names(&file)) {
             insert_edge.execute([&file, &target, kind])?;
         }
     }

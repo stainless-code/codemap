@@ -128,10 +128,16 @@ impl Resolver<'_> {
             }
             Found::Outside(source) => {
                 let texts = &*self.receivers.members.texts;
-                let is_library = source.is_none_or(|source| {
-                    self.libraries.is_library(texts.path(file), texts.name_text(source))
-                });
+                let is_library =
+                    source.is_none_or(|source| self.libraries.has_module(file, source, texts));
                 Answer { kind: Some(if is_library { "library" } else { "unresolved" }), ..UNKNOWN }
+            }
+            Found::OneOf(sources) => {
+                let texts = &*self.receivers.members.texts;
+                let mut sources = sources.into_iter();
+                let is_library =
+                    sources.any(|source| self.libraries.has_module(file, source, texts));
+                if is_library { Answer { kind: Some("library"), ..UNKNOWN } } else { UNRESOLVED }
             }
             Found::BuiltIn => Answer { kind: Some("global"), ..UNKNOWN },
             Found::Missing => UNRESOLVED,
@@ -152,6 +158,8 @@ enum Found {
     },
     /// With the package, if the call names it.
     Outside(Option<Name>),
+    /// A name that one of these packages brings with `import . "x"`.
+    OneOf(Vec<Name>),
     BuiltIn,
     /// The project should have it, and hasn't.
     Missing,
@@ -193,8 +201,12 @@ impl Walk<'_, '_> {
             }
             around = self.index.scopes.of(file).parent(here);
         }
-        if let Some(&found) = self.index.go.declared(file, written).first() {
+        if let Some(&found) = self.index.go.meant(file, written).first() {
             return called(found);
+        }
+        let from = self.index.go.dot_imported(file, written);
+        if !from.is_empty() {
+            return Found::OneOf(from.iter().map(|import| import.source).collect());
         }
         if BUILT_IN.contains(&name) { Found::BuiltIn } else { Found::Missing }
     }
@@ -301,7 +313,11 @@ impl Walk<'_, '_> {
                 imports.iter().flat_map(|&one| self.index.go.behind(file, one)).next()?.clone();
             return self.begin(file, found, way, end);
         }
-        let found = (*self.index.go.declared(file, name).first()?).clone();
+        let found = self.index.go.meant(file, name).first().copied().cloned();
+        let Some(found) = found else {
+            let is_outside = !self.index.go.dot_imported(file, name).is_empty();
+            return is_outside.then_some((Held::Outside, &way[first..]));
+        };
         self.begin(file, found, way, first)
     }
 
@@ -408,7 +424,7 @@ impl Walk<'_, '_> {
             let imports = self.index.go.imported(file, written)?;
             imports.iter().flat_map(|&one| self.index.go.behind(file, one)).next()?
         } else {
-            *self.index.go.declared(file, written).first()?
+            *self.index.go.meant(file, written).first()?
         };
         self.read.push(found.file);
         Some(found.clone())
@@ -458,7 +474,7 @@ impl Walk<'_, '_> {
             return self.member(from, &Typ { file: declared.file, text }, name, depth + 1);
         }
         let mut outside = None;
-        for (file, text) in self.index.go.embedded(place).to_vec() {
+        for (file, text) in self.index.go.embedded(place) {
             self.read.push(file);
             let inner = Typ { file, text };
             let last = named(&inner.text).and_then(|name| name.rsplit('.').next());

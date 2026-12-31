@@ -12,6 +12,7 @@ mod macros;
 mod parse;
 mod paths;
 mod patterns;
+mod types;
 mod uses;
 mod walk;
 
@@ -58,14 +59,6 @@ pub fn extract(source: &str, rows: &mut Rows, place: Cell, wants_clone_tokens: b
         });
         Extracted { failure: Some(message), clone_tokens: None, markers: Vec::new() }
     })
-}
-
-/// Adds only the rows about its imports and its tests.
-pub fn add_imports_and_tests(source: &str, rows: &mut Rows, place: Cell) {
-    let lines = Lines::of(source);
-    depth::with_stack(source, || {
-        facts_of(source, &lines, &parse(source)).add_imports_and_tests_to(rows, place);
-    });
 }
 
 /// What a text declares that the index doesn't hold. Nothing for a file with a

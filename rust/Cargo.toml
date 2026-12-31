@@ -17,6 +17,7 @@ codemap_changes = { path = "crates/codemap_changes" }
 codemap_clones = { path = "crates/codemap_clones" }
 codemap_commits = { path = "crates/codemap_commits" }
 codemap_coverage = { path = "crates/codemap_coverage" }
+codemap_crates = { path = "crates/codemap_crates" }
 codemap_css = { path = "crates/codemap_css" }
 codemap_db = { path = "crates/codemap_db" }
 codemap_disk = { path = "crates/codemap_disk" }

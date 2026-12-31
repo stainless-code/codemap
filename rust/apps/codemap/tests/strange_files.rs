@@ -6,11 +6,17 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+/// Has time enough on a slow machine too: most tests here aren't about the time.
 fn codemap(root: &Path, args: &[&str]) -> String {
+    codemap_within(root, args, "120000")
+}
+
+fn codemap_within(root: &Path, args: &[&str], milliseconds_for_a_file: &str) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_codemap"))
         .env_remove("CODEMAP_ROOT")
         .env_remove("CODEMAP_STATE_DIR")
         .args(["--root", root.to_str().unwrap()])
+        .env("CODEMAP_PARSE_TIMEOUT_MS", milliseconds_for_a_file)
         .args(args)
         .output()
         .unwrap();
@@ -31,7 +37,8 @@ fn a_long_file_is_not_a_deep_one() {
     let root = folder.path();
     let text = "// TODO later\n".repeat(200_000) + "export const found = 1;\n";
     fs::write(root.join("todo.ts"), text).unwrap();
-    assert!(!codemap(root, &["--full"]).contains("Parse error"));
+    let run = codemap(root, &["--full"]);
+    assert!(!run.contains("Parse error"), "{run}");
     assert_eq!(query(root, "SELECT name FROM symbols"), "[{\"name\":\"found\"}]");
 }
 
@@ -44,7 +51,7 @@ fn a_chain_of_calls_and_a_large_enum_are_read_in_time() {
     fs::write(root.join("chain.ts"), format!("a{};", ".b()\n".repeat(20_000))).unwrap();
     let members: Vec<String> = (0..100_000).map(|number| format!("B{number}")).collect();
     fs::write(root.join("enum.ts"), format!("export enum A {{ {} }}", members.join(", "))).unwrap();
-    let run = codemap(root, &["--full"]);
+    let run = codemap_within(root, &["--full"], "10000");
     assert!(!run.contains("Parse error"), "{run}");
     assert_eq!(query(root, "SELECT count(*) AS n FROM calls"), "[{\"n\":20000}]");
 }

@@ -19,7 +19,8 @@
     "tokio-util/src/either.rs",
     "tokio/src/io/mod.rs",
     "tokio/src/io/util/mod.rs",
-    "tokio/tests/async_send_sync.rs"
+    "tokio/tests/async_send_sync.rs",
+    "tokio/tests/io_repeat.rs"
   ],
-  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand. In `io_repeat.rs`, the path stands in `select!`, which rust-analyzer doesn't read"
 }

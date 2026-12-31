@@ -17,10 +17,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::breadth::{Limits, Reached, Step, breadth_first, last_of_each_node};
 use super::definitions::{CallSite, Definition, find_definitions_by_id, is_member_kind};
 use super::{BaseMember, CallsOfCaller, Direction, Edge, Kind, Walk, WalkedNode};
-use crate::go_types;
 use crate::place::Place;
 use crate::possible_calls::{CallerNode, Callers as ListedCallers, Creator, OpenCalls, WalkStep};
 use crate::sql::has_rows;
+use crate::versions::versions;
 use bases::{Base, BaseCalls, BaseMembers};
 use search::{CallerSearch, CallerStep};
 
@@ -275,7 +275,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         let mut steps = steps_of(asked.iter().chain(walked), &self.bases, &self.search.target_ids);
         for step in &mut steps {
             let own = step.ids.iter().map(|id| (*id, &*step.file_path));
-            step.ids.extend(go_types::versions(db, own)?);
+            step.ids.extend(versions(db, own)?);
         }
         let property = steps_of(properties.iter(), &self.bases, &self.search.target_ids);
         let file_of_target =

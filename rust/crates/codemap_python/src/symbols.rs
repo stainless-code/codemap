@@ -33,6 +33,7 @@ impl<'a> Walk<'a> {
         let symbol = self.add_symbol(Symbol {
             signature: format!("{name}({})", shown.join(", ")),
             doc,
+            value_type: self.written_result(function),
             function: Some(Function {
                 params: params.len(),
                 return_type: function.returns.as_ref().map(|returns| self.text(returns.range())),
@@ -50,12 +51,17 @@ impl<'a> Walk<'a> {
         );
         let is_test = self.test(function, (line_start, line_end));
 
+        let checked = self.checked_in(&function.body);
+        let typed = self.typed_parameters(function, &checked);
         let scope_kind = if is_method { "method" } else { "function" };
         self.push(AroundKind::Function, scope_kind, name, Some(symbol), (line_start, line_end));
         let is_static =
             function.decorator_list.iter().any(|one| self.parts_of(one).0 == "staticmethod");
         let around = self.here();
         around.is_async = function.is_async;
+        around.typed = typed;
+        around.checked = checked;
+        around.parameters = function.parameters.iter().map(|one| &*one.name().id).collect();
         around.bound = Bound::of_function(
             &function.parameters,
             function.type_params.as_deref(),
@@ -77,9 +83,11 @@ impl<'a> Walk<'a> {
                 walk.visit_annotation(returns);
             }
         });
+        self.add_typed_names(&function.body);
         self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
+        self.note_parameters(&function.parameters);
         // `def test_it_loads(): import shop.pay` tests the import.
         let only_imports = is_test
             && function.body.iter().all(|one| {
@@ -134,6 +142,8 @@ impl<'a> Walk<'a> {
                 walk.visit_arguments(arguments);
             }
         });
+        self.here().typed = self.typed_members(class);
+        self.note_values(&class.body);
         self.fixtures_of_class(class);
         for statement in &class.body {
             self.visit_stmt(statement);
@@ -224,6 +234,14 @@ impl<'a> Walk<'a> {
         if !self.here().constants.insert(name) {
             return;
         }
+        let written = match (annotation, value) {
+            (Some(annotation), _) => self.written_type(annotation),
+            (None, Some(value)) if self.innermost().values.contains(&name) => {
+                self.type_of_value(value).filter(|typed| typed.way.says_more())
+            }
+            _ => None,
+        };
+        let value_type = written.and_then(|typed| typed.way.to_json());
         let annotation =
             annotation.map_or_else(String::new, |one| format!(": {}", self.text(one.range())));
         let lines = (self.line(statement.start()), self.last_line(statement));
@@ -231,6 +249,7 @@ impl<'a> Walk<'a> {
         let symbol = Symbol {
             signature: on_one_line(&format!("{name}{annotation}")),
             value: value.and_then(|value| self.plain_value(value)),
+            value_type,
             name,
             name_at,
             name_end,
