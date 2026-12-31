@@ -40,6 +40,10 @@ jobs:
     name: Read the list of platforms
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the rules of an environment.
+      actions: read
     outputs:
       list: ${{ steps.read.outputs.list }}
       version: ${{ steps.read.outputs.version }}
@@ -48,6 +52,17 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
           persist-credentials: false
+
+      # GitHub makes a missing environment by itself, and that one asks nobody.
+      - name: Is there somebody who approves?
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/npm" --jq '[.protection_rules[].type] | join(" ")' || true)"
+          if [[ " $rules " != *" required_reviewers "* ]]; then
+            echo "::error::The environment npm has no required reviewers: docs/plans/preview.md, step 2"; exit 1
+          fi
 
       - name: Read it
         id: read

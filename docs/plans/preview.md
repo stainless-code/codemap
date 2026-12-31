@@ -22,6 +22,8 @@ GitHub shows "Run workflow" only for a workflow that is on `main`. The branch `r
 - **You see:** `npm` in the list, with "1 protection rule".
 - **Back:** delete the environment.
 
+Without this, step 4 stops at once and says so.
+
 Don't add this to the environment `release`. Today's releases use it on every push to `main`, and each of them would then wait for you.
 
 ### 3. Reserve the names, once
