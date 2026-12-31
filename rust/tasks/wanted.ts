@@ -494,6 +494,10 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "The source behind an entry is found in more cases",
+    added: { package_entries: ({ kind }) => kind === "export" },
+  },
+  {
     name: "Types are complete",
     columns: {
       "symbols.return_type": isCompleteType,

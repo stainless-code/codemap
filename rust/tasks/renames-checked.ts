@@ -13,7 +13,7 @@ if (!project || !folder || !seed || !count) {
 
 Renames random things in a copy of a Git project, and back again. After each rename,
 TypeScript may have no error that the answer doesn't name. The sorts: exported, local,
-inner, type, member, default. Exit code 1 if something is wrong.`,
+inner, type, member, private, default. Exit code 1 if something is wrong.`,
   );
   process.exit(2);
 }
@@ -48,8 +48,18 @@ const SORTS: Record<string, string> = {
   inner: "scope_local_id > 0 AND parent_name IS NULL",
   type: "kind IN ('type', 'interface', 'enum', 'class') AND parent_name IS NULL",
   member: "parent_name IS NOT NULL",
+  private: "kind IN ('method', 'property', 'getter', 'setter', 'param')",
   default: "is_default_export = 1",
 };
+const linesOf = new Map<string, string[]>();
+function isPrivate({ file_path, name_line, name }: Symbol): boolean {
+  const lines =
+    linesOf.get(file_path) ??
+    readFileSync(join(root, file_path), "utf8").split("\n");
+  linesOf.set(file_path, lines);
+  const before = lines[name_line - 1]!.split(name)[0]!;
+  return /#$|\bprivate\b[\w\s]*$/.test(before);
+}
 const index = new Database(join(root, ".codemap/index.db"), { readonly: true });
 const symbols = new Map(
   Object.entries(SORTS).map(([sort, condition]) => [
@@ -62,7 +72,8 @@ const symbols = new Map(
          ORDER BY file_path, name_line, name`,
       )
       .all()
-      .filter((symbol) => CODE.test(symbol.file_path)),
+      .filter((symbol) => CODE.test(symbol.file_path))
+      .filter((symbol) => sort !== "private" || isPrivate(symbol)),
   ]),
 );
 index.close();
@@ -198,7 +209,10 @@ for (let done = 0; done < Number(count); done++) {
   const named = new Set(
     skipped.map((place) => `${place.file_path}:${place.line_start}`),
   );
-  const wrong = newErrors(before, files, named);
+  // Without a use that the answer names, a private member looks unused.
+  const wrong = newErrors(before, files, named).filter(
+    (error) => skipped.length === 0 || !/ TS6133 /.test(error),
+  );
   if (wrong.length > 0) fault(what, wrong);
 
   if (args.length > 2 && !isTaken) {

@@ -56,6 +56,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/module-object-uses.test.ts
 
+- names that only a type, a test or a path with a variable takes > codemap changes says that a type lost its last use: A type in `import()` counts as an import, so the file has lost its last import, too, and has a row of its own.
 - a module object through two barrels > export * behind export * as: impact names the uses: The call behind `export * as` leads to its function now, so it is a caller and no longer a possible one.
 - a module object through two barrels > export { ns } from behind export * as: impact names the uses: The same.
 - the message about modules that are handed on > counts the exports that nothing takes by name: `query` says how many rows are left out and why, for every reason and in one form (`@codemap/left-out`). `include_uncertain=1` lists the rows, and `seen_at` names each place. `rust/apps/codemap/tests/how_sure.rs` holds the new answer.
@@ -77,6 +78,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - codemap affected with an `exports` map > uses the source folder of a subpath: Without a build, `"lib"` leads to the source that its own condition names, `src/v3/index.ts`. So a change in `src/v4` doesn't reach the test that imports only `"lib"`.
 - codemap affected agrees with a full index > on imports without the extension of the file: `import "../src/theme"` doesn't lead to `theme.css`, because no tool tries that ending by default. The other three endings of the test are found.
+- codemap affected with an `exports` map > uses the source folder of a subpath: The same two tests. One comes later in the list now, because Rust knows an import that leads there directly.
 - codemap affected with an `exports` map > answers from a partial index that must not change: `affected` makes no index, so there is no partial index to answer from.
 
 ### src/cli/cmd-affected-summary.test.ts
@@ -86,6 +88,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected.test.ts
 
+- codemap affected — own-package name imports > finds the test when a custom condition hides the source entry: The same test, without `package_fallback`. Rust follows every condition of `exports`, so it knows the file and not only the package.
 - codemap affected — test_glob_only > counts the newer suffixes only with test_glob_only on: `a.test.mjs` is a test by its name alone, as `a.test.ts` is. Without that, `affected` says that no test file imports a change, although one does.
 - codemap affected — unindexed repo (scoped indexing) > answers from a scoped index and reports partial coverage: `affected` makes no index, so it reports none, or full coverage.
 - codemap affected — --no-auto-index > refuses a partial index that does not cover the plan, without extending it: `affected` makes no index, so it reports none, or full coverage.
@@ -192,6 +195,20 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/cli/cmd-rename-report.test.ts
 
 - codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
+
+### src/application/boundary-rules.test.ts
+
+- boundary_rules — schema + reconciler > rule-violations recipe matches the resolved target of an import via GLOB: The line is `line_start` now, as in every other recipe.
+
+### src/cli/cmd-call-sites.test.ts
+
+- every call has its own row > reports each banned call, except on an ignored line: The line is `line_start` now, as in every other recipe.
+
+### src/cli/cmd-import-rules.test.ts
+
+- import and call rules in one recipe > answers all kinds of rules, or one: The line is `line_start` now, as in every other recipe.
+- import and call rules in one recipe > lets a param win over the one of the outcome command: The line is `line_start` now, as in every other recipe.
+- import and call rules in one recipe > reports a boundary at the line of each import, also of lazy ones: The line is `line_start` now, as in every other recipe.
 
 ## Looks into the TypeScript process
 

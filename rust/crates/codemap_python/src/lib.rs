@@ -16,6 +16,7 @@ mod outline;
 mod own_names;
 mod rows;
 mod search_path;
+mod statements;
 mod symbols;
 mod tests;
 mod walk;
@@ -30,6 +31,7 @@ use facts::{Facts, ParseError};
 pub use imports::{Modules, NoModules};
 pub use offers::names_of_module;
 pub use outline::{Declared, outline};
+pub use statements::{ImportStatement, NamePlace, import_statements};
 use walk::Walk;
 
 /// In `files.language`.

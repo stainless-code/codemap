@@ -5,7 +5,10 @@
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{UNCERTAIN_USES, has_query_table};
 use codemap_impact::{AskedFor, lost_imports};
-use codemap_mentions::{Problem, find_name_mentions, find_word_mentions};
+use codemap_mentions::{
+    LookedFor, Problem, ScriptName, Way, find_looked_for, find_name_mentions, find_script_names,
+    find_word_mentions,
+};
 use codemap_modules::PythonModules;
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
@@ -34,8 +37,10 @@ pub(super) fn fill(
     db.execute_batch(UNCERTAIN_USES)?;
     db.execute_batch(FILES)?;
     db.execute_batch(include_str!("loaded_files.sql"))?;
+    add_looked_for(db, config)?;
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_lost_imports(db, config)?;
+    add_script_names(db, config, files)?;
     if !config.python {
         return Ok(());
     }
@@ -57,12 +62,53 @@ pub(super) fn fill(
     Ok(())
 }
 
+fn add_looked_for(db: &Connection, config: &Config) -> Result<(), Problem> {
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_files
+         VALUES (?, 'possibly', 'loaded_by_computed_name', ?)",
+    )?;
+    for LookedFor { path, seen_at } in find_looked_for(db, config)? {
+        insert.execute((path, seen_at))?;
+    }
+    Ok(())
+}
+
 fn add_lost_imports(db: &Connection, config: &Config) -> rusqlite::Result<()> {
     let mut insert = db.prepare(
         "INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?, ?, 'possibly', 'import_leads_nowhere', ?)",
     )?;
     for AskedFor { path, name, seen_at } in lost_imports(db, &codemap_index::modules(config))? {
         insert.execute((path, name, seen_at))?;
+    }
+    Ok(())
+}
+
+fn add_script_names(
+    db: &Connection,
+    config: &Config,
+    files: Option<&[String]>,
+) -> Result<(), Problem> {
+    let mut insert_name = db
+        .prepare("INSERT OR IGNORE INTO temp.uncertain_uses VALUES (?1, ?2, 'possibly', ?3, ?4)")?;
+    // The file itself is a question for those who look for files.
+    let mut insert_all = db.prepare(
+        "INSERT OR IGNORE INTO temp.uncertain_uses
+         SELECT file_path, name, 'possibly', ?2, ?3 FROM exports WHERE file_path = ?1
+         UNION
+         SELECT file_path, name, 'possibly', ?2, ?3 FROM symbols
+         WHERE file_path = ?1 AND is_default_export = 1",
+    )?;
+    for ScriptName { path, name, named_in, line, way } in find_script_names(db, config, files)? {
+        let why = match way {
+            Way::Text => "named_in_text",
+            Way::Template => "named_by_computed_name",
+            Way::Path => "loaded_by_computed_name",
+        };
+        let seen_at = format!("{named_in}:{line}");
+        match name {
+            Some(name) => insert_name.execute((path, name, why, seen_at))?,
+            None => insert_all.execute((path, why, seen_at))?,
+        };
     }
     Ok(())
 }

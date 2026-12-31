@@ -653,9 +653,8 @@ fn a_deleted_worktree_never_comes_back() {
             }
             if round % 2 == 0 {
                 thread::sleep(Duration::from_millis(700));
-                // Windows keeps the folder in which a program was started, but empty.
-                let is_kept = cfg!(windows) && starts_there;
-                let gone = if is_kept { other.join(".codemap") } else { other.clone() };
+                // Windows keeps an empty folder as long as a program has it open.
+                let gone = if cfg!(windows) { other.join(".codemap") } else { other.clone() };
                 assert!(!gone.exists(), "{round}, after {pause} ms: it came back");
             }
             drop(inside);

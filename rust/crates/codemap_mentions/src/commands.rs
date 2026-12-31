@@ -47,6 +47,51 @@ const COMPILERS: [&str; 3] = ["tsc", "tsgo", "vue-tsc"];
 const LOADS: [&str; 8] =
     ["--config", "--format", "--formatter", "--parser", "--plugin", "--rulesdir", "-c", "-f"];
 
+/// These run the file behind them.
+const INTERPRETERS: [&str; 22] = [
+    "artillery",
+    "babel-node",
+    "bash",
+    "electron",
+    "esno",
+    "jiti",
+    "k6",
+    "node",
+    "nodemon",
+    "python",
+    "python3",
+    "sh",
+    "swc-node",
+    "ts-node",
+    "ts-node-dev",
+    "ts-node-esm",
+    "tsm",
+    "tsx",
+    "uv",
+    "vite-node",
+    "zsh",
+    "zx",
+];
+
+/// Whether a document tells its readers to run the file at `at`:
+/// `$ node scripts/a.js`.
+pub(crate) fn runs(text: &str, at: usize, named_in: &str) -> bool {
+    let (before, _) = command_around(text, at, named_in);
+    let mut words: Vec<&str> = before.split(js::is_space).filter(|word| !word.is_empty()).collect();
+    if !before.ends_with(js::is_space) {
+        // The start of the name itself.
+        words.pop();
+    }
+    let is_before = |word: &&str| matches!(*word, "$" | ">" | "%") || stands_before_a_program(word);
+    match words.iter().find(|word| !is_before(word)) {
+        Some(program) => {
+            let option = words.last().copied().unwrap_or_default();
+            INTERPRETERS.contains(program) && !is_watched(program, option)
+        }
+        None => words.iter().any(|word| matches!(*word, "bun" | "deno" | "bunx" | "npx")),
+    }
+}
+
 /// Whether nodemon only watches what stands behind this option.
 pub(crate) fn is_watched(program: &str, option: &str) -> bool {
     program == "nodemon" && matches!(option, "--watch" | "-w" | "--ignore" | "-i")
@@ -109,6 +154,31 @@ fn unquoted(word: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_tells_what_to_run() {
+        let is_run = |text: &str| runs(text, text.find("/a.").unwrap(), "README.md");
+        for text in [
+            "node scripts/a.js",
+            "$ NODE_ENV=test npx tsx ./scripts/a.ts --all",
+            "Start it with `bun scripts/a.ts`.",
+            "- `deno run -A scripts/a.ts`",
+            "URL=https://example.com k6 run load/a.js",
+            "cd x && node scripts/a.js",
+        ] {
+            assert!(is_run(text), "{text}");
+        }
+        for text in [
+            "The script scripts/a.js is run by node.",
+            "- scripts/a.js",
+            "`scripts/a.js`",
+            "npx eslint scripts/a.js",
+            "node_modules/x/a.js",
+            "On a node scripts/a.js does nothing",
+        ] {
+            assert!(!is_run(text), "{text}");
+        }
+    }
 
     fn is_only_looked_at(text: &str, named_in: &str) -> bool {
         only_looks(text, text.find("a.ts").unwrap(), named_in)

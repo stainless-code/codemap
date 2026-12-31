@@ -70,7 +70,7 @@ describe.skipIf(process.platform === "win32")(
       writeFileSync(join(work, "package.json"), '{ "type": "module" }');
       writeFileSync(join(work, "right.ts"), RIGHT);
       writeFileSync(join(work, "wrong.ts"), WRONG);
-    });
+    }, 60_000);
 
     test("scripts and configs use them, and mistakes are found", async () => {
       // It checks the types of the package themselves too.

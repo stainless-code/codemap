@@ -122,6 +122,12 @@ const OPEN_RE_EXPORTS: &str = "
       AND file_path NOT IN (SELECT path FROM other_language_files)";
 
 impl GoneFiles {
+    pub(super) fn add_importers(&mut self, more: GoneImporters) {
+        for (path, files) in more {
+            self.importers.entry(path).or_default().extend(files);
+        }
+    }
+
     /// Adds who imports the files of `changed` that are there and aren't
     /// indexed, such as a picture, or one that `include` leaves out. A folder
     /// stands for all that is in it: Git only names the folder of a submodule.

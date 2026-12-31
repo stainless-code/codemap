@@ -1,4 +1,4 @@
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
@@ -28,12 +28,20 @@ pub(super) fn write_entries(
     )?;
     let none = None::<&str>;
     insert.execute(params![manifest.path, name, is_private, "package", none, none])?;
+    let mut open: IndexMap<&str, bool> = IndexMap::new();
     for (subpath, target) in declared_entries(manifest) {
-        for (file, star) in sources_of(folder_of(&manifest.path), target, files) {
+        let is_code = without_extension(target).len() < target.len();
+        let sources = sources_of(folder_of(&manifest.path), target, files);
+        *open.entry(subpath).or_insert(true) &= is_code && sources.is_empty();
+        for (file, star) in sources {
             let subpath =
                 star.map_or_else(|| subpath.to_owned(), |star| subpath.replace('*', star));
             insert.execute(params![manifest.path, name, is_private, "export", subpath, file])?;
         }
+    }
+    // Nobody can tell what the package offers there.
+    for (subpath, _) in open.into_iter().filter(|(_, is_open)| *is_open) {
+        insert.execute(params![manifest.path, name, is_private, "export", subpath, none])?;
     }
     Ok(())
 }
@@ -99,6 +107,10 @@ fn sources_of<'a>(
             rest.split_once('/').filter(|(format, _)| FORMAT_FOLDERS.contains(format))
         {
             candidates.push(format!("src/{rest}"));
+            // A `*` alone would be every file of the package.
+            if !rest.contains('*') {
+                candidates.push(rest.to_owned());
+            }
         }
     }
     if relative.contains('*') {
@@ -119,7 +131,35 @@ fn sources_of<'a>(
             })
         })
     });
-    source.map(|file| (file.as_str(), None)).into_iter().collect()
+    let source = source.map(String::as_str).or_else(|| named_like(folder, &relative, files));
+    source.map(|file| (file, None)).into_iter().collect()
+}
+
+/// A build can take its files from any folder: `dist/router.mjs` from
+/// `source/router.ts` or `source/router/index.ts`. Only the one nearest to the top of
+/// the package.
+fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Option<&'a str> {
+    let is_built = BUILD_FOLDERS.iter().any(|build| target.starts_with(build));
+    let (_, name) = without_extension(target).rsplit_once('/').filter(|_| is_built)?;
+    let start = if folder == "." { String::new() } else { format!("{folder}/") };
+    let depth = |file: &str| file.matches('/').count();
+    let mut found: Vec<&str> = files
+        .iter()
+        .map(String::as_str)
+        .filter(|file| {
+            let source = without_extension(file);
+            let is_code = source.len() < file.len();
+            let source =
+                source.strip_suffix("/index").filter(|_| name != "index").unwrap_or(source);
+            file.starts_with(&start) && is_code && source.rsplit('/').next() == Some(name)
+        })
+        .collect();
+    found.sort_by_key(|file| depth(file));
+    match found[..] {
+        [first] => Some(first),
+        [first, second, ..] if depth(first) < depth(second) => Some(first),
+        _ => None,
+    }
 }
 
 /// `.d.ts` counts as one extension.

@@ -1,3 +1,30 @@
 {
-  "inputs": "0ec4dafa4d77179dbd82d37267751b2d704ebd4c11866006aa89e3787e1c5da7"
+  "inputs": "0ec4dafa4d77179dbd82d37267751b2d704ebd4c11866006aa89e3787e1c5da7",
+  "package_entries": [
+    ["p/package.json",null,1,"export",".","p/src/b.ts"],
+    ["p/package.json",null,1,"export","./(a)+","p/(a)+.ts"],
+    ["p/package.json",null,1,"export","./a.css","p/src/a.css"],
+    ["p/package.json",null,1,"export","./abs",null],
+    ["p/package.json",null,1,"export","./b","p/src/b.ts"],
+    ["p/package.json",null,1,"export","./b","p/src/b.ts"],
+    ["p/package.json",null,1,"export","./c","p/c.ts"],
+    ["p/package.json",null,1,"export","./css","p/src/a.css"],
+    ["p/package.json",null,1,"export","./dir/index","p/src/dir/index.ts"],
+    ["p/package.json",null,1,"export","./lib/b","p/lib/b.ts"],
+    ["p/package.json",null,1,"export","./out",null],
+    ["p/package.json",null,1,"export","./package.json","p/package.json"],
+    ["p/package.json",null,1,"export","./x/x","p/src/x/x.ts"],
+    ["p/package.json",null,1,"export","./x/x","p/src/x/x.ts"],
+    ["p/package.json",null,1,"export","./x/y","p/src/x/y.ts"],
+    ["p/package.json",null,1,"export","2","p/c.ts"],
+    ["p/package.json",null,1,"package",null,null],
+    ["package.json","root",1,"export",".","a.ts"],
+    ["package.json","root",1,"export",".","b.tsx"],
+    ["package.json","root",1,"export",".","index.d.ts"],
+    ["package.json","root",1,"package",null,null],
+    ["s/package.json",null,1,"export",".","s/index.js"],
+    ["s/package.json",null,1,"package",null,null],
+    ["t/package.json","t",0,"export",".","t/index/index.ts"],
+    ["t/package.json","t",0,"package",null,null]
+  ]
 }

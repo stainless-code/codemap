@@ -265,6 +265,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **Four recipes have other columns.** `find-await-in-loop` names the `function` around the `await` instead of `caller_scope`, which was often `$anon_7`. `find-swallowed-errors` has `line_start` and `line_end`, so SARIF and annotations point to the place. `find-barrel-files` and `files-largest` say `file_path` like the others, and the first counts `re_exports`. Columns that were the same in every row are gone: `in_loop`, `is_barrel`, `catch_rethrows`.
 - **An empty answer tells a wrong name from a right one.** `call-path`, `type-ancestors`, `type-descendants` and `migrate-deprecated` say when nothing in the index has the name, as others do for a path, and a gate with it can't run. `call-path` also says when both names are right and no way leads there.
 - **`type-ancestors` ends with the base from outside the project,** such as `React.Component`, with no file. The answer was empty for a class that only extends a library.
+- **Fewer wrong rows in the lists of unused code.** An outside check read 66 rows in five projects. What it found is right now: the source of an entry in `dist/production/`, a name in a list of strings or made by a template, a file that code loads by its path, and what a page in Markdown tells its readers to import.
 - **`unimported-exports` tells an export that its own file uses from one that nothing uses.** `used` is `in_own_file` for the first, and `no` only for the second, so a program that asks for `used = 'no'` now gets what can go completely. The first line of the answer counts both, and each row has a `line_start`.
 - **`circular-imports` has the line of the import** with which the way around begins, so SARIF, annotations and editors lead there.
 - **`env-var-audit` works for Vite, Bun and Deno.** It finds `import.meta.env.X`, `Bun.env.X`, `Deno.env.get("X")`, `const { X } = process.env`, and `env.X` after `const env = loadEnv(…)`, also in Vue, Svelte and Astro scripts. New columns: `read_from`, `first_use` and `declared_at`, the `.env` file or the type that names the variable. In excalidraw it lists 35 variables instead of 13. The index has the new kind `import-meta-env` in `runtime_markers`, so it is built again once.
@@ -303,8 +304,13 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact` names what still imports or passes on something that nobody uses,** because those lines break when it's deleted: `2 lines in 2 files still import it or pass it on, and break without it, first src/b.ts:1.`
 - **`affected` takes `a.test.mjs` for a test,** and `.cjs`, `.mts` and `.cts`, also when it has no `describe`, `it` or `test`. It used to say that no test file imports the change.
 - **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
-- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it. `changes` names such imports as possible uses, where it said "no use outside of tests found".
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
+
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
 
 **Updates of packages**
 
@@ -320,7 +326,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **New**
 
-- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
+- **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused.
 - **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
 - **`./View.jsx` leads to `View.tsx`,** as in TypeScript.
