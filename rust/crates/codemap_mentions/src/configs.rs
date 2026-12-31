@@ -45,7 +45,7 @@ pub fn find_configs(db: &Connection, config: &Config) -> Result<Vec<String>, Pro
 fn is_config(path: &str, text: &str) -> bool {
     let arena = Allocator::new();
     Source::read(&arena, path, text).is_some_and(|source| {
-        source.program.body.iter().any(|statement| gives_an_object(statement, &source.program))
+        source.program.body.iter().any(|statement| gives_an_object(statement, source.program))
     })
 }
 
