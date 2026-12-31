@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::deno::Mapped;
 use crate::json::texts;
 use crate::manifest::Manifest;
-use crate::paths::{folder_of, folders_up_from, join, name_of, relative, text};
+use crate::paths::{folder_of, folders_up_from, join, name_of, relative, text, with_slashes};
 use crate::resolver::Resolver;
 use crate::specifier::{Importer, is_relative, package_name, without_query};
 use crate::{ImportKind, Modules};
@@ -147,10 +147,10 @@ impl Naming<'_> {
         let file = self.resolver.root().join(self.file);
         let mappings = self.resolver.tsconfigs().mappings_for(&file);
         let led = self.resolver.root().join(example.target);
-        let led = text(&led);
+        let led = with_slashes(&text(&led));
+        let leads_there = |place: &String| led.starts_with(split_ending(&with_slashes(place)).0);
         for mapping in &mappings {
-            let mapped = mapping.mapped(specifier);
-            let is_meant = mapped.iter().any(|target| led.starts_with(split_ending(target).0));
+            let is_meant = mapping.mapped(specifier).iter().any(leads_there);
             if let Some(pattern) = mapping.pattern(specifier).filter(|_| is_meant) {
                 let is_open = pattern.contains('*');
                 return if is_open {
@@ -166,8 +166,9 @@ impl Naming<'_> {
                 package.is_some_and(|it| has_line_for(it.fields.get("imports"), specifier));
             return if is_fixed { Err(Unnamed::Fixed) } else { Ok(Way::Private) };
         }
-        let below_base = mappings.iter().filter_map(|mapping| mapping.place_below_base(specifier));
-        if below_base.into_iter().any(|place| led.starts_with(split_ending(&place).0)) {
+        let mut below_base =
+            mappings.iter().filter_map(|mapping| mapping.place_below_base(specifier));
+        if below_base.any(|place| leads_there(&place)) {
             return Ok(Way::BelowBase);
         }
         let subpath = &specifier[package_name(specifier).len()..];

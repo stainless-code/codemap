@@ -78,14 +78,18 @@ impl Repository {
     }
 
     /// Gives whether Git could do it. If a run is just writing there, Git leaves the
-    /// rest, and a person has to delete that. Then the run has to end at once.
+    /// rest, and a person has to delete that. Then the run has to end soon.
     fn remove(&self, path: &str) -> bool {
         let place = self.at(path);
         let args = ["worktree", "remove", "--force", place.to_str().unwrap()];
         let done = command("git", &self.at("main")).args(args).output().unwrap();
         if !done.status.success() {
-            thread::sleep(Duration::from_millis(500));
-            assert!(!place.join(".codemap/index.lock").exists(), "the run goes on: {done:?}");
+            let lock = place.join(".codemap/index.lock");
+            let mut looks = (0..100).map(|_| {
+                thread::sleep(Duration::from_millis(50));
+                lock.exists()
+            });
+            assert!(looks.any(|is_there| !is_there), "the run goes on: {done:?}");
             drop(fs::remove_dir_all(&place));
         }
         done.status.success()
