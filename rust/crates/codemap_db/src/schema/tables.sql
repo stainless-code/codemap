@@ -593,24 +593,96 @@ CREATE TABLE IF NOT EXISTS files (
 
     CREATE VIEW IF NOT EXISTS framework_entry_files AS
     WITH
-framework_folders(config, folder, stems) AS (
+-- What shows that a package uses one: a config of its own, or a dependency.
+framework_signs(framework, config, package) AS (
   VALUES
-    ('docusaurus.config.*', 'src/pages/', NULL),
-    ('docusaurus.config.*', 'src/theme/', NULL),
-    ('next.config.*', 'pages/', NULL),
-    ('next.config.*', 'src/pages/', NULL),
-    ('next.config.*', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('next.config.*', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image '),
-    ('astro.config.*', 'src/pages/', NULL),
-    ('nuxt.config.*', 'server/api/', NULL),
-    ('nuxt.config.*', 'server/routes/', NULL),
-    ('nuxt.config.*', 'server/middleware/', NULL),
-    ('nuxt.config.*', 'server/plugins/', NULL),
-    ('nuxt.config.*', 'server/tasks/', NULL),
-    ('nuxt.config.*', 'server/modules/', NULL),
-    ('nuxt.config.*', 'server/utils/', NULL),
-    ('react-router.config.*', 'app/routes/', NULL),
-    ('remix.config.*', 'app/routes/', NULL)
+    ('astro', 'astro.config.*', 'astro'),
+    ('cypress', 'cypress.config.*', 'cypress'),
+    ('docusaurus', 'docusaurus.config.*', '@docusaurus/core'),
+    ('expo', NULL, 'expo'),
+    ('expo', NULL, 'react-native'),
+    ('expo-router', NULL, 'expo-router'),
+    ('fresh', 'fresh.config.*', 'fresh'),
+    ('fresh', NULL, '@fresh/core'),
+    ('gatsby', 'gatsby-config.*', 'gatsby'),
+    ('kit', NULL, '@sveltejs/kit'),
+    ('next', 'next.config.*', NULL),
+    ('nitro', 'nitro.config.*', 'nitro'),
+    ('nitro', NULL, 'nitropack'),
+    ('nitro', 'nuxt.config.*', 'nuxt'),
+    ('nuxt', 'nuxt.config.*', 'nuxt'),
+    ('qwik', NULL, '@builder.io/qwik-city'),
+    ('qwik', NULL, '@qwik.dev/router'),
+    ('remix', 'react-router.config.*', '@react-router/dev'),
+    ('remix', 'remix.config.*', '@remix-run/dev'),
+    ('solid-start', NULL, '@solidjs/start'),
+    ('tanstack-router', NULL, '@tanstack/router-plugin'),
+    ('tanstack-router', NULL, '@tanstack/router-cli'),
+    ('tanstack-router', NULL, '@tanstack/router-vite-plugin'),
+    ('tanstack-start', NULL, '@tanstack/react-start'),
+    ('tanstack-start', NULL, '@tanstack/solid-start'),
+    ('tanstack-start', NULL, '@tanstack/vue-start')
+),
+-- Names up to the first dot, or all of them. 'top' leaves out folders below, and
+-- 'index' has only their index file.
+framework_folders(framework, folder, stems, below) AS (
+  VALUES
+    ('astro', 'src/', ' middleware content live ', 'top'),
+    ('astro', 'src/actions/', ' index ', 'top'),
+    ('astro', 'src/content/', ' config ', 'top'),
+    ('astro', 'src/middleware/', ' index ', 'top'),
+    ('astro', 'src/pages/', NULL, 'all'),
+    ('cypress', 'cypress/e2e/', NULL, 'all'),
+    ('cypress', 'cypress/integration/', NULL, 'all'),
+    ('cypress', 'cypress/plugins/', ' index ', 'top'),
+    ('cypress', 'cypress/support/', ' component e2e index ', 'top'),
+    ('docusaurus', 'src/pages/', NULL, 'all'),
+    ('docusaurus', 'src/theme/', NULL, 'all'),
+    ('expo', '', ' App index ', 'top'),
+    ('expo-router', 'app/', NULL, 'all'),
+    ('expo-router', 'src/app/', NULL, 'all'),
+    ('fresh', '', ' client dev main ', 'top'),
+    ('fresh', 'islands/', NULL, 'all'),
+    ('fresh', 'routes/', NULL, 'all'),
+    ('gatsby', '', ' gatsby-browser gatsby-config gatsby-node gatsby-ssr ', 'top'),
+    ('gatsby', 'src/api/', NULL, 'all'),
+    ('gatsby', 'src/pages/', NULL, 'all'),
+    ('kit', 'src/', ' hooks instrumentation params service-worker ', 'top'),
+    ('kit', 'src/params/', NULL, 'all'),
+    ('kit', 'src/service-worker/', ' index ', 'top'),
+    ('next', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
+    ('next', 'pages/', NULL, 'all'),
+    ('next', 'src/app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
+    ('next', 'src/pages/', NULL, 'all'),
+    ('nitro', 'server/api/', NULL, 'all'),
+    ('nitro', 'server/middleware/', NULL, 'all'),
+    ('nitro', 'server/modules/', NULL, 'all'),
+    ('nitro', 'server/plugins/', NULL, 'all'),
+    ('nitro', 'server/routes/', NULL, 'all'),
+    ('nitro', 'server/tasks/', NULL, 'all'),
+    ('nitro', 'server/utils/', NULL, 'all'),
+    ('nuxt', '', ' app error ', 'top'),
+    ('nuxt', 'app/', ' app error router ', 'top'),
+    ('nuxt', 'app/layouts/', NULL, 'all'),
+    ('nuxt', 'app/middleware/', NULL, 'index'),
+    ('nuxt', 'app/pages/', NULL, 'all'),
+    ('nuxt', 'app/plugins/', NULL, 'index'),
+    ('nuxt', 'layouts/', NULL, 'all'),
+    ('nuxt', 'middleware/', NULL, 'index'),
+    ('nuxt', 'modules/', NULL, 'index'),
+    ('nuxt', 'pages/', NULL, 'all'),
+    ('nuxt', 'plugins/', NULL, 'index'),
+    ('qwik', 'src/', ' entry root ', 'top'),
+    ('qwik', 'src/routes/', NULL, 'all'),
+    ('remix', 'app/', ' entry root routes ', 'top'),
+    ('remix', 'app/routes/', NULL, 'all'),
+    ('solid-start', 'src/', ' app entry-client entry-server ', 'top'),
+    ('solid-start', 'src/routes/', NULL, 'all'),
+    ('tanstack-router', 'src/routes/', NULL, 'all'),
+    ('tanstack-start', 'app/', ' client router server ssr start ', 'top'),
+    ('tanstack-start', 'app/routes/', NULL, 'all'),
+    ('tanstack-start', 'src/', ' client router server ssr start ', 'top'),
+    ('tanstack-start', 'src/routes/', NULL, 'all')
 ),
 code_files AS MATERIALIZED (
   SELECT
@@ -645,34 +717,21 @@ next_apps AS MATERIALIZED (
     SELECT file_path FROM imports WHERE source GLOB 'next/*'
   ) i
 ),
--- SvelteKit 3 has no config file of its own.
-kit_apps AS MATERIALIZED (
-  SELECT DISTINCT substr(declared_in, 1, length(declared_in) - length('package.json')) AS dir
-  FROM declared_packages
-  WHERE package = '@sveltejs/kit'
-),
-nitro_apps AS MATERIALIZED (
-  SELECT dir FROM code_files WHERE name GLOB 'nitro.config.*'
-  UNION
-  SELECT substr(declared_in, 1, length(declared_in) - length('package.json'))
-  FROM declared_packages
-  WHERE package IN ('nitro', 'nitropack')
-),
 framework_roots AS MATERIALIZED (
-  SELECT c.dir || ff.folder AS folder, ff.stems
-  FROM code_files c
-  JOIN framework_folders ff ON c.name GLOB ff.config
-  UNION
-  SELECT a.dir || ff.folder, ff.stems
-  FROM next_apps a
-  JOIN framework_folders ff ON ff.config = 'next.config.*'
-  UNION
-  -- Nuxt hands its server/ folder to Nitro.
-  SELECT a.dir || ff.folder, ff.stems
-  FROM nitro_apps a
-  JOIN framework_folders ff ON ff.config = 'nuxt.config.*'
-  UNION
-  SELECT dir || 'src/params/', NULL FROM kit_apps
+  SELECT a.dir || ff.folder AS folder, ff.stems, ff.below
+  FROM (
+    SELECT s.framework, c.dir
+    FROM code_files c
+    JOIN framework_signs s ON c.name GLOB s.config
+    WHERE c.name GLOB '*[.-]config.*'
+    UNION
+    SELECT s.framework, substr(d.declared_in, 1, length(d.declared_in) - length('package.json'))
+    FROM framework_signs s
+    JOIN declared_packages d ON d.package = s.package
+    UNION
+    SELECT 'next', dir FROM next_apps
+  ) a
+  JOIN framework_folders ff ON ff.framework = a.framework
 ),
 built_in(path) AS (
   SELECT path
@@ -697,8 +756,21 @@ built_in(path) AS (
   CROSS JOIN files p
     ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
   CROSS JOIN code_files f ON f.path = p.path
-  WHERE fr.stems IS NULL
-    OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0
+  WHERE fr.below = 'all'
+    AND (fr.stems IS NULL OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0)
+  UNION ALL
+  SELECT f.path
+  FROM framework_roots fr
+  CROSS JOIN code_files f ON f.dir = fr.folder
+  WHERE fr.below <> 'all'
+    AND (fr.stems IS NULL OR instr(fr.stems, ' ' || substr(f.name, 1, instr(f.name, '.') - 1) || ' ') > 0)
+  UNION ALL
+  SELECT f.path
+  FROM framework_roots fr
+  CROSS JOIN files p
+    ON p.path > fr.folder AND p.path < rtrim(fr.folder, '/') || '0'
+  CROSS JOIN code_files f ON f.path = p.path
+  WHERE fr.below = 'index' AND f.name GLOB 'index.*'
   UNION ALL
   -- Next.js runs these from the root of an app, or from its src folder.
   SELECT path FROM code_files
@@ -715,14 +787,6 @@ built_in(path) AS (
         SELECT dir FROM next_apps
       )
   UNION ALL
-  SELECT c.path
-  FROM kit_apps k
-  JOIN code_files c ON c.dir = k.dir || 'src/'
-  WHERE c.name IN (
-    'hooks.ts', 'hooks.js', 'hooks.server.ts', 'hooks.server.js',
-    'hooks.client.ts', 'hooks.client.js', 'params.ts', 'params.js'
-  )
-  UNION ALL
   -- Storybook reads every export of these.
   SELECT path FROM code_files WHERE name GLOB '*.stories.*' AND name NOT GLOB '*.stories.*.*'
   UNION ALL
@@ -734,22 +798,30 @@ built_in(path) AS (
       OR NOT EXISTS (SELECT 1 FROM package_folders)
     )
   UNION ALL
-  SELECT c.path
-  FROM code_files a
-  JOIN code_files c ON c.dir = a.dir || 'src/'
-  WHERE a.name GLOB 'astro.config.*' AND c.name GLOB 'content.config.*'
-  UNION ALL
   -- Tools find these by their names.
   SELECT path FROM code_files
   WHERE name GLOB '.*' OR '/' || dir GLOB '*/.storybook/'
     OR name GLOB '[gG]ulpfile.*' OR name GLOB '[gG]runtfile.*'
     OR name GLOB 'vitest.workspace.*' OR name GLOB '*.bench.*'
+    -- A test tool with several projects reads the config of each.
+    OR name GLOB 'vitest.config.*' OR name GLOB 'jest.config.*' OR name GLOB 'playwright.config.*'
+    OR name GLOB '*.cy.*' OR '/' || dir GLOB '*/.vitepress/*'
+    OR '/' || dir GLOB '*/netlify/functions/*' OR '/' || dir GLOB '*/netlify/edge-functions/*'
+    OR '/' || dir GLOB '*/supabase/functions/*'
     -- These tools look for the config nearest to each file that they check.
     OR name GLOB 'eslint.config.*' OR name GLOB 'oxlint.config.*' OR name GLOB 'prettier.config.*'
     OR name GLOB 'stylelint.config.*' OR name GLOB 'lint-staged.config.*'
     OR ('/' || dir GLOB '*/__checks__/*' AND name GLOB '*.check.*')
     -- Jest and Vitest load these in place of a module.
     OR '/' || dir GLOB '*/__mocks__/*'
+  UNION ALL
+  SELECT c.path
+  FROM (
+    SELECT rtrim(path, replace(path, '/', '')) || 'api/' AS folder FROM files WHERE '/' || path GLOB '*/vercel.json'
+    UNION
+    SELECT rtrim(path, replace(path, '/', '')) || 'functions/' FROM files WHERE '/' || path GLOB '*/wrangler.*'
+  ) h
+  CROSS JOIN code_files c ON substr(c.path, 1, length(h.folder)) = h.folder
   UNION ALL
   SELECT c.path
   FROM declared_packages n
@@ -821,7 +893,10 @@ built_in(path) AS (
       UNION
       SELECT path FROM test_files
       UNION
-      SELECT file_path FROM package_entries WHERE kind = 'export'
+      -- Only code of the project itself can import "./button" of a private package.
+      -- The one at the top may stand in a larger repository.
+      SELECT file_path FROM package_entries
+      WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in = 'package.json')
       UNION
       SELECT path FROM import_only_files
       UNION

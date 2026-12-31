@@ -15,7 +15,7 @@ use std::rc::Rc;
 use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
-pub(crate) use self::exports::{Exports, Modules};
+pub(crate) use self::exports::{Exports, Modules, scripts_beside};
 pub(crate) use self::fixtures::Asking;
 use self::fixtures::Fixtures;
 use self::globals::Globals;
@@ -87,7 +87,7 @@ impl Index {
             symbols: Symbols::new(&loaded),
             scopes: Scopes::new(&loaded),
             imports: Imports::new(&loaded),
-            exports: Exports::new(&loaded),
+            exports: Exports::new(db, texts, &loaded)?,
             links: Links::new(&loaded),
             python: Python::new(texts, &loaded),
             fixtures: Fixtures::default(),

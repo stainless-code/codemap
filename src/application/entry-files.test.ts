@@ -128,7 +128,10 @@ describe("built-in rules", () => {
       );
       expect(whyByFile(inCode)).toEqual({
         ...Object.fromEntries(
-          Object.keys(others).map((file) => [file, "file_not_imported"]),
+          Object.keys(others).map((file) => [
+            file,
+            file.includes(".test.") ? "no_use_found" : "file_not_imported",
+          ]),
         ),
         ...Object.fromEntries(
           Object.keys(entries).map((file) => [file, "called_from_outside"]),
@@ -182,7 +185,12 @@ describe("the folders of Nitro", () => {
       "apps/config-only/nitro.config.ts": "export default {};\n",
       "apps/nuxt/package.json": "{}",
       "apps/nuxt/nuxt.config.ts": "export default {};\n",
-    }).query("--recipe", "unreached-files", "--params", "row_limit=-1");
+    }).query(
+      "--recipe",
+      "unreached-files",
+      "--params",
+      "row_limit=-1,include_uncertain=1",
+    );
     expect(rows.map((row) => row["file_path"]).toSorted()).toEqual(
       unused.toSorted(),
     );

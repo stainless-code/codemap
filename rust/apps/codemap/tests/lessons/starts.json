@@ -1,0 +1,223 @@
+[
+  {
+    "name": "Nuxt 3 and 4 load plugins, middleware, layouts and modules, at the top of each folder",
+    "write": {
+      "apps/four/package.json": "{\"dependencies\": {\"nuxt\": \"1.0.0\"}}",
+      "apps/three/nuxt.config.ts": "export default function f() {}\n",
+      "apps/three/package.json": "{}",
+      "apps/four/app/plugins/query.ts": "export const x = 1;\n",
+      "apps/four/app/plugins/chart/index.ts": "export const x = 1;\n",
+      "apps/four/app/middleware/auth.global.ts": "export const x = 1;\n",
+      "apps/four/app/layouts/wide.tsx": "export const x = 1;\n",
+      "apps/four/app/pages/index.tsx": "export const x = 1;\n",
+      "apps/four/app/app.config.ts": "export const x = 1;\n",
+      "apps/four/app/router.options.ts": "export const x = 1;\n",
+      "apps/four/app/plugins/chart/lost.ts": "export const x = 1;\n",
+      "apps/four/modules/own/index.ts": "export const x = 1;\n",
+      "apps/four/server/api/ping.ts": "export const x = 1;\n",
+      "apps/four/lib/lost.ts": "export const x = 1;\n",
+      "apps/three/plugins/query.ts": "export const x = 1;\n",
+      "apps/three/middleware/auth.ts": "export const x = 1;\n",
+      "apps/three/layouts/wide.tsx": "export const x = 1;\n",
+      "apps/three/modules/own.ts": "export const x = 1;\n",
+      "apps/three/lib/lost.ts": "export const x = 1;\n",
+      "apps/none/package.json": "{\"main\": \"main.ts\", \"dependencies\": {\"vue\": \"1.0.0\"}}",
+      "apps/none/plugins/query.ts": "export const x = 1;\n",
+      "apps/none/main.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": [
+          "apps/four/app/plugins/chart/lost.ts",
+          "apps/four/lib/lost.ts",
+          "apps/none/plugins/query.ts",
+          "apps/three/lib/lost.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "SolidStart starts at src/app and the two entries",
+    "write": {
+      "package.json": "{\"dependencies\": {\"@solidjs/start\": \"1.0.0\"}}",
+      "src/app.tsx": "export const x = 1;\n",
+      "src/entry-client.tsx": "export const x = 1;\n",
+      "src/entry-server.tsx": "export const x = 1;\n",
+      "src/routes/index.tsx": "export const x = 1;\n",
+      "src/routes/user/[id].tsx": "export const x = 1;\n",
+      "src/components/lost.tsx": "export const x = 1;\n",
+      "src/lib/app.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["src/components/lost.tsx", "src/lib/app.tsx"]
+      }
+    ]
+  },
+  {
+    "name": "TanStack Router and Start",
+    "write": {
+      "apps/start/package.json": "{\"dependencies\": {\"@tanstack/react-start\": \"1.0.0\"}}",
+      "apps/router/package.json": "{\"dependencies\": {\"@tanstack/router-plugin\": \"1.0.0\"}}",
+      "apps/start/src/router.tsx": "export const x = 1;\n",
+      "apps/start/src/server.ts": "export const x = 1;\n",
+      "apps/start/src/start.ts": "export const x = 1;\n",
+      "apps/start/src/client.tsx": "export const x = 1;\n",
+      "apps/start/src/routes/__root.tsx": "export const x = 1;\n",
+      "apps/start/src/routes/index.tsx": "export const x = 1;\n",
+      "apps/start/src/lib/router.tsx": "export const x = 1;\n",
+      "apps/router/src/routes/posts/$id.tsx": "export const x = 1;\n",
+      "apps/router/src/router.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["apps/router/src/router.tsx", "apps/start/src/lib/router.tsx"]
+      }
+    ]
+  },
+  {
+    "name": "React Router and Remix",
+    "write": {
+      "apps/router/package.json": "{\"dependencies\": {\"@react-router/dev\": \"1.0.0\"}}",
+      "apps/remix/package.json": "{\"dependencies\": {\"@remix-run/dev\": \"1.0.0\"}}",
+      "apps/router/app/root.tsx": "export const x = 1;\n",
+      "apps/router/app/routes.ts": "export const x = 1;\n",
+      "apps/router/app/entry.client.tsx": "export const x = 1;\n",
+      "apps/router/app/entry.server.tsx": "export const x = 1;\n",
+      "apps/router/app/routes/home.tsx": "export const x = 1;\n",
+      "apps/router/app/lib/root.tsx": "export const x = 1;\n",
+      "apps/remix/app/root.tsx": "export const x = 1;\n",
+      "apps/remix/app/routes/_index.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["apps/router/app/lib/root.tsx"]
+      }
+    ]
+  },
+  {
+    "name": "SvelteKit and Astro",
+    "write": {
+      "apps/kit/package.json": "{\"dependencies\": {\"@sveltejs/kit\": \"1.0.0\"}}",
+      "apps/astro/package.json": "{\"dependencies\": {\"astro\": \"1.0.0\"}}",
+      "apps/kit/src/service-worker.ts": "export const x = 1;\n",
+      "apps/kit/src/instrumentation.server.ts": "export const x = 1;\n",
+      "apps/kit/src/hooks.server.ts": "export const x = 1;\n",
+      "apps/kit/src/params/slug.ts": "export const x = 1;\n",
+      "apps/kit/src/lib/lost.ts": "export const x = 1;\n",
+      "apps/astro/src/middleware.ts": "export const x = 1;\n",
+      "apps/astro/src/actions/index.ts": "export const x = 1;\n",
+      "apps/astro/src/content.config.ts": "export const x = 1;\n",
+      "apps/astro/src/live.config.ts": "export const x = 1;\n",
+      "apps/astro/src/pages/feed.xml.ts": "export const x = 1;\n",
+      "apps/astro/src/actions/lost.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["apps/astro/src/actions/lost.ts", "apps/kit/src/lib/lost.ts"]
+      }
+    ]
+  },
+  {
+    "name": "Expo, Expo Router and React Native",
+    "write": {
+      "apps/expo/package.json": "{\"dependencies\": {\"expo\": \"1.0.0\"}}",
+      "apps/router/package.json": "{\"dependencies\": {\"expo\": \"1.0.0\", \"expo-router\": \"1.0.0\"}}",
+      "apps/native/package.json": "{\"dependencies\": {\"react-native\": \"1.0.0\"}}",
+      "apps/expo/App.tsx": "export const x = 1;\n",
+      "apps/expo/src/App.tsx": "export const x = 1;\n",
+      "apps/router/app/_layout.tsx": "export const x = 1;\n",
+      "apps/router/app/(tabs)/index.tsx": "export const x = 1;\n",
+      "apps/router/lib/lost.ts": "export const x = 1;\n",
+      "apps/native/index.js": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["apps/expo/src/App.tsx", "apps/router/lib/lost.ts"]
+      }
+    ]
+  },
+  {
+    "name": "functions of Vercel, Cloudflare, Netlify and Supabase",
+    "write": {
+      "apps/vercel/vercel.json": "{}",
+      "apps/pages/wrangler.toml": "name = \"pages\"\n",
+      "apps/vercel/api/ping.ts": "export const x = 1;\n",
+      "apps/pages/functions/api/[id].ts": "export const x = 1;\n",
+      "netlify/functions/ping.ts": "export const x = 1;\n",
+      "netlify/edge-functions/geo.ts": "export const x = 1;\n",
+      "supabase/functions/hello/index.ts": "export const x = 1;\n",
+      "apps/other/functions/a.ts": "export const x = 1;\n",
+      "apps/other/api/a.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["apps/other/api/a.ts", "apps/other/functions/a.ts"]
+      }
+    ]
+  },
+  {
+    "name": "tests of Cypress, and the configs of several test projects",
+    "write": {
+      "package.json": "{\"dependencies\": {\"cypress\": \"1.0.0\"}}",
+      "vitest.config.ts": "export default { test: { projects: [\"./runtime-tests/*/vitest.config.ts\"] } };\n",
+      "cypress/support/e2e.ts": "export const x = 1;\n",
+      "cypress/support/component.ts": "export const x = 1;\n",
+      "cypress/e2e/login.ts": "export const x = 1;\n",
+      "src/Button.cy.tsx": "export const x = 1;\n",
+      "cypress/support/lost.ts": "export const x = 1;\n",
+      "runtime-tests/node/vitest.config.ts": "import { shared } from \"./shared\";\nexport default { shared };\n",
+      "runtime-tests/node/shared.ts": "export const x = 1;\n",
+      "packages/a/jest.config.js": "export const x = 1;\n",
+      "e2e/playwright.config.ts": "export const x = 1;\n",
+      ".vitepress/theme/index.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "row_limit=-1",
+        "columns": ["file_path"],
+        "is": ["cypress/support/lost.ts"]
+      }
+    ]
+  },
+  {
+    "name": "Fresh loads routes and islands",
+    "write": {
+      "www/fresh.config.ts": "export const x = 1;\n",
+      "www/routes/docs/[slug].tsx": "export const x = 1;\n",
+      "www/islands/Counter.tsx": "export const x = 1;\n",
+      "www/dev.ts": "export const x = 1;\n",
+      "www/main.ts": "export const x = 1;\n",
+      "www/components/Lost.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["www/components/Lost.tsx"]
+      }
+    ]
+  }
+]

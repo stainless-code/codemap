@@ -28,7 +28,7 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 17] = [
+const REASONS: [(&str, &str); 20] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     (
@@ -44,14 +44,17 @@ const REASONS: [(&str, &str); 17] = [
     ("in_file_with_imports_only", "of enums in files of which codemap reads only the imports"),
     ("in_public_package", "that a public package offers to others"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
+    ("loaded_by_framework", "that a framework offers to all files by name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
     ("named_in_text", "that a string or a config names"),
     (
         "not_followed",
         "in a language, or behind a component file, whose names codemap doesn't follow",
     ),
+    ("package_without_start", "in packages of which codemap knows no start"),
     ("passed_on", "that a file passes on to nobody"),
     ("syntax_error", "in a file with a syntax error"),
+    ("test_data", "in folders with test data, which tests read as files"),
 ];
 
 impl LeftOut {
@@ -64,7 +67,8 @@ impl LeftOut {
         });
         let shown: Vec<String> = shown.collect();
         format!(
-            "Left out, because something may use them: {}. `{}` lists them.",
+            "Left out {}, because something may use them: {}. `{}` lists them.",
+            js::with_commas(self.count),
             shown.join(", "),
             self.show_with
         )

@@ -1,0 +1,104 @@
+{
+  "files": {
+    "package.json": "{\"workspaces\": [\"packages/*\", \"apps/*\"]}",
+    "packages/core/package.json": "{\"name\": \"@s/core\", \"version\": \"1.2.0\", \"main\": \"./a.ts\"}",
+    "packages/core/a.ts": "",
+    "apps/name/package.json": "{\"name\": \"name\", \"dependencies\": {\"@s/core\": \"npm:@s/core\"}}",
+    "apps/range/package.json": "{\"name\": \"range\", \"dependencies\": {\"@s/core\": \"npm:@s/core@^1.0.0\"}}",
+    "apps/yarn/package.json": "{\"name\": \"yarn\", \"dependencies\": {\"@s/core\": \"npm:^1.0.0\"}}",
+    "apps/old/package.json": "{\"name\": \"old\", \"dependencies\": {\"@s/core\": \"npm:@s/core@^0.9.0\"}}",
+    "apps/other/package.json": "{\"name\": \"other\", \"dependencies\": {\"@s/core\": \"npm:@t/core@^1.0.0\"}}",
+    "apps/name/a.ts": "import \"@s/core\";",
+    "apps/range/a.ts": "import \"@s/core\";",
+    "apps/yarn/a.ts": "import \"@s/core\";",
+    "apps/old/a.ts": "import \"@s/core\";",
+    "apps/other/a.ts": "import \"@s/core\";"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 5,
+      "resolved": 0,
+      "external": 5,
+      "not_indexed": 0,
+      "unresolved": 0,
+      "unresolved_ratio": 0,
+      "top_unresolved": [],
+      "top_not_indexed": []
+    },
+    "import_folders": [],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "e3dec5295fb1c1b8f713af8afee070e437d09e4cbf678959b1c50827d2918772"
+  },
+  "libraries": [
+    ["apps/name/a.ts","@s/core"],
+    ["apps/old/a.ts","@s/core"],
+    ["apps/other/a.ts","@s/core"],
+    ["apps/range/a.ts","@s/core"],
+    ["apps/yarn/a.ts","@s/core"]
+  ],
+  "rows": {
+    "files": [
+      ["apps/name/a.ts","ts",0],
+      ["apps/name/package.json","json",0],
+      ["apps/old/a.ts","ts",0],
+      ["apps/old/package.json","json",0],
+      ["apps/other/a.ts","ts",0],
+      ["apps/other/package.json","json",0],
+      ["apps/range/a.ts","ts",0],
+      ["apps/range/package.json","json",0],
+      ["apps/yarn/a.ts","ts",0],
+      ["apps/yarn/package.json","json",0],
+      ["package.json","json",0],
+      ["packages/core/a.ts","ts",0],
+      ["packages/core/package.json","json",0]
+    ],
+    "symbols": [],
+    "imports": [
+      [1,"apps/name/a.ts","@s/core","import",0,null],
+      [2,"apps/old/a.ts","@s/core","import",0,null],
+      [3,"apps/other/a.ts","@s/core","import",0,null],
+      [4,"apps/range/a.ts","@s/core","import",0,null],
+      [5,"apps/yarn/a.ts","@s/core","import",0,null]
+    ],
+    "import_specifiers": [
+      ["apps/name/a.ts",1,"","","side-effect",0],
+      ["apps/old/a.ts",2,"","","side-effect",0],
+      ["apps/other/a.ts",3,"","","side-effect",0],
+      ["apps/range/a.ts",4,"","","side-effect",0],
+      ["apps/yarn/a.ts",5,"","","side-effect",0]
+    ],
+    "exports": [],
+    "dynamic_imports": [],
+    "dependencies": [],
+    "package_entries": [
+      ["apps/name/package.json","name",0,"package",null,null],
+      ["apps/old/package.json","old",0,"package",null,null],
+      ["apps/other/package.json","other",0,"package",null,null],
+      ["apps/range/package.json","range",0,"package",null,null],
+      ["apps/yarn/package.json","yarn",0,"package",null,null],
+      ["package.json",null,1,"package",null,null],
+      ["packages/core/package.json","@s/core",0,"export",".","packages/core/a.ts"],
+      ["packages/core/package.json","@s/core",0,"package",null,null]
+    ],
+    "declared_packages": [
+      ["apps/name/package.json","@s/core","dependencies","npm:@s/core","@s/core",null,null,"[]"],
+      ["apps/old/package.json","@s/core","dependencies","npm:@s/core@^0.9.0","@s/core",null,null,"[]"],
+      ["apps/other/package.json","@s/core","dependencies","npm:@t/core@^1.0.0","@s/core",null,null,"[]"],
+      ["apps/range/package.json","@s/core","dependencies","npm:@s/core@^1.0.0","@s/core",null,null,"[]"],
+      ["apps/yarn/package.json","@s/core","dependencies","npm:^1.0.0","@s/core",null,null,"[]"]
+    ],
+    "package_mentions": [
+      ["apps/name/a.ts","@s/core",1,"@s/core",0],
+      ["apps/old/a.ts","@s/core",1,"@s/core",0],
+      ["apps/other/a.ts","@s/core",1,"@s/core",0],
+      ["apps/range/a.ts","@s/core",1,"@s/core",0],
+      ["apps/yarn/a.ts","@s/core",1,"@s/core",0]
+    ],
+    "module_cycles": [],
+    "re_export_chains": []
+  }
+}
