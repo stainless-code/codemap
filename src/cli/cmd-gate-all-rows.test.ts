@@ -394,9 +394,14 @@ ${i < 40 ? `function same() ${COPIED}` : ""}
   return files;
 }
 
-const coverage = numbers(201)
-  .map((i) => `SF:src/f${i}.ts\nFN:6,work${i}\nDA:6,0\nend_of_record\n`)
-  .join("");
+const coverage = [
+  ...numbers(201).map(
+    (i) => `SF:src/f${i}.ts\nFN:6,work${i}\nDA:6,0\nend_of_record\n`,
+  ),
+  ...["index", "states", "target"].map(
+    (name) => `SF:src/${name}.ts\nDA:1,1\nend_of_record\n`,
+  ),
+].join("");
 
 const QUESTIONS: Record<string, object> = {
   "copies-of-file": { target: "src/target.ts" },

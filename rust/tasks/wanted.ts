@@ -226,12 +226,22 @@ const noteSpecifiers = (specifiers: readonly Row[]) => {
   }
 };
 
+/** What `declare global` of the project has. */
+const globalNames = new Set<unknown>();
+
+/** `it()`, if the project declares it for everybody, as Jest's own does. */
+const isOwnTestName: Column = (before, after, { callee_name }) =>
+  before === "library" &&
+  after === "unresolved" &&
+  globalNames.has(callee_name);
+
 /** Files with `declare namespace name` behind `export = name`. */
 const filesWithNamespace = new Set<unknown>();
 
 const notePlaces = (symbols: readonly Row[]) => {
   for (const row of symbols) {
-    const { file_path, kind, name, body_line_count } = row;
+    const { file_path, kind, name, body_line_count, signature } = row;
+    if (String(signature).startsWith("global ")) globalNames.add(name);
     if (!/^(?:module|0$)/.test(String(row["scope_local_id"]))) {
       innerNames.add(inFileOf(row, name));
     } else if (kind === "namespace" && row["is_default_export"]) {
@@ -776,6 +786,10 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "A test name that the project declares is of no library",
+    columns: { "calls.callee_resolution_kind": isOwnTestName },
+  },
+  {
     name: "With React Native, an import reaches the files of all platforms",
     added: {
       dependencies: ({ to_path }) =>
@@ -825,7 +839,6 @@ export const WANTED: readonly Wanted[] = [
   },
   {
     name: "A member can be called `0`",
-    onlyInCases: true,
     added: { type_members: ({ name }) => String(name) === "0" },
   },
   {

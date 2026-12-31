@@ -451,6 +451,7 @@ Step 7 comes after npm and not with it, because the Action and the tap would oth
 - [ ] The [limits after stage 4](#limits-set-before-we-start) hold, and no everyday job is over its limit, measured against 0.18.1 on a quiet machine
 - [ ] The release test passes with the packages as npm has them, not with a build from the checkout: on macOS, Linux and Windows, with an upgrade from 0.18.1 and the way back
 - [ ] `bun run known-answers` has no case that got worse
+- [ ] `rust/tasks/sweep.ts` finds nothing new in the projects that codemap doesn't know, made and real ones
 - [ ] Every platform of the release has run on a real machine or an emulator. The eight of the first group have passed all tests there
 - [x] Agents that 0.18.1 has set up start the new version and get an answer
 - [ ] `defineConfig`, the types of the settings and those of the `--json` answers are in the package, and a `config.ts` from 0.18.1 passes the type check
