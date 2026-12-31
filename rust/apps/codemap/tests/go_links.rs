@@ -303,6 +303,31 @@ fn a_function_for_each_system() {
     }
 }
 
+/// Those in the package have no import, and use it all the same.
+#[test]
+fn the_users_of_a_file() {
+    let (_folder, root) = project(&[
+        STORE,
+        ("store/helper.go", "package store\n\nfunc helper() error { return nil }\n"),
+        ("store/all.go", "package store\n\nvar all []*Store\n"),
+        (
+            "main.go",
+            "package main\n\nimport \"example.com/app/store\"\n\nfunc main() { store.New() }\n",
+        ),
+    ]);
+    let found =
+        ask(&root, "query --json --recipe importers-of-file --params target=store/store.go");
+    let found: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| {
+            format!("{} {} {}", one["file_path"], one["kind"], one["names"]).replace('"', "")
+        })
+        .collect();
+    assert_eq!(found, ["main.go import New", "store/all.go package Store"]);
+}
+
 /// Go builds and tests a package as a whole.
 #[test]
 fn a_change_concerns_the_tests_of_the_package() {

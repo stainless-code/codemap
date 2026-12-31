@@ -28,6 +28,6 @@ Which files import a file, and which names they take.
 codemap query --recipe importers-of-file --params target=src/utils/date.ts
 ```
 
-One row per importing file and `kind`: `import`, `require`, `re-export`, `dynamic` or `type` (`import("./x").Shape` in a type). `names` is empty for a side-effect import, a `require` and an `import()`. Only direct importers are listed: a file that imports through a barrel imports the barrel, which shows up as `re-export`.
+One row per importing file and `kind`: `import`, `require`, `re-export`, `dynamic`, `type` (`import("./x").Shape` in a type), or `package` for a file of the same Go package, which uses the names without an import. `names` is empty for a side-effect import, a `require` and an `import()`. Only direct importers are listed: a file that imports through a barrel imports the barrel, which shows up as `re-export`.
 
 If the list is cut at `row_limit`, a message names the total.
