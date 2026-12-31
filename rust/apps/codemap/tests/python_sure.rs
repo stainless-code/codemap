@@ -170,6 +170,13 @@ const CASES: &[Sure] = &[
         ("Dockerfile", "CMD [\"uvicorn\", \"box.main:app\"]\n"),
         ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/main.py", "from . import text\napp = 1\n"),
     ], uses: &[("indent", UNUSED), ("app", &["possibly named_in_text"])] },
+    Sure { what: "a library with a name in a config that only looks like an app, and a manifest inside its package", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\nclassifiers = [\"Topic :: Utilities\"]\n"),
+        ("ci.yml", "lint: box.text.wrapper\n"), ("demo.ipynb", "{\"source\": [\"from box.text import app\"]}\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\ndef wrapper(): pass\n"), ("tests/test_all.py", "import box.text\nimport lid.cap\n"),
+        ("lib/lid/__init__.py", ""), ("lib/lid/cap.py", "def close(): pass\n"),
+        ("lib/lid/setup.py", "from setuptools import setup\nsetup(name='lid', packages=['lid'], classifiers=['Topic :: Utilities'])\n"),
+    ], uses: &[("indent", PUBLIC), ("close", PUBLIC)] },
     Sure { what: "a function that is imported and never called", files: &[
         ("shop/__init__.py", "from .notes import extend  # noqa: F401\n__all__ = []\n"), ("shop/notes.py", "def extend(): pass\ndef lost(): pass\n"),
         ("shop/a.py", "def run(): pass\n"), ("shop/b.py", "def run(): pass\n"),
@@ -229,10 +236,10 @@ const CASES: &[Sure] = &[
     Sure { what: "names that another language or a notebook asks for", files: &[
         ("box/__init__.py", ""), ("box/_x.py", "_CODES = {}\ndef _gone(): pass\nclass Fare: pass\nclass Taxi: pass\n"), ("src/types.rs", "static CODES: Lazy = Lazy::new(\"box._x\", &[\"_CODES\"]);\n// \"_gone\"\n"),
         ("docs/model.py", "class Shown: pass\nclass Lost: pass\n"), ("docs/index.qmd", "```{python}\nfrom model import Shown\n```\n"), ("docs/use.py", "import model\n"),
-        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\ndatabase = factories.make_proc()\nother = factories.make_proc()\ndef test_a(database): pass\n"),
+        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\ndatabase = factories.make_proc()\nlive = tasks_live\nother = factories.make_proc()\ndef test_a(database, live): pass\n"),
         ("make/shown.py", "import unittest\nclass Basic(unittest.TestCase):\n    def test_a(self): pass\ndef helper(): pass\n"),
     ], uses: &[
-        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("database", &["possibly called_by_test_tool"]), ("other", UNUSED), ("helper", UNREAD),
+        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("database", &["possibly called_by_test_tool"]), ("live", &["possibly called_by_test_tool"]), ("other", UNUSED), ("helper", UNREAD),
     ] },
     Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
         ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),

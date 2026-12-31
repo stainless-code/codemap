@@ -41,7 +41,7 @@ actions:
 
 Every line with a text, in all files, with the function around it.
 
-The recipe searches the files as they are now, like `codemap search`, also those that aren't in the index, such as `.env` or `.vue`. Unlike `codemap search` it lists every line. Use it in a gate, or to filter by folder.
+The recipe searches the files as they are now, like `codemap search`, also those that aren't in the index, such as `.env` or `.html`. Unlike `codemap search` it lists every line. Use it in a gate, or to filter by folder.
 
 ```bash
 codemap query --recipe find-text --params text=localStorage

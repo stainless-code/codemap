@@ -207,6 +207,82 @@ fn a_module_is_found_from_the_folder_where_a_program_starts() {
     assert_eq!(callers(&root, "connect"), [""; 0]);
 }
 
+/// `shop.b` gets the name back from the package that takes everything from it.
+#[test]
+fn a_circle_of_stars_does_not_hide_a_name() {
+    let (_folder, root) = project(&[
+        ("shop/__init__.py", "from .a import *\nfrom .b import *\n"),
+        ("shop/a.py", "def pay():\n    pass\n"),
+        ("shop/b.py", "from shop import pay\nfrom shop import lost\ndef sell():\n    pay()\n"),
+        ("use.py", "from shop import pay, lost\ndef go():\n    pay()\n    lost()\n"),
+    ]);
+    assert_eq!(callers(&root, "pay"), ["shop/b.py sell", "use.py go"]);
+}
+
+/// Another class can have the member before the one of the project.
+#[test]
+fn a_member_is_found_in_the_order_of_python() {
+    let code = "import unittest
+from typing import Generic, TypeVar
+from nets import Module
+T = TypeVar('T')
+class Mixin:
+    def setUp(self): pass
+    def make(self): pass
+class Outside(unittest.TestCase, Mixin):
+    def test_a(self):
+        self.setUp()
+        self.make()
+class Super(Module, Mixin):
+    def make(self):
+        super().make()
+class Own(Mixin, Module):
+    def test_b(self):
+        self.setUp()
+class Typed(Generic[T], Mixin):
+    def test_c(self):
+        self.setUp()
+class Above(Super):
+    def test_d(self):
+        self.setUp()
+def by_type(one: Outside, other: Own):
+    one.setUp()
+    other.setUp()
+class A:
+    def run(self): pass
+class B(A): pass
+class C(A):
+    def run(self): pass
+class D(B, C):
+    def go(self):
+        self.run()
+";
+    let (_folder, root) = project(&[("a.py", code)]);
+    let calls =
+        "SELECT c.caller_name || ' ' || c.callee_name || ' ' || ifnull(s.parent_name, '?') AS row
+        FROM calls c LEFT JOIN symbols s ON s.id = c.callee_symbol_id
+        WHERE c.callee_name GLOB '*.*' ORDER BY c.line_start";
+    let expected = [
+        "test_a self.setUp ?",
+        "test_a self.make Mixin",
+        "make super().make ?",
+        "test_b self.setUp Mixin",
+        "test_c self.setUp Mixin",
+        "test_d self.setUp ?",
+        "by_type one.setUp ?",
+        "by_type other.setUp Mixin",
+        "go self.run C",
+    ];
+    let found = codemap(&root, &["query", "--json", calls]).out;
+    let found: Vec<Value> = serde_json::from_str(&found).unwrap();
+    let found: Vec<&str> = found.iter().map(|row| row["row"].as_str().unwrap()).collect();
+    assert_eq!(found, expected);
+    let said = codemap(&root, &["impact", "Mixin.setUp", "--in", "a.py"]).out;
+    for line in ["a.py:10", "a.py:23", "a.py:25"] {
+        assert!(said.contains(line), "{line} may call it: {said}");
+    }
+}
+
 /// Such tests are started in their own folder.
 #[test]
 fn a_path_above_counts_from_the_folder_of_the_file() {

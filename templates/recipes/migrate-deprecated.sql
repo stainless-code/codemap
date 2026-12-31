@@ -303,8 +303,10 @@ import_rows AS (
     u.replacement AS after_pattern
   FROM judged_imports u
   CROSS JOIN (SELECT 0 AS is_local UNION ALL SELECT 1) token
-  WHERE (u.is_open AND NOT u.has_replacement)
-    OR (u.local_name != u.symbol AND NOT token.is_local)
+  WHERE ((u.is_open AND NOT u.has_replacement)
+      OR (u.local_name != u.symbol AND NOT token.is_local))
+    -- Nobody has written an import that a framework gives.
+    AND u.import_id NOT IN (SELECT id FROM imports WHERE kind = 'given')
 ),
 -- `L.now` behind `import * as L`. See `rename-preview.sql` for how the receiver
 -- is matched: it must be the import itself, right before the member.

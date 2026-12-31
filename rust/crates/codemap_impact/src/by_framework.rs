@@ -1,5 +1,6 @@
 //! Files that a framework gives to all others by a name, without an import.
 
+use codemap_modules::followed_files;
 use rusqlite::Connection;
 
 use crate::affected::has_test_name;
@@ -18,8 +19,9 @@ const NUXT_APPS: &str = "
 /// <https://nuxt.com/docs/4.x/guide/concepts/auto-imports>
 const NUXT_FOLDERS: [&str; 4] = ["components/", "composables/", "utils/", "server/utils/"];
 
-/// The first of the files that Nuxt offers: a function by `useCart()`, a component by
-/// `<Cart />`. A config can name other folders, which nobody reads here.
+/// The first of the files that Nuxt offers and whose uses may be missing here. Most
+/// are known: `useCart()` and `<Cart />` have a row in `imports` of the kind `given`.
+/// A config can name other folders, which nobody reads here.
 pub(crate) fn offered_by_nuxt<'a>(
     db: &Connection,
     files: &[&'a str],
@@ -29,6 +31,7 @@ pub(crate) fn offered_by_nuxt<'a>(
         return Ok(None);
     }
     let apps: Vec<String> = rows(db, NUXT_APPS, [], |row| row.get(0))?;
+    let followed = followed_files(db)?;
     let is_offered = |file: &str| {
         apps.iter().filter_map(|app| file.strip_prefix(app.as_str())).any(|rest| {
             let places = ["", "app/", "shared/"];
@@ -37,5 +40,5 @@ pub(crate) fn offered_by_nuxt<'a>(
             })
         })
     };
-    Ok(files.iter().copied().find(|file| is_offered(file)))
+    Ok(files.iter().copied().find(|file| is_offered(file) && !followed.contains(*file)))
 }

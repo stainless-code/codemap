@@ -56,6 +56,7 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let (before, after) = (modules_of(config), modules_after(config, plan.planned(&root)));
     let names = Names { ask: &ask, root: &root, plan: &plan, before: &before, after: &after };
     let Found { mut rows, mut changed, mut left_alone, known, lost } = names.find();
+    left_alone.extend(names.no_longer_given());
     let python = Python::new(&ask, config, &root, &plan)?;
     let python = python.map(|python| python.find(&ask)).transpose()?.unwrap_or_default();
     rows.extend(python.rows);

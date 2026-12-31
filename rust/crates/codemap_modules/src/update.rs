@@ -99,7 +99,7 @@ const IMPORTS: [(Table, &str); 3] = [
     (
         Table::Imports,
         "SELECT id, file_path, source, resolved_path, iif(is_type_only, 'type', kind) FROM imports
-         WHERE file_path NOT IN (SELECT path FROM structure_only_files)",
+         WHERE kind <> 'given' AND file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
     (
         Table::DynamicImports,
@@ -424,7 +424,7 @@ impl Modules {
 }
 
 /// Fills `dependencies` of a file anew, from the resolved imports.
-fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
+pub(crate) fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
     for sql in [
         "DELETE FROM dependencies WHERE from_path = ?",
         "INSERT INTO dependencies (from_path, to_path)
