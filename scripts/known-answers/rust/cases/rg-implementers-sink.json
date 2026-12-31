@@ -1,0 +1,27 @@
+{
+  "kind": "implementers",
+  "question": "Which structs and enums of the project implement the trait `Sink` (crates/searcher/src/sink.rs)? `impl Sink for &mut S` is for every type.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Sink,file_path=crates/searcher/src/sink.rs,max_depth=1"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/printer/src/json.rs#JSONSink",
+    "crates/printer/src/standard.rs#StandardSink",
+    "crates/printer/src/summary.rs#SummarySink",
+    "crates/searcher/src/sink.rs#Bytes",
+    "crates/searcher/src/sink.rs#Lossy",
+    "crates/searcher/src/sink.rs#UTF8",
+    "crates/searcher/src/testutil.rs#KitchenSink"
+  ],
+  "found": "syn 3.0.14 (each `impl … for`), read by hand"
+}

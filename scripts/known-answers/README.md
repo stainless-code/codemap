@@ -21,6 +21,14 @@ The 50 cases about Flask, Healthchecks, OpenTelemetry and aiohttp ask for level 
 - **Who uses a name:** the language server of basedpyright, asked for all references. It misses uses in packages that share a folder without `__init__.py`, so Python's `ast` has completed those of OpenTelemetry.
 - **Who gets a fixture:** Python's `ast` and the rule that pytest documents.
 
+**Rust** has 85 cases in `rust/`, about ripgrep, tokio, crates.io and codemap itself. They were written before the first line of the extractor, for level 1 and level 2. Nothing of these projects ran for them: no Cargo, no build script, no macro.
+
+- **Who uses a name:** `rust-analyzer scip`, with a `rust-project.json` made from `cargo metadata --no-deps`. Given a `Cargo.toml`, it would run build scripts. It misses uses in the arguments of a macro of another package, such as `assert_ok_eq!(save(), 1)`, and all code for another system or `cfg`. So every other place with the word was read by hand, and those that are uses are in the answers.
+- **What is in a file:** `syn`, because rust-analyzer's parser may be the one that codemap uses.
+- **What nobody uses:** `rustc` for this repository, and a search for the word in the others.
+
+A file "names something" of another one by `use` or by a path. The `mod` line that makes it a part of the crate doesn't count: each file has one, and with it every `use super::*` would be a ring.
+
 **A case that was changed** after codemap had answered it says so in `changed`: when, what and why. All others are as they were before codemap saw the question.
 
 ## The rules

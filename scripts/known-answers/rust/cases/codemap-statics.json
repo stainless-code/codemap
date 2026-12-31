@@ -1,0 +1,52 @@
+{
+  "kind": "structure",
+  "question": "Which statics does crates/codemap_impact/src/ declare?",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'static' AND s.file_path LIKE 'crates/codemap_impact/src/%'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_impact/src/affected/by_path.rs#BELOW_FOLDER",
+    "crates/codemap_impact/src/affected/by_path.rs#FOLDER_IN_TEXT",
+    "crates/codemap_impact/src/affected/by_path.rs#LOADS",
+    "crates/codemap_impact/src/affected/by_path.rs#MOCKED",
+    "crates/codemap_impact/src/affected/by_path.rs#OWN_URL",
+    "crates/codemap_impact/src/affected/by_path.rs#URL",
+    "crates/codemap_impact/src/affected/configs.rs#settings_in.TOKEN",
+    "crates/codemap_impact/src/affected/named.rs#LOADS",
+    "crates/codemap_impact/src/affected/setups.rs#Text.VALUE",
+    "crates/codemap_impact/src/aliases.rs#PACKAGE_NAME",
+    "crates/codemap_impact/src/member_name.rs#MEMBER_NAME",
+    "crates/codemap_impact/src/module_objects/queries.rs#LOCALS",
+    "crates/codemap_impact/src/module_objects/queries.rs#LOCALS_OUTSIDE_MOCKS",
+    "crates/codemap_impact/src/module_objects/queries.rs#LOCAL_REFERENCES",
+    "crates/codemap_impact/src/module_objects/queries.rs#MODULES",
+    "crates/codemap_impact/src/module_objects/queries.rs#PATHS",
+    "crates/codemap_impact/src/possible_calls/importables.rs#IMPORTED_IN_COMPONENTS",
+    "crates/codemap_impact/src/possible_calls/importables.rs#IMPORTS_TO_NO_FILE",
+    "crates/codemap_impact/src/possible_calls/importables.rs#OFFERED",
+    "crates/codemap_impact/src/possible_calls/keys.rs#CALLS_THROUGH_KEYS",
+    "crates/codemap_impact/src/possible_calls/keys.rs#CALLS_THROUGH_OPEN_KEYS",
+    "crates/codemap_impact/src/possible_calls/mod.rs#PASSED_ON",
+    "crates/codemap_impact/src/possible_calls/through_modules.rs#OBJECTS_PASSED_ON",
+    "crates/codemap_impact/src/possible_calls/unknown_holders.rs#DEFAULTS_PASSED_ON",
+    "crates/codemap_impact/src/possible_calls/unknown_holders.rs#OBJECTS_BY_REFERENCE",
+    "crates/codemap_impact/src/possible_calls/unnamed_interfaces.rs#CALLS_OF_FITTING_INTERFACES",
+    "crates/codemap_impact/src/possible_calls/unnamed_interfaces.rs#SAME_NAME",
+    "crates/codemap_impact/src/properties/mod.rs#KNOWN_OBJECTS",
+    "crates/codemap_impact/src/properties/mod.rs#USES_OF_NAME",
+    "crates/codemap_impact/src/target_kind.rs#USES",
+    "crates/codemap_impact/src/walk/definitions.rs#DEFINITIONS_BY_ID",
+    "crates/codemap_impact/src/walk/definitions.rs#DEFINITIONS_NAMED",
+    "crates/codemap_impact/src/walk/definitions.rs#FROM_OBJECT_AMONG",
+    "crates/codemap_impact/src/walk/definitions.rs#IS_ONE_FROM_OBJECT",
+    "crates/codemap_impact/src/walk/definitions.rs#IS_UNKNOWN_VALUE"
+  ],
+  "found": "syn 3.0.14"
+}

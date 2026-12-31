@@ -1,0 +1,31 @@
+{
+  "kind": "structure",
+  "question": "Which fields does the struct `Config` in crates/searcher/src/searcher/mod.rs have?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name FROM symbols WHERE kind = 'property' AND parent_name = 'Config' AND file_path = 'crates/searcher/src/searcher/mod.rs'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "after_context",
+    "before_context",
+    "binary",
+    "bom_sniffing",
+    "encoding",
+    "heap_limit",
+    "invert_match",
+    "line_number",
+    "line_term",
+    "max_bytes",
+    "max_matches",
+    "mmap",
+    "multi_line",
+    "passthru",
+    "stop_on_nonmatch"
+  ],
+  "found": "syn 3.0.14"
+}

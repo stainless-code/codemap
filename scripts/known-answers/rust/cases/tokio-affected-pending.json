@@ -1,0 +1,15 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests can a change of tokio-stream/src/pending.rs reach?",
+  "project": "tokio",
+  "ask": {
+    "codemap": ["affected", "tokio-stream/src/pending.rs", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "tokio-stream/tests/stream_pending.rs",
+    "tokio-stream/tests/stream_stream_map.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; followed step by step"
+}

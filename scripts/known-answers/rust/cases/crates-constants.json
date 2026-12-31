@@ -1,0 +1,28 @@
+{
+  "kind": "structure",
+  "question": "Which constants does src/middleware/ declare, those in functions, types and traits left out?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'const' AND s.parent_name IS NULL AND s.file_path LIKE 'src/middleware/%'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "src/middleware/cdn_auth.rs#X_CRATES_ORIGIN_AUTH",
+    "src/middleware/common_headers.rs#NGINX_SUCCESS_CODES",
+    "src/middleware/common_headers.rs#ONE_DAY",
+    "src/middleware/common_headers.rs#ONE_YEAR",
+    "src/middleware/frontend_html.rs#OG_IMAGE_URL",
+    "src/middleware/frontend_html.rs#OG_VIDEO_URL",
+    "src/middleware/frontend_html.rs#PATH_PREFIX_CRATES",
+    "src/middleware/frontend_html.rs#TEMPLATE_NAME",
+    "src/middleware/frontend_html.rs#TEMPLATE_PATH",
+    "src/middleware/require_user_agent.rs#CLOUDFRONT_USER_AGENT",
+    "src/middleware/svelte_redirect.rs#PREFIX"
+  ],
+  "found": "syn 3.0.14"
+}
