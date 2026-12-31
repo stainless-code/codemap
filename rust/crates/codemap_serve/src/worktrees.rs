@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_project::git::{self, Kinship};
+use codemap_project::git::{self, Identity, Kinship};
 use codemap_project::{Refusal, paths, state};
+use codemap_recipes::Catalog;
 use codemap_text::js;
 use serde_json::Value;
 
@@ -38,6 +39,8 @@ pub(crate) struct About {
     place: Place,
     /// Its top folder
     top: PathBuf,
+    /// Another worktree can take its place meanwhile.
+    identity: Identity,
     /// The call names it with `root`. Otherwise only a path leads there.
     pub(crate) is_named: bool,
 }
@@ -57,7 +60,10 @@ impl About {
             return Self::named(own, root);
         }
         let mut found: Option<(Option<PathBuf>, &str)> = None;
-        for path in named_paths(args).filter(|path| Path::new(path).is_absolute()) {
+        // A relative path belongs to the server's own folder. In there can be another
+        // worktree, and whoever writes has to name it.
+        let counts = |path: &&str| tool.writes() || Path::new(path).is_absolute();
+        for path in named_paths(args).filter(counts) {
             let top = worktree_of(own, path);
             if top.is_none() && !is_in(own, path) {
                 continue;
@@ -76,7 +82,7 @@ impl About {
             }
         }
         let Some((Some(top), path)) = found else { return Ok(None) };
-        if tool.writes_files() {
+        if tool.writes() {
             let root = js::stringify(&top.to_string_lossy());
             return Err(Failure::new(
                 400,
@@ -161,7 +167,27 @@ impl About {
             file.strip_prefix(&own.root).map_or_else(|_| file.clone(), |file| root.join(file))
         });
         let place = Place { state_dir: root.join(state), root, config_file };
-        Ok(Self { place, top, is_named })
+        let identity = Identity::of(&top);
+        // In this order, so that both are about the same one.
+        let is_worktree = git::kinship(&own.root, &top) == Kinship::Worktree;
+        let Some(identity) = identity.filter(|_| is_worktree) else {
+            return Err(Self::replaced(&top));
+        };
+        Ok(Self { place, top, identity, is_named })
+    }
+
+    fn replaced(top: &Path) -> Failure {
+        let top = top.display();
+        Failure::new(409, format!("codemap: the worktree {top} was replaced meanwhile. Ask again."))
+    }
+
+    /// To run the config can take seconds, and a run too.
+    fn check(&self) -> Result<(), Failure> {
+        if self.identity.is_there() { Ok(()) } else { Err(Self::replaced(&self.top)) }
+    }
+
+    pub(crate) fn catalog(&self) -> Catalog {
+        Catalog::load(&self.place.state_dir)
     }
 
     /// What the answer says about it.
@@ -202,7 +228,7 @@ fn check_move(own: &Place, root: Option<&str>, args: &Value) -> Result<(), Failu
 
 /// Whether the path is in the project, or beside it in the same worktree.
 fn is_in(own: &Place, path: &str) -> bool {
-    let path = paths::canonical(Path::new(path));
+    let path = paths::canonical(&paths::resolve(&own.root, path));
     let top = git::find_top(&own.root).map(|top| paths::canonical(&top));
     path.starts_with(&own.root) || top.is_some_and(|top| path.starts_with(top))
 }
@@ -228,6 +254,7 @@ struct State {
 struct Kept {
     checkout: Arc<Checkout>,
     top: PathBuf,
+    identity: Identity,
     calls: usize,
     /// When the last call began or ended.
     last: Instant,
@@ -242,10 +269,15 @@ struct Visit<'a> {
 impl Drop for Visit<'_> {
     fn drop(&mut self) {
         let is_it = |kept: &&mut Kept| Arc::ptr_eq(&kept.checkout, &self.checkout);
-        if let Some(kept) = self.worktrees.state().kept.iter_mut().find(is_it) {
+        let mut state = self.worktrees.state();
+        if let Some(kept) = state.kept.iter_mut().find(is_it) {
             kept.calls -= 1;
             kept.last = Instant::now();
         }
+        // While all of them had calls, none could go.
+        let surplus = state.take_surplus();
+        drop(state);
+        end_all(&surplus);
     }
 }
 
@@ -268,13 +300,16 @@ impl Worktrees {
         let visit = self.enter(about)?;
         let checkout = &visit.checkout;
         let answered = checkout.call(stop, trust).and_then(|call| {
+            about.check()?;
             // Not before its settings are known, or the first run goes by others.
             if let Some(quiet) = self.watch {
                 let label = format!("{}: {}", self.life.label, about.place.root.display());
-                let ends_without = Some(about.top.join(".git"));
+                let ends_without = Some(about.identity.clone());
                 checkout.watch(Follow { quiet, label, is_silent: true, ends_without });
             }
-            answer(checkout, &call)
+            let answer = answer(checkout, &call)?;
+            about.check()?;
+            Ok(answer)
         });
         answered.map_err(|Failure { status, message }| {
             let root = about.place.root.display();
@@ -288,7 +323,11 @@ impl Worktrees {
             return Err(Failure::cancelled());
         }
         // Somebody may have deleted it, and made another one there.
-        let has_ended = |kept: &mut Kept| kept.checkout.index.watch.has_ended();
+        let has_ended = |kept: &mut Kept| {
+            let is_same_place = kept.checkout.settings.place.root == about.place.root;
+            kept.checkout.index.watch.has_ended()
+                || (is_same_place && kept.identity != about.identity)
+        };
         let mut unused: Vec<_> = state.kept.extract_if(.., has_ended).collect();
         let is_it = |kept: &&mut Kept| kept.checkout.settings.place.root == about.place.root;
         let known = state.kept.iter_mut().find(is_it).map(|kept| {
@@ -301,7 +340,8 @@ impl Worktrees {
             let checkout = self.open(about)?;
             let (calls, last) = (1, Instant::now());
             let (top, kept) = (about.top.clone(), Arc::clone(&checkout));
-            state.kept.push(Kept { checkout: kept, top, calls, last });
+            let identity = about.identity.clone();
+            state.kept.push(Kept { checkout: kept, top, identity, calls, last });
             checkout
         };
         unused.extend(state.take_surplus());
@@ -311,11 +351,11 @@ impl Worktrees {
         Ok(Visit { worktrees: self, checkout })
     }
 
-    fn open(&self, About { place, top, .. }: &About) -> Result<Arc<Checkout>, Refusal> {
+    fn open(&self, About { place, identity, .. }: &About) -> Result<Arc<Checkout>, Refusal> {
         state::check_folder(&place.state_dir)?;
         state::prepare(&place.state_dir)?;
         let settings = Settings::unread(place.clone())?;
-        let index = Index::new(&self.runs, Some(top.join(".git")));
+        let index = Index::new(&self.runs, Some(identity.clone()));
         let checkout = Checkout::new(settings, index, Arc::clone(&self.life));
         Ok(Arc::new(checkout))
     }
@@ -378,7 +418,7 @@ impl State {
         let is_unused = |kept: &mut Kept| {
             let root = &kept.checkout.settings.place.root;
             (kept.calls == 0 && kept.last.elapsed() >= idle)
-                || !kept.top.join(".git").exists()
+                || !kept.identity.is_there()
                 || !root.is_dir()
         };
         self.kept.extract_if(.., is_unused).collect()
@@ -409,7 +449,9 @@ mod tests {
         let settings = Settings::unread(place).unwrap();
         let index = Index::new(&Arc::default(), None);
         let checkout = Checkout::new(settings, index, Arc::new(Life::new("test")));
-        Kept { checkout: Arc::new(checkout), top: root, calls: 0, last: Instant::now() }
+        let identity = Identity::of(&root).unwrap();
+        let checkout = Arc::new(checkout);
+        Kept { checkout, top: root, identity, calls: 0, last: Instant::now() }
     }
 
     fn names(state: &State) -> Vec<String> {
@@ -443,6 +485,21 @@ mod tests {
         let names = names(&state);
         assert_eq!(names.len(), MOST);
         assert_eq!(names[..3], ["0", "1", "4"]);
+    }
+
+    #[test]
+    fn after_a_burst_only_so_many_stay() {
+        let folders = tempdir().unwrap();
+        let worktrees = Worktrees::new(Arc::default(), Arc::new(Life::new("test")), None);
+        let mut visits = Vec::new();
+        for name in 0..MOST + 4 {
+            let kept = Kept { calls: 1, ..kept(&folders, name) };
+            let checkout = Arc::clone(&kept.checkout);
+            visits.push(Visit { worktrees: &worktrees, checkout });
+            worktrees.state().kept.push(kept);
+        }
+        drop(visits);
+        assert_eq!(worktrees.state().kept.len(), MOST);
     }
 
     #[test]

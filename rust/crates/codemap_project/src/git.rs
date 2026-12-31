@@ -7,7 +7,6 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::thread;
 
 use codemap_text::js;
 use regex::Regex;
@@ -82,6 +81,42 @@ pub fn kinship(project: &Path, top: &Path) -> Kinship {
     if leads_back { Kinship::Worktree } else { Kinship::Moved }
 }
 
+/// Tells a checkout from another one that takes its place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    git: PathBuf,
+    state: GitState,
+}
+
+/// Of `.git`. A folder changes with everything that Git does, so only its number
+/// counts. A file has the number of an earlier one on some disks, but another time.
+#[cfg(unix)]
+type GitState = (u64, u64, Option<(i64, i64)>);
+#[cfg(not(unix))]
+type GitState = (Option<std::time::SystemTime>, Option<std::time::SystemTime>);
+
+impl Identity {
+    /// `top` is the folder with `.git`.
+    pub fn of(top: &Path) -> Option<Self> {
+        let git = top.join(".git");
+        let found = codemap_disk::metadata(&git).ok()?;
+        #[cfg(unix)]
+        let state = {
+            use std::os::unix::fs::MetadataExt;
+            let time = (!found.is_dir()).then(|| (found.ctime(), found.ctime_nsec()));
+            (found.dev(), found.ino(), time)
+        };
+        #[cfg(not(unix))]
+        let state =
+            (found.created().ok(), if found.is_dir() { None } else { found.modified().ok() });
+        Some(Self { git, state })
+    }
+
+    pub fn is_there(&self) -> bool {
+        self.git.parent().and_then(Self::of).as_ref() == Some(self)
+    }
+}
+
 /// Then the folder with `.git` has no files, only the worktrees beside it.
 fn is_bare(common: &Path) -> bool {
     static BARE: LazyLock<Regex> =
@@ -98,6 +133,12 @@ fn named_repository(folder: &Path) -> Option<[(&'static str, PathBuf); 2]> {
     find_top(folder)
         .is_none()
         .then(|| [("GIT_DIR", folder.join(git_dir)), ("GIT_WORK_TREE", folder.join(work_tree))])
+}
+
+/// Whether nothing but variables leads to the repository. Then Git reads its rules in
+/// other places than usual.
+pub(crate) fn is_only_named(folder: &Path) -> bool {
+    named_repository(folder).is_some()
 }
 
 /// If not, Git has nothing to say, and starting it takes longer than this.
@@ -396,10 +437,8 @@ fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<FxHashMap<String, 
     let mut stdin = started.stdin.take()?;
     let input = paths.join("\0");
     // Git answers while it still reads.
-    let output = thread::scope(|scope| {
-        scope.spawn(move || drop(stdin.write_all(input.as_bytes())));
-        started.wait_with_output()
-    });
+    let write = move || drop(stdin.write_all(input.as_bytes()));
+    let ((), output) = codemap_disk::both(write, || started.wait_with_output());
     let output = String::from_utf8_lossy(&output.ok()?.stdout).into_owned();
     let parts: Vec<&str> = output.split('\0').collect();
     let below = |file: &str| {

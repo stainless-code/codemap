@@ -6,12 +6,12 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 thread_local! {
-    static NOW: RefCell<Option<Rc<Planned>>> = const { RefCell::new(None) };
+    static NOW: RefCell<Option<Arc<Planned>>> = const { RefCell::new(None) };
 }
 
 /// Links can lead in a circle.
@@ -24,7 +24,7 @@ pub struct Planned {
     today: FxHashMap<PathBuf, PathBuf>,
     gone: FxHashSet<PathBuf>,
     new_names: FxHashMap<PathBuf, Vec<OsString>>,
-    real_folders: RefCell<FxHashMap<PathBuf, Option<PathBuf>>>,
+    real_folders: Mutex<FxHashMap<PathBuf, Option<PathBuf>>>,
 }
 
 impl Planned {
@@ -57,14 +57,14 @@ impl Planned {
     }
 
     /// Everything that `look` asks for on this thread is as after the move.
-    pub fn look<T>(self: &Rc<Self>, look: impl FnOnce() -> T) -> T {
-        struct Before(Option<Rc<Planned>>);
+    pub fn look<T>(self: &Arc<Self>, look: impl FnOnce() -> T) -> T {
+        struct Before(Option<Arc<Planned>>);
         impl Drop for Before {
             fn drop(&mut self) {
                 NOW.set(self.0.take());
             }
         }
-        let _before = Before(NOW.replace(Some(Rc::clone(self))));
+        let _before = Before(NOW.replace(Some(Arc::clone(self))));
         look()
     }
 
@@ -98,11 +98,13 @@ impl Planned {
     }
 
     fn real_folder(&self, folder: &Path) -> io::Result<PathBuf> {
-        if let Some(known) = self.real_folders.borrow().get(folder) {
-            return known.clone().ok_or_else(missing);
+        let known = || self.real_folders.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = known().get(folder).cloned();
+        if let Some(real) = before {
+            return real.ok_or_else(missing);
         }
         let real = self.real(folder).ok();
-        self.real_folders.borrow_mut().insert(folder.to_owned(), real.clone());
+        known().insert(folder.to_owned(), real.clone());
         real.ok_or_else(missing)
     }
 
@@ -159,7 +161,7 @@ fn missing() -> io::Error {
     ErrorKind::NotFound.into()
 }
 
-fn now() -> Option<Rc<Planned>> {
+pub(crate) fn planned_here() -> Option<Arc<Planned>> {
     NOW.with_borrow(Option::clone)
 }
 
@@ -170,21 +172,22 @@ pub fn is_planned() -> bool {
 
 /// Where the disk has what will be at `path`.
 pub(crate) fn at(path: &Path) -> io::Result<Cow<'_, Path>> {
-    now().map_or_else(|| Ok(path.into()), |planned| planned.place(path).map(Into::into))
+    planned_here().map_or_else(|| Ok(path.into()), |planned| planned.place(path).map(Into::into))
 }
 
 /// The same for a link itself.
 pub(crate) fn at_itself(path: &Path) -> io::Result<Cow<'_, Path>> {
-    now().map_or_else(|| Ok(path.into()), |planned| planned.own_place(path).map(Into::into))
+    planned_here()
+        .map_or_else(|| Ok(path.into()), |planned| planned.own_place(path).map(Into::into))
 }
 
 pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
-    now().map_or_else(|| dunce::canonicalize(path), |planned| planned.real(path))
+    planned_here().map_or_else(|| dunce::canonicalize(path), |planned| planned.real(path))
 }
 
 /// Nothing if no move is planned.
 pub(crate) fn names(folder: &Path) -> Option<io::Result<Vec<OsString>>> {
-    now().map(|planned| planned.names(folder))
+    planned_here().map(|planned| planned.names(folder))
 }
 
 #[cfg(test)]
@@ -216,7 +219,7 @@ mod tests {
     fn a_file_counts_at_its_new_place_alone() {
         let (_folder, root) = project(&["src/a.ts", "src/b.ts"]);
         let (old, new) = (root.join("src/a.ts"), root.join("lib/deep/c.ts"));
-        let planned = Rc::new(Planned::new(&[(old.clone(), new.clone())], &[]));
+        let planned = Arc::new(Planned::new(&[(old.clone(), new.clone())], &[]));
         planned.look(|| {
             assert!(!exists(&old) && is_file(&new) && is_dir(&root.join("lib")));
             assert_eq!(read_to_string(&new).unwrap(), "src/a.ts");
@@ -235,7 +238,7 @@ mod tests {
         let place = |path: &str| root.join(path);
         let files = [("old/a.ts", "new/a.ts"), ("old/in/b.ts", "new/in/b.ts")]
             .map(|(from, to)| (place(from), place(to)));
-        let planned = Rc::new(Planned::new(&files, &[place("old/in"), place("old")]));
+        let planned = Arc::new(Planned::new(&files, &[place("old/in"), place("old")]));
         planned.look(|| {
             assert!(!exists(&place("old")) && !exists(&place("old/in")));
             assert_eq!(names_in(&root), ["new"]);
@@ -248,7 +251,7 @@ mod tests {
         let (_folder, root) = project(&["Lib/A.ts"]);
         let place = |path: &str| root.join(path);
         let planned = Planned::new(&[(place("Lib/A.ts"), place("lib/a.ts"))], &[place("Lib")]);
-        Rc::new(planned).look(|| {
+        Arc::new(planned).look(|| {
             assert!(is_file(&place("lib/a.ts")));
             assert!(!exists(&place("Lib/A.ts")) && !exists(&place("lib/A.ts")));
             assert_eq!(names_in(&root), ["lib"]);
@@ -266,7 +269,7 @@ mod tests {
         let names = ["a.ts", "in/x", "in/near.ts", "in/far.ts", "in/round.ts"];
         let files = names.map(|name| (place("old").join(name), place("lib/new").join(name)));
         let planned = Planned::new(&files, &[place("old/in"), place("old")]);
-        Rc::new(planned).look(|| {
+        Arc::new(planned).look(|| {
             let real = |name: &str| canonicalize(&place("lib/new/in").join(name)).ok();
             assert_eq!(real("near.ts"), Some(place("lib/new/a.ts")));
             assert_eq!((real("far.ts"), real("round.ts")), (None, None));
@@ -280,7 +283,7 @@ mod tests {
         let place = |path: &str| root.join(path);
         link::link(place("lib"), &place("node_modules/lib")).unwrap();
         let planned = Planned::new(&[(place("lib/a.ts"), place("lib/b.ts"))], &[]);
-        Rc::new(planned).look(|| {
+        Arc::new(planned).look(|| {
             assert_eq!(canonicalize(&place("node_modules/lib/b.ts")).unwrap(), place("lib/b.ts"));
             assert!(!exists(&place("node_modules/lib/a.ts")));
         });

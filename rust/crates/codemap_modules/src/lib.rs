@@ -38,7 +38,6 @@ mod version_range;
 mod workspaces;
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use codemap_db::set_meta;
@@ -73,7 +72,7 @@ pub struct Modules {
     root: PathBuf,
     resolver: resolver::Resolver,
     libraries: libraries::Libraries,
-    planned: Option<Rc<Planned>>,
+    planned: Option<Arc<Planned>>,
 }
 
 impl Modules {
@@ -95,8 +94,8 @@ impl Modules {
     /// As if a move had been made already. Only [`Self::resolve`],
     /// [`Self::name_like`] and [`Self::package_folder`] know about it.
     pub fn after_move(root: &Path, tsconfig: Tsconfig, planned: Planned) -> Self {
-        let planned = Rc::new(planned);
-        Self { planned: Some(Rc::clone(&planned)), ..planned.look(|| Self::new(root, tsconfig)) }
+        let planned = Arc::new(planned);
+        Self { planned: Some(Arc::clone(&planned)), ..planned.look(|| Self::new(root, tsconfig)) }
     }
 
     fn look<T>(&self, look: impl FnOnce() -> T) -> T {

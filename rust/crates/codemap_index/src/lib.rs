@@ -20,7 +20,6 @@ mod languages;
 mod lock;
 mod memory;
 mod open;
-mod parallel;
 mod part;
 mod phases;
 mod pool;

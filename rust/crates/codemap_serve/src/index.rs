@@ -1,7 +1,7 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use codemap_index::{
     AutoIndexed, Choose, Freshness, Memory, Need, Opened, Part, Problem, Running, has_index,
     has_whole_index, open_current, open_if_current, open_only_imports, open_part,
 };
+use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
@@ -57,7 +58,7 @@ pub(crate) struct Index {
 
 impl Index {
     /// Runs end without `needs`.
-    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
         Self {
             run: Helper::new(runs, needs.clone()),
             base_run: Helper::new(runs, needs),

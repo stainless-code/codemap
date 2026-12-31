@@ -64,6 +64,7 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 
 ## Differences
 
+- **A file of another repository in the project** isn't changed: one in a submodule, a clone or a worktree. The index has none of their files, so nobody would know what the edit does there. The reason is `path belongs to another worktree or repository`. The TypeScript version writes it. If there is no repository around them, they are parts of one project, and edits work.
 - **`const { fn } = require("./lib")`** and `await import("./lib")` become `{ go }` when `./lib` is certain to have the symbol. If codemap can't say, as in `{ fn } = lib` or `require("./nowhere")`, it leaves the variable alone and lists it. The TypeScript version writes `{ fn: go }`, and `go` is `undefined`. With `--define-in`, both versions only list these places.
 - **`export { fn as fn }`** becomes `export { go as go }`. The TypeScript version writes `export { go as fn }` and `go` into the files that import it.
 - **`import lib = require("./lib")`** counts as a module object: `lib.fn()`, `const { fn } = lib` and `import inner = lib.fn` are listed. The TypeScript version says nothing.

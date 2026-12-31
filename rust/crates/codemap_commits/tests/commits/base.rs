@@ -533,7 +533,12 @@ mod links {
             ("120000", "conf/config.json", elsewhere.to_str().unwrap()),
         ]);
         let state_dir = repository.top.join(".codemap");
-        let location = Location { root: &repository.top, state_dir: &state_dir, config_file: None };
+        let location = Location {
+            root: &repository.top,
+            state_dir: &state_dir,
+            config_file: None,
+            may_run: true,
+        };
         let reason = OldSettings::read(location, &commit, &mut |_| {}).unwrap_err().to_string();
         assert!(reason.contains("conf/config.json is a link that leads out"), "{reason}");
     }

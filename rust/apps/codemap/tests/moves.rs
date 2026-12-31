@@ -747,8 +747,10 @@ fn a_folder_that_has_no_place_does_not_move() {
     ];
     let project = Project::new(&files);
     git(&project, &["init", "-q"]);
+    git(&project, &["init", "-q", "inner"]);
     let before = project.files();
     for (from, to, why) in [
+        ("src/old/a.ts", "inner/a.ts", "path belongs to another worktree or repository"),
         ("src/old", "src/new", "src/new/b.ts is there already."),
         ("src/old", "src/new/b.ts", "src/new/b.ts is there already."),
         ("src/old/a.ts", "src/new/b.ts/a.ts", "src/new/b.ts is a file, not a folder."),

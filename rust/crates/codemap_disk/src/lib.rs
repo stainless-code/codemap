@@ -3,6 +3,7 @@
 
 mod planned;
 mod state;
+mod threads;
 mod unwritten;
 
 use std::cell::RefCell;
@@ -15,6 +16,7 @@ use rustc_hash::FxHashMap;
 
 pub use planned::{Planned, is_planned};
 pub use state::{Clock, Remembered};
+pub use threads::{both, map};
 pub use unwritten::{Unwritten, beside, unwritten_here, unwritten_path};
 
 thread_local! {

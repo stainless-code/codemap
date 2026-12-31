@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use codemap_glob::Globs;
@@ -172,7 +172,7 @@ impl Search<'_> {
         let link = self.root.join(path);
         let target = link.read_link().ok()?;
         let real = dunce::canonicalize(&link).ok()?;
-        let planned = Rc::new(self.plan.planned(self.root));
+        let planned = Arc::new(self.plan.planned(self.root));
         let place = self.root.join(self.plan.place_of(path));
         if planned.look(|| codemap_disk::exists(&place)) {
             return None;

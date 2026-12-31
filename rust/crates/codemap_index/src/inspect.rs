@@ -1,7 +1,5 @@
 //! Whether the index still says what the files say.
 
-use std::thread;
-
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{Fingerprint, ResolverInputs};
@@ -11,7 +9,7 @@ use codemap_project::{
 use rustc_hash::FxHashSet;
 
 use crate::changes::{self, Changes, Look};
-use crate::{fingerprint, now, parallel, settings};
+use crate::{fingerprint, now, settings};
 
 #[derive(Debug)]
 pub(crate) enum State {
@@ -165,7 +163,7 @@ pub(crate) fn look_with_tree(
     };
     let commit = tree.as_ref().map_or_else(|| git::head(&config.root), |tree| tree.head.clone());
     let is_moved = is_moved(db, config)?;
-    let ((inputs, fingerprint), changes) = parallel::beside(
+    let ((inputs, fingerprint), changes) = codemap_disk::both(
         || fingerprint::read(config, known_to_git, manifests, &commit),
         || changes::find(db, config, tree.as_ref(), seen, is_moved),
     );
@@ -196,11 +194,7 @@ fn noting_the_rules_of_git<T>(config: &Config, look: impl FnOnce() -> T) -> T {
     }
     let root = &config.root;
     look_at_files_of_git(root);
-    let (seen, notes) = thread::scope(|scope| {
-        let settings = scope.spawn(|| codemap_disk::noting(|| look_at_settings_of_git(root)).1);
-        (look(), settings.join().expect("looking doesn't panic"))
-    });
-    codemap_disk::add(notes);
+    let ((), seen) = codemap_disk::both(|| look_at_settings_of_git(root), look);
     look_at_files_of_git(root);
     seen
 }
