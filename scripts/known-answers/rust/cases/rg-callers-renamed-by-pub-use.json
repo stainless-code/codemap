@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `generate` (crates/core/flags/doc/man.rs)? `pub(crate) use man::generate as generate_man_page` gives it another name, and seven files have a `generate`.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "generate",
+      "--in",
+      "crates/core/flags/doc/man.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["crates/core/main.rs#generate"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `Dependency::req_features` (crates/crates_io_cargo_toml/src/lib.rs)?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Dependency.req_features",
+      "--in",
+      "crates/crates_io_cargo_toml/src/lib.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

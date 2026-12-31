@@ -1,0 +1,28 @@
+{
+  "kind": "dependents",
+  "question": "Which files name something that crates/printer/src/util.rs declares, by `use` or by a path, also through a re-export? A `mod` line and a call of a method don't count.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=crates/printer/src/util.rs,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "crates/core/messages.rs",
+    "crates/printer/src/hyperlink/mod.rs",
+    "crates/printer/src/json.rs",
+    "crates/printer/src/lib.rs",
+    "crates/printer/src/path.rs",
+    "crates/printer/src/standard.rs",
+    "crates/printer/src/stats.rs",
+    "crates/printer/src/summary.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

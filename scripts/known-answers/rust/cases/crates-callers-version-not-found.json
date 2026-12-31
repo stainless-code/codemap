@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `version_not_found` (src/util/errors.rs)?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "version_not_found",
+      "--in",
+      "src/util/errors.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "src/controllers/krate/metadata.rs#load_default_versions_and_publishers",
+    "src/controllers/version.rs#CrateVersionPath.gather"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

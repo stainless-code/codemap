@@ -8,7 +8,7 @@ use ruff_python_ast::{Alias, StmtImport, StmtImportFrom};
 use ruff_text_size::{Ranged, TextRange};
 
 use crate::walk::{AroundKind, Walk};
-use codemap_facts::{Import, ImportedName};
+use codemap_facts::{Import, ImportKind, ImportedName};
 
 /// What the project knows about the modules that a file names.
 pub trait Modules {
@@ -111,7 +111,7 @@ impl<'a> Walk<'a> {
         let is_child = |name: &&ImportedName| name.local == module && name.name == "*";
         let Some(child) = self.facts.names.iter().find(is_child) else { return };
         let (at, start) = (child.name_at, child.start);
-        let Import { line_start, line_end, is_lazy, is_type_only: is_child_type_only, .. } =
+        let Import { line_start, line_end, kind, is_type_only: is_child_type_only, .. } =
             self.facts.imports[child.import];
         let is_type_only = is_type_only || is_child_type_only;
         let place = Place { start, at, end: at.column + codemap_text::js::utf16_len(parent) };
@@ -119,7 +119,7 @@ impl<'a> Walk<'a> {
             source: parent.into(),
             names: serde_json::json!([format!("* as {parent}")]).to_string(),
             is_type_only,
-            is_lazy,
+            kind,
             line_start,
             line_end,
         });
@@ -149,11 +149,12 @@ impl<'a> Walk<'a> {
     }
 
     fn push_import(&mut self, source: Cow<'a, str>, names: &[String], range: TextRange) {
+        let is_in_function = self.around.iter().any(|around| around.kind == AroundKind::Function);
         let import = Import {
             source,
             names: serde_json::Value::from(names).to_string(),
             is_type_only: self.is_type_checking,
-            is_lazy: self.around.iter().any(|around| around.kind == AroundKind::Function),
+            kind: if is_in_function { ImportKind::Lazy } else { ImportKind::Import },
             line_start: self.line(range.start()),
             line_end: self.line(range.end()),
         };

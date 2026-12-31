@@ -1,0 +1,24 @@
+{
+  "kind": "structure",
+  "question": "Which traits does the project declare?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'trait'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/core/flags/mod.rs#Flag",
+    "crates/ignore/src/walk.rs#ParallelVisitor",
+    "crates/ignore/src/walk.rs#ParallelVisitorBuilder",
+    "crates/matcher/src/lib.rs#Captures",
+    "crates/matcher/src/lib.rs#Matcher",
+    "crates/searcher/src/sink.rs#Sink",
+    "crates/searcher/src/sink.rs#SinkError"
+  ],
+  "found": "syn 3.0.14"
+}

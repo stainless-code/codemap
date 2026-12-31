@@ -1,0 +1,24 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `is_confirmed` (crates/regex/src/matcher.rs)? Its only calls are in `assert!(…)`.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "is_confirmed",
+      "--in",
+      "crates/regex/src/matcher.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": ["crates/regex/src/matcher.rs#candidate_lines"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `safe_delay` (tokio/src/time/mod.rs)? Another crate of the project has a `safe_delay` too.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "safe_delay",
+      "--in",
+      "tokio/src/time/mod.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/time/interval.rs#Interval.reset_after",
+    "tokio/src/time/interval.rs#internal_interval_at",
+    "tokio/src/time/sleep.rs#sleep"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

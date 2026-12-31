@@ -1,0 +1,31 @@
+{
+  "kind": "structure",
+  "question": "Which methods of tokio/src/fs/file.rs are `async`?",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.is_async = 1 AND s.kind = 'method' AND s.file_path = 'tokio/src/fs/file.rs'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/fs/file.rs#File.create",
+    "tokio/src/fs/file.rs#File.create_new",
+    "tokio/src/fs/file.rs#File.into_std",
+    "tokio/src/fs/file.rs#File.metadata",
+    "tokio/src/fs/file.rs#File.open",
+    "tokio/src/fs/file.rs#File.set_len",
+    "tokio/src/fs/file.rs#File.set_modified",
+    "tokio/src/fs/file.rs#File.set_permissions",
+    "tokio/src/fs/file.rs#File.set_times",
+    "tokio/src/fs/file.rs#File.sync_all",
+    "tokio/src/fs/file.rs#File.sync_data",
+    "tokio/src/fs/file.rs#File.try_clone",
+    "tokio/src/fs/file.rs#Inner.complete_inflight",
+    "tokio/src/fs/file.rs#Inner.uring_read"
+  ],
+  "found": "syn 3.0.14"
+}
