@@ -304,7 +304,8 @@ fn a_name_that_nuxt_gives_has_callers() {
     let answer = codemap(folder.path(), &["impact", "useCart"]);
     assert!(answer.contains("2 Cart: const cart = useCart()"), "{answer}");
     // The server has other names than the app.
-    assert!(!answer.contains("defineEventHandler"), "{answer}");
+    let (certain, possible) = answer.split_once("Only the name fits").unwrap();
+    assert!(!certain.contains("server/api") && possible.contains("server/api"), "{answer}");
     let answer = codemap(folder.path(), &["impact", "tax"]);
     assert!(answer.contains("server/api/cart.ts"), "{answer}");
     let answer = codemap(folder.path(), &["impact", "Cart"]);
@@ -321,7 +322,8 @@ fn a_given_import_says_so() {
                FROM imports WHERE kind = 'given' ORDER BY 1";
     let answer = codemap(root, &["query", "--json", sql]);
     let rows: Vec<serde_json::Value> =
-        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap()).unwrap();
+        serde_json::from_str(answer.split('\n').find(|line| line.starts_with('[')).unwrap())
+            .unwrap();
     let rows: Vec<&str> = rows.iter().map(|row| row["given"].as_str().unwrap()).collect();
     assert_eq!(
         rows,
@@ -335,6 +337,10 @@ fn a_given_import_says_so() {
             "server/api/cart.ts #imports server/utils/tax.ts [\"tax\"]",
         ]
     );
+    let sql = "SELECT count(*) AS n FROM import_specifiers p JOIN \"references\" r
+               ON r.file_path = p.file_path AND r.line_start = p.line AND r.column_start = p.column_start";
+    let answer = codemap(root, &["query", "--json", sql]);
+    assert!(answer.contains("[{\"n\":1}]"), "only the one that is written: {answer}");
     codemap(root, &["rename", "money", "price", "--yes"]);
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
     assert!(read("app/components/Cart.vue").contains("{{ price(cart) }}"));
