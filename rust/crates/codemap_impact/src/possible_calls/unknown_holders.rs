@@ -20,6 +20,7 @@ const PLACES_OF_FUNCTIONS: &str = r#"
   SELECT id.key, s.file_path, s.name_line
   FROM json_each(?) id CROSS JOIN symbols s ON s.id = id.value
   WHERE s.class_scope_id IS NULL
+    AND s.file_path NOT IN (SELECT path FROM other_language_files)
     AND (COALESCE(s.parent_name, '') = '' OR s.kind = 'method' AND s.object_path IS NULL)
     AND NOT EXISTS (
     SELECT 1 FROM "references" e

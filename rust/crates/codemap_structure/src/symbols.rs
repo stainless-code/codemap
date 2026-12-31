@@ -104,6 +104,8 @@ impl<'a> Walk<'a> {
             signature: signature.split_ascii_whitespace().collect::<Vec<_>>().join(" "),
             doc: self.comments.above(node.start_byte(), grammar.doc),
             value: None,
+            value_type: None,
+            return_type: None,
             parent: parent.and_then(|around| around.name),
             name_at,
             name_end,

@@ -2,16 +2,17 @@
 
 use indexmap::IndexSet;
 use rusqlite::{Connection, params};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::coverage::Coverage;
 use crate::import_folders::{Finder, ImportFolders};
+use crate::language::{Earlier, Language, LanguageModules};
 use crate::loading_links::{Brought, brought_names};
-use crate::paths::{folder_of, name_of};
-use crate::resolver::ImportKind;
+use crate::paths::folder_of;
+use crate::resolver::{ImportKind, Resolver};
 use crate::specifier::{is_in_node_modules, is_package, package_name, without_query};
 use crate::suffixes::for_other_platforms;
-use crate::{Modules, ResolverInputs, barrels, imports, packages, python, store_inputs};
+use crate::{Modules, ResolverInputs, SAID_BY_SOURCES, barrels, imports, packages, store_inputs};
 
 /// What has happened around the files that weren't read again.
 pub struct Moves<'a> {
@@ -55,6 +56,24 @@ impl Moves<'_> {
     /// has come or gone.
     pub fn have_others_moved(&self) -> bool {
         self.is_project_moved || self.are_packages_installed || self.import_folders.have_changed()
+    }
+}
+
+/// A language in which files have come or gone, or whose sources say something else
+/// about modules.
+struct MovedLanguage {
+    language: &'static Language,
+    before: Option<Box<dyn LanguageModules>>,
+}
+
+impl MovedLanguage {
+    /// Whether an import that led to no file and leads to none now does so for
+    /// another reason.
+    fn has_other_reason(&self, resolver: &Resolver, file: &str, source: &str) -> bool {
+        (self.language.has)(file)
+            && self.before.as_ref().is_some_and(|before| {
+                Some(before.find(file, source)) != resolver.target_in_language(file, source)
+            })
     }
 }
 
@@ -104,7 +123,8 @@ impl Modules {
 
     /// Resolves the imports of all other files that can lead elsewhere now.
     pub fn relink(&self, db: &Connection, moves: &Moves) -> rusqlite::Result<Relinked> {
-        let is_same_project = moves.other_commit.is_none() && !self.may_move_search_path(moves);
+        let languages = self.moved_languages(db, moves)?;
+        let is_same_project = moves.other_commit.is_none() && languages.is_empty();
         if !moves.have_files_moved() && !moves.have_others_moved() && is_same_project {
             return Ok(Relinked::default());
         }
@@ -126,7 +146,7 @@ impl Modules {
                     .iter()
                     .any(|files| for_other_platforms(source, target, files).iter().any(moved))
         };
-        for import in self.movable(db, moves, &is_indexed, &leads_to_moved_platform)? {
+        for import in self.movable(db, moves, &languages, &is_indexed, &leads_to_moved_platform)? {
             let is_platform_moved = leads_to_moved_platform(&import);
             let Import { table, id, file, source, target: before, kind } = import;
             let now = self.resolver.resolve(&file, &source, kind);
@@ -139,6 +159,12 @@ impl Modules {
                 || is_platform_moved;
             resolved.insert(file.clone());
             if now == before && !is_other_edge {
+                let mut languages = languages.iter();
+                if now.is_none()
+                    && languages.any(|it| it.has_other_reason(&self.resolver, &file, &source))
+                {
+                    changed.insert(file);
+                }
                 continue;
             }
             match table {
@@ -175,16 +201,46 @@ impl Modules {
                 imports::write_platform_edges(db, file, &indexed)?;
             }
         }
-        Ok(Relinked {
-            changed: changed.into_iter().collect(),
-            resolved: resolved.into_iter().collect(),
-        })
+        let changed: Vec<String> = changed.into_iter().collect();
+        let of_languages: Vec<String> =
+            changed.iter().chain(moves.read).chain(moves.removed).cloned().collect();
+        self.resolver.write_edges_of_languages(db, Some(&of_languages))?;
+        Ok(Relinked { changed, resolved: resolved.into_iter().collect() })
     }
 
-    /// A `conftest.py` can say where Python looks, for all tests below it.
-    fn may_move_search_path(&self, moves: &Moves) -> bool {
-        self.resolver.python.is_some()
-            && moves.read.iter().any(|path| name_of(path) == "conftest.py")
+    /// Notes what the sources say about modules now.
+    fn moved_languages(
+        &self,
+        db: &Connection,
+        moves: &Moves,
+    ) -> rusqlite::Result<Vec<MovedLanguage>> {
+        if self.resolver.languages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let said = codemap_db::meta(db, SAID_BY_SOURCES)?;
+        let said: FxHashMap<String, String> =
+            said.and_then(|said| serde_json::from_str(&said).ok()).unwrap_or_default();
+        let says = self.store_what_sources_say(db)?;
+        let mut came: Vec<&str> = moves.added.iter().map(String::as_str).collect();
+        let mut gone: Vec<&str> = moves.removed.iter().map(String::as_str).collect();
+        for path in moves.other_commit.into_iter().flat_map(|commit| &commit.moved) {
+            let is_there = codemap_disk::exists(&self.root.join(path));
+            if is_there { &mut came } else { &mut gone }.push(path);
+        }
+        let mut moved = Vec::new();
+        for modules in &self.resolver.languages {
+            let language = modules.language();
+            let said = said.get(language.name).map_or("", String::as_str);
+            let says = says.get(language.name).map_or("", String::as_str);
+            let has_moved = moves.other_commit.is_some()
+                || said != says
+                || came.iter().chain(&gone).any(|path| (language.has)(path));
+            if has_moved {
+                let before = modules.before(&Earlier { came: &came, gone: &gone, said });
+                moved.push(MovedLanguage { language, before });
+            }
+        }
+        Ok(moved)
     }
 
     /// The imports of unread files for which the answer may be another one.
@@ -192,6 +248,7 @@ impl Modules {
         &self,
         db: &Connection,
         moves: &Moves,
+        languages: &[MovedLanguage],
         is_indexed: &impl Fn(&Option<String>) -> bool,
         leads_to_moved_platform: &impl Fn(&Import) -> bool,
     ) -> rusqlite::Result<Vec<Import>> {
@@ -204,9 +261,6 @@ impl Modules {
             .chain(moves.other_commit.into_iter().flat_map(|commit| &commit.moved));
         let places: FxHashSet<&str> = moved.map(|path| folder_of(path)).collect();
         let looks_at_folders = !places.is_empty() || moves.import_folders.have_changed();
-        let have_modules_moved = moves.other_commit.is_some()
-            || moves.added.iter().chain(moves.removed).any(|path| python::is_python(path))
-            || self.may_move_search_path(moves);
         // Any of them can be linked into a `node_modules`, also the one at the top.
         let own_packages: FxHashSet<String> = if places.is_empty() {
             FxHashSet::default()
@@ -220,6 +274,9 @@ impl Modules {
         let finder = Finder::new(&self.resolver);
         let can_move = |import: &Import| {
             let Import { file, source, target, .. } = import;
+            if self.resolver.is_resolved_already(file) {
+                return false;
+            }
             let is_or_was_there = target
                 .as_ref()
                 .is_some_and(|path| moves.removed.contains(path) || moves.added.contains(path));
@@ -239,9 +296,9 @@ impl Modules {
             {
                 return true;
             }
-            // Which file has a name in Python depends on many folders, and asking
-            // them all again is quick.
-            if have_modules_moved && self.resolver.follows_python(file) {
+            // Which file has a name there depends on many folders, and asking them all
+            // again is quick.
+            if languages.iter().any(|moved| (moved.language.has)(file)) {
                 return true;
             }
             if !looks_at_folders {

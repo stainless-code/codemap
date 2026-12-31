@@ -65,7 +65,7 @@ impl Given {
             tsconfig: &self.tsconfig(),
             exclude_dir_names: &self.exclude_dir_names,
             exclude_tracked_dir_names: &self.exclude_tracked_dir_names,
-            python: false,
+            languages: &[],
         };
         let boundaries: Vec<_> = self.boundaries.iter().map(GivenBoundary::borrowed).collect();
         let rules: Vec<_> = self.rules.iter().map(GivenRule::borrowed).collect();
@@ -73,8 +73,8 @@ impl Given {
             schema_version: &self.schema_version.to_string(),
             project,
             include: &self.include,
-            languages: &[],
             skip_bundled_files: self.skip_bundled_files,
+            languages: &[],
             boundaries: &boundaries,
             rules: &rules,
             entry_files: &self.entry_files,

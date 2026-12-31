@@ -5,14 +5,14 @@ use std::sync::Arc;
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, Modules, Project, PythonModules, ResolverInputs, Rule,
-    Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, GO, Language, Modules, PYTHON, Project, PythonModules,
+    ResolverInputs, Rule, Settings, Tsconfig,
 };
 use codemap_project::config;
 use codemap_project::{Config, Previews};
 use rustc_hash::FxHashSet;
 
-use crate::python::PythonProject;
+use crate::projects::Projects;
 
 pub fn tsconfig(config: &Config) -> Tsconfig {
     match &config.tsconfig {
@@ -41,34 +41,32 @@ fn without_inputs(config: &Config, commit: &str) -> Fingerprint {
 
 /// To ask where an import leads, by the settings of the project.
 pub fn modules(config: &Config) -> Modules {
-    modules_with(config, python_of(config).as_ref())
+    modules_with(config, &projects_of(config))
 }
 
-pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>) -> Modules {
-    Modules::new(&config.root, tsconfig(config))
-        .with_python(python.map(|python| Arc::clone(&python.modules)))
+pub(crate) fn modules_with(config: &Config, projects: &Projects) -> Modules {
+    projects.known_to(Modules::new(&config.root, tsconfig(config)))
 }
 
 /// For whoever has no list of the manifests. Finding them reads all folders.
-pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
-    if config.previews.python { python(config, &python_manifests(config)) } else { None }
+pub(crate) fn projects_of(config: &Config) -> Projects {
+    Projects::new(config, |language| manifests_of(config, language))
+}
+
+fn manifests_of(config: &Config, language: &'static Language) -> Vec<String> {
+    with_settings(config, |settings| {
+        codemap_modules::find_manifests_of(&settings.project, language)
+    })
 }
 
 /// Files that say where the packages of Python are. Finding them reads all folders.
 pub fn python_manifests(config: &Config) -> Vec<String> {
-    with_settings(config, |settings| codemap_modules::find_python_manifests(&settings.project))
+    manifests_of(config, &PYTHON)
 }
 
 /// To ask where a full name of Python leads. Nothing without the setting.
 pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
-    python_of(config).map(|python| Arc::clone(&python.modules))
-}
-
-/// Nothing without the setting. `manifests` are those of Python.
-pub(crate) fn python(config: &Config, manifests: &[String]) -> Option<Arc<PythonProject>> {
-    let modules =
-        config.previews.python.then(|| Arc::new(PythonModules::new(&config.root, manifests)))?;
-    Some(Arc::new(PythonProject::new(config.root.clone(), modules)))
+    projects_of(config).python.map(|python| Arc::clone(&python.modules))
 }
 
 /// `manifests` are those of the project if somebody has already looked.
@@ -86,20 +84,21 @@ pub(crate) fn read(
 }
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
+    let Previews { python, go, rust, more } = config.previews;
+    let languages = python.then_some(&PYTHON).into_iter().chain(go.then_some(&GO));
+    let languages: Vec<&'static Language> = languages.collect();
     let project = Project {
         root: &config.root,
         tsconfig: &tsconfig(config),
         exclude_dir_names: &config.exclude_dir_names,
         exclude_tracked_dir_names: &config.exclude_tracked_dir_names,
-        python: config.previews.python,
+        languages: &languages,
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let Previews { python, go, rust, more } = config.previews;
-    let languages: Vec<&str> = python
-        .then_some(codemap_python::LANGUAGE)
-        .into_iter()
-        .chain(go.then_some(codemap_go::LANGUAGE))
+    let names: Vec<&str> = languages
+        .iter()
+        .map(|language| language.name)
         .chain(rust.then_some(codemap_rust::LANGUAGE))
         .chain(
             more.then_some(codemap_structure::Language::ALL.map(codemap_structure::Language::name))
@@ -112,7 +111,7 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         project,
         include: &config.include,
         skip_bundled_files: config.skip_bundled_files,
-        languages: &languages,
+        languages: &names,
         boundaries: &boundaries,
         rules: &rules,
         entry_files: &config.entry_files,
