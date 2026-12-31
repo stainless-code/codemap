@@ -74,6 +74,16 @@ The same works for a report from a container or from another system. When more t
 codemap ingest-coverage coverage/coverage-final.json --strip-prefix /home/runner/work/app/app
 ```
 
+## A report of one package
+
+In a repository with many packages, the tests of a package often name its files from its own folder: `src/index.ts` for `packages/cart/src/index.ts`. Load the report from where it lies:
+
+```bash
+codemap ingest-coverage packages/cart/coverage/lcov.info
+```
+
+Codemap then looks for the files in `packages/cart`, and the answer says so. Each package has its own report. A new one replaces only the numbers of the files that it names.
+
 ## Complex and often changed
 
 This needs no coverage report, only the Git history:

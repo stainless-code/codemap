@@ -3769,6 +3769,10 @@
           "minimum": 0,
           "description": "Rows of files that aren't in the index any more."
         },
+        "counted_from": {
+          "type": "string",
+          "description": "The folder of the project that relative paths count from, because the\nreport of a package lies there."
+        },
         "stripped_prefix": {
           "type": "string",
           "description": "The folder that was dropped from the start of the paths, because the\nreport comes from a checkout elsewhere."

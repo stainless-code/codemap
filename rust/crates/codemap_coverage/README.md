@@ -9,6 +9,10 @@ let summary = ingest(&mut db, &config.root, &request)?;
 
 `db` has to be open for writing. A server sets `is_confined`: then nothing outside of the project is read, not even through a link. `summary` is what `--json` prints and what a server sends.
 
+## Reports of a package
+
+The report of `packages/foo` often says `src/index.ts`. So relative paths may count from each folder between the project and the report. The one with the most files in the index wins, and of two with equally many the one closer to the report (`counted_from`).
+
 ## Reports of a checkout elsewhere
 
 A report from a build server or a container starts all paths with a folder that isn't here (`elsewhere.rs`). `strip_prefix` names it. Without that, `ingest` tries each folder that all paths have in common, and drops one if
