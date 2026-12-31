@@ -53,18 +53,19 @@ pub(crate) struct Index {
     /// For the index of another commit
     base_run: Helper,
     pub(crate) watch: Watch,
-    memory: Memory,
+    memory: Arc<Memory>,
     last_question: Mutex<Option<Instant>>,
 }
 
 impl Index {
     /// Runs end without `needs`.
     pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
+        let memory = Arc::new(Memory::default());
         Self {
-            run: Helper::new(runs, needs.clone()),
-            base_run: Helper::new(runs, needs),
+            run: Helper::new(runs, needs.clone(), Some(Arc::clone(&memory))),
+            base_run: Helper::new(runs, needs, None),
             watch: Watch::default(),
-            memory: Memory::default(),
+            memory,
             last_question: Mutex::default(),
         }
     }
@@ -133,6 +134,7 @@ impl Index {
             }
             let (mut commit, mut files) = (None, KnownFiles::default());
             let opened = if config.auto_index && !need.no_update {
+                self.run.wait_for_what_it_saw(call);
                 let current = open_if_current(config, &need, &self.memory)
                     .map_err(|problem| why_unreadable(config, need, &problem))?;
                 current.map(|current| {
@@ -172,7 +174,8 @@ impl Index {
             {
                 part = choose().map_err(|refusal| failure_of(&refusal.into()))?;
             }
-            let work = Work { command: &[INDEX], config, part: part.as_ref() };
+            let hands_over = part.is_none();
+            let work = Work { command: &[INDEX], config, part: part.as_ref(), hands_over };
             let Done { said, is_enough } = self.run.run(work, call, || not_yet(config))?;
             // Another run may have read a file before its last edit, or work with
             // other settings, or have failed because of them.
@@ -183,9 +186,6 @@ impl Index {
             };
             auto_indexed = read_report(&said)
                 .map(|run| AutoIndexed { elapsed_ms: millis(started.elapsed()), ..run });
-            if auto_indexed.is_none() {
-                self.memory.forget();
-            }
         }
     }
 
@@ -215,11 +215,8 @@ impl Index {
     /// doesn't look once more. Otherwise it leaves that to the run: people edit for
     /// hours beside a server that they don't use.
     pub(crate) fn follow_files(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
-        if self.is_in_use() {
-            self.run.wait_for_rest();
-            if self.is_current(config) {
-                return Ok(None);
-            }
+        if self.is_in_use() && self.is_current(config) {
+            return Ok(None);
         }
         let done = self.update(config)?;
         if self.is_in_use() {
@@ -236,6 +233,7 @@ impl Index {
 
     /// Whether there is nothing to do. The next question remembers what this saw.
     fn is_current(&self, config: &Config) -> bool {
+        self.run.wait_for_rest();
         let need = Need { reader: "codemap", churn: true, no_update: false };
         // If it fails, the run or the next question says why.
         config.auto_index
@@ -252,7 +250,8 @@ impl Index {
             return Ok(None);
         }
         let config = &with_auto_index(config);
-        let work = Work { command: &[INDEX], config, part: None };
+        let hands_over = self.is_in_use();
+        let work = Work { command: &[INDEX], config, part: None, hands_over };
         loop {
             let Done { said, is_enough } =
                 self.run.run(work, &Call::without_end(config), String::new)?;
@@ -268,7 +267,8 @@ impl Index {
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
     pub(crate) fn prepare_base(&self, base: &Base, call: &Call) -> Refusable<()> {
-        let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
+        let command = &[BASE_INDEX, base.commit];
+        let work = Work { command, config: base.config, part: None, hands_over: false };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."
                 .to_owned()

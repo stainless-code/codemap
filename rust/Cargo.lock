@@ -315,6 +315,7 @@ version = "0.0.0"
 dependencies = [
  "dunce",
  "rustc-hash",
+ "serde",
  "tempfile",
  "unicode-normalization",
 ]
@@ -450,6 +451,7 @@ dependencies = [
  "codemap_project",
  "codemap_search",
  "codemap_text",
+ "memchr",
  "rayon",
  "regex",
  "rusqlite",

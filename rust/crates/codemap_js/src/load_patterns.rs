@@ -12,6 +12,8 @@ use rustc_hash::FxHashMap;
 
 /// Stands for a value that isn't known.
 pub const VARIABLE: char = '\0';
+/// And this one for a value that has folders in it: `slug.join("/")`.
+const VARIABLE_PATH: char = '\u{1}';
 const DEEPEST: u32 = 9;
 
 /// Whether this can be such a call. Most calls can't, so this is quick.
@@ -94,13 +96,13 @@ impl<'a> Calls<'a> {
                 .map(|item| match item {
                     ArrayExpressionElement::SpreadElement(_)
                     | ArrayExpressionElement::Elision(_) => VARIABLE.to_string(),
-                    item => self.text_of(item.to_expression(), 0),
+                    item => one_variable(&self.text_of(item.to_expression(), 0)),
                 })
                 .collect(),
-            _ => vec![self.text_of(list, 0)],
+            _ => vec![one_variable(&self.text_of(list, 0))],
         };
         let base = options.and_then(|options| self.field_of(options, "base", 0));
-        let base = base.map_or_default(|base| self.text_of(base, 0));
+        let base = base.map_or_default(|base| one_variable(&self.text_of(base, 0)));
         let from_base = |text: &String| match (text.strip_prefix('!'), &*base) {
             (_, "") => text.clone(),
             (Some(left_out), base) => format!("!{}", below(base, left_out)),
@@ -120,7 +122,7 @@ impl<'a> Calls<'a> {
 
     /// `require.context(folder, isDeep, names)`
     fn context(&self, folder: &'a Expression<'a>, others: &[&'a Expression<'a>]) -> LoadPattern {
-        let text = self.text_of(folder, 0);
+        let text = one_variable(&self.text_of(folder, 0));
         let is_deep =
             !matches!(others.first(), Some(Expression::BooleanLiteral(deep)) if !deep.value);
         let names = others.get(1).and_then(|names| match self.value_of(names, 0) {
@@ -203,6 +205,9 @@ impl<'a> Calls<'a> {
             Some(Expression::BinaryExpression(sum)) if sum.operator == BinaryOperator::Addition => {
                 self.text_of(&sum.left, depth + 1) + &self.text_of(&sum.right, depth + 1)
             }
+            Some(Expression::CallExpression(call)) if joins_folders(call) => {
+                VARIABLE_PATH.to_string()
+            }
             Some(Expression::CallExpression(call)) if is_join(&name_of(&call.callee)) => {
                 let args: Vec<_> =
                     call.arguments.iter().map_while(Argument::as_expression).collect();
@@ -216,6 +221,14 @@ impl<'a> Calls<'a> {
         let parts: Vec<String> = args.iter().map(|arg| self.text_of(arg, depth + 1)).collect();
         parts.join("/")
     }
+}
+
+/// `slug.join("/")` of a list. `path.join("/")` would be no use of a path.
+fn joins_folders(call: &CallExpression) -> bool {
+    let is_of_a_list = matches!(&call.callee, Expression::StaticMemberExpression(callee)
+        if callee.property.name == "join" && !callee.object.is_specific_id("path"));
+    let [Argument::StringLiteral(between)] = call.arguments.as_slice() else { return false };
+    is_of_a_list && between.value.as_str() == Some("/")
 }
 
 pub fn is_join(name: &str) -> bool {
@@ -261,10 +274,16 @@ fn below_variable(glob: &str) -> String {
     if start.is_empty() || start.starts_with('!') { String::new() } else { format!("{start}**") }
 }
 
+/// These patterns take everything below a value anyway.
+fn one_variable(text: &str) -> String {
+    text.replace(VARIABLE_PATH, "\0")
+}
+
 /// A path in which a value isn't known, as a pattern.
 pub fn as_glob(text: &str) -> String {
     let mut glob = String::new();
-    for part in escaped_glob(text).split_inclusive(VARIABLE) {
+    let text = escaped_glob(text).replace(&format!("/{VARIABLE_PATH}"), "/**/\0");
+    for part in one_variable(&text).split_inclusive(VARIABLE) {
         match part.strip_suffix(VARIABLE) {
             Some("") if glob.ends_with('*') => {}
             Some(part) => glob.extend([part, "*"]),

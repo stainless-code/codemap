@@ -27,8 +27,8 @@ pub(crate) use definitions::CallSite;
 use definitions::Definition;
 pub use target::Target;
 pub(crate) use target::{
-    Among, defining_files, is_property, looks_like_directory, not_defined, resolve_target,
-    resolve_target_among,
+    Among, defining_files, is_in_scope, is_property, looks_like_directory, not_defined,
+    resolve_target, resolve_target_among,
 };
 
 const DEFAULT_DEPTH: u32 = 3;
@@ -78,6 +78,7 @@ pub enum Backend {
 pub enum Kind {
     Symbol,
     File,
+    Package,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, JsonSchema, Serialize)]
@@ -367,7 +368,7 @@ fn backends(via: Via, kind: Kind) -> (&'static [Backend], Option<SkippedBackend>
         (Via::All | Via::Calls, Kind::Symbol) => (&[Backend::Calls], None),
         (Via::All, Kind::File) => (&[Backend::Dependencies, Backend::Imports], None),
         (Via::Dependencies, Kind::File) => (&[Backend::Dependencies], None),
-        (Via::Imports, Kind::File) => (&[Backend::Imports], None),
+        (Via::Imports, Kind::File) | (_, Kind::Package) => (&[Backend::Imports], None),
         (Via::Calls, Kind::File) => {
             skipped(Backend::Calls, "calls table is symbol-level; target resolved to a file")
         }

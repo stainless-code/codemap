@@ -3,10 +3,10 @@
 use std::borrow::Cow;
 
 use codemap_text::{Lines, Position};
-use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt, walk_type_param};
 use ruff_python_ast::{
     Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
-    MatchCase, Pattern, Stmt, StmtIf, StmtTry, WithItem,
+    MatchCase, Pattern, Stmt, StmtIf, StmtTry, TypeParam, WithItem,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -250,8 +250,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// `# noqa`, `# noqa: F401`, `# ruff: ignore[unused-import]` or
-    /// `# pylint: disable=unused-import` in one of its lines.
+    /// `# noqa`, `# noqa: F401`, `# ruff: ignore[unused-import]`, `# pyflakes:ignore`
+    /// or `# pylint: disable=unused-import` in one of its lines.
     fn is_said_to_stay(&self, import: TextRange) -> bool {
         let after = &self.source[import.end().to_usize()..];
         let end = after.find('\n').unwrap_or(after.len());
@@ -260,10 +260,11 @@ impl<'a> Walk<'a> {
             let is_ignored = comment.contains("ruff: ignore[")
                 && ["unused-import", "F401"].iter().any(|rule| comment.contains(rule));
             is_ignored
-                || comment
-                    .split('#')
-                    .map(str::trim_ascii)
-                    .any(|part| is_for_imports(part, "noqa") || is_off_in_pylint(part))
+                || comment.split('#').map(str::trim_ascii).any(|part| {
+                    is_for_imports(part, "noqa")
+                        || is_off_in_pylint(part)
+                        || is_off_in_pyflakes(part)
+                })
         })
     }
 
@@ -523,6 +524,13 @@ impl<'a> Visitor<'a> for Walk<'a> {
         self.is_annotation = was_annotation;
     }
 
+    /// `Item` in `class Store[T: Item]`
+    fn visit_type_param(&mut self, param: &'a TypeParam) {
+        let was_annotation = std::mem::replace(&mut self.is_annotation, true);
+        walk_type_param(self, param);
+        self.is_annotation = was_annotation;
+    }
+
     fn visit_expr(&mut self, expression: &'a Expr) {
         if matches!(expression, Expr::Call(_) | Expr::Subscript(_))
             && self.asks_for_own_name(expression)
@@ -642,6 +650,13 @@ fn words_in_examples(source: &str) -> FxHashSet<&str> {
         }
     }
     words
+}
+
+/// `pyflakes:ignore`
+fn is_off_in_pyflakes(comment: &str) -> bool {
+    comment
+        .strip_prefix("pyflakes:")
+        .is_some_and(|rest| rest.trim_ascii_start().starts_with("ignore"))
 }
 
 /// `pylint: disable=cyclic-import, unused-import`

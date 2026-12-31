@@ -20,6 +20,7 @@ at the same time on as many cores as there are.
 | `includes`   | whether a page takes a file in, as `<<< @/snippets/a.ts` does                                |
 | `strings`    | whether code only has the path in a string, or loads it                                      |
 | `may_be`     | strings that may be the end of a path: `resolve(appDir, "plugins/router")`                   |
+| `folders`    | folders that code or an option names, and the patterns in `glob(…)`                          |
 | `configs`    | scripts beside a `package.json` that look like the config of a tool                          |
 | `commands`   | whether a command only looks at the file, as `eslint src/a.ts` does                          |
 | `looked_for` | files whose name code looks for before it calls `import(path)`                               |

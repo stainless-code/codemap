@@ -18,7 +18,7 @@ mod turns;
 mod watch;
 mod worktrees;
 
-pub use helper::work_from_server;
+pub use helper::{Order, work_from_server};
 pub use http::{Health, HttpOptions, check_host, run as run_http};
 pub use index::{BASE_INDEX, INDEX};
 pub use mcp::run as run_mcp;

@@ -7,10 +7,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_disk::{Clock, Remembered, noting};
+use codemap_disk::{Clock, Notes, Remembered, noting};
 use codemap_project::{Config, git, paths, state};
+use serde::{Deserialize, Serialize};
 
 use crate::Problem;
+use crate::hand_over::HandOver;
 use crate::open::{Need, open};
 use crate::read::modified;
 
@@ -97,14 +99,14 @@ impl KnownFiles {
 }
 
 /// What tells one state of the index from another. Every run changes some of it.
-#[derive(Debug, PartialEq, Eq)]
-struct Index {
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct Index {
     meta: Vec<(String, String)>,
     files: (i64, Option<i64>),
 }
 
 impl Index {
-    fn of(db: &Connection) -> rusqlite::Result<Self> {
+    pub(crate) fn of(db: &Connection) -> rusqlite::Result<Self> {
         // This one is long, and never the only one that changes.
         let meta = "SELECT key, value FROM meta WHERE key <> 'import_folders' ORDER BY key";
         let files = "SELECT count(*), max(indexed_at) FROM files";
@@ -118,6 +120,56 @@ impl Index {
     }
 }
 
+/// How it was before a look.
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct Before {
+    names_in_state_dir: Vec<String>,
+    /// Nothing if the disk doesn't say.
+    clock: Option<Clock>,
+}
+
+/// An index for which a look has found nothing to do.
+#[derive(Debug, Deserialize, Serialize)]
+pub(crate) struct UpToDate {
+    pub(crate) index: Index,
+    pub(crate) commit: String,
+    /// Whether that includes the churn.
+    pub(crate) churn: bool,
+}
+
+impl Before {
+    pub(crate) fn now(config: &Config) -> Self {
+        Self {
+            names_in_state_dir: state::names_of_others(&config.root, &config.state_dir),
+            clock: Clock::read(&state::passing_file(&config.state_dir)).ok(),
+        }
+    }
+
+    /// Nothing if anything that the look depended on may have changed since.
+    fn remember(self, mut notes: Notes, seen: UpToDate, config: &Config) -> Option<Moment> {
+        let Self { names_in_state_dir, clock } = self;
+        notes.forget(&config.state_dir);
+        let places = Remembered::of(notes, clock?)?;
+        let UpToDate { index, commit, churn } = seen;
+        (names_in_state_dir == state::names_of_others(&config.root, &config.state_dir)).then(|| {
+            Moment {
+                config: format!("{config:?}"),
+                churn,
+                commit,
+                index,
+                names_in_state_dir,
+                places,
+                files: OnceLock::new(),
+            }
+        })
+    }
+}
+
+/// There, nothing tells a file from another one with the same times.
+pub(crate) fn is_possible_here() -> bool {
+    !cfg!(windows) || env::var_os(ALSO_ON_WINDOWS).is_some()
+}
+
 impl Memory {
     /// The index if nothing has changed since the last look. Otherwise it is up to
     /// `look`, which says whether the index is up to date.
@@ -128,8 +180,7 @@ impl Memory {
         look: impl FnOnce() -> Result<Option<(Connection, String)>, Problem>,
     ) -> Result<Option<Current>, Problem> {
         let current = |(db, commit), moment| Current { db, commit, files: KnownFiles(moment) };
-        // There, nothing tells a file from another one with the same times.
-        if cfg!(windows) && env::var_os(ALSO_ON_WINDOWS).is_none() {
+        if !is_possible_here() {
             return Ok(look()?.map(|seen| current(seen, None)));
         }
         let settings = format!("{config:?}");
@@ -167,41 +218,38 @@ impl Memory {
                 return Ok(None);
             }
         }
-        let names_in_state_dir = state::names_of_others(&config.root, &config.state_dir);
-        let clock = Clock::read(&state::passing_file(&config.state_dir));
-        let (seen, mut notes) = noting(look);
+        let before = Before::now(config);
+        let (seen, notes) = noting(look);
         let Some((db, commit)) = seen? else {
             last.found = found(need.churn, false);
             return Ok(None);
         };
-        notes.forget(&config.state_dir);
-        let places = clock.ok().and_then(|clock| Remembered::of(notes, clock));
-        let has_same_names =
-            names_in_state_dir == state::names_of_others(&config.root, &config.state_dir);
         // A damaged index is for whoever reads it to notice.
-        if let Some(places) = places.filter(|_| has_same_names)
-            && let Ok(index) = Index::of(&db)
-        {
+        let moment = Index::of(&db).ok().and_then(|index| {
+            let seen = UpToDate { index, commit: commit.clone(), churn: need.churn };
+            before.remember(notes, seen, config).map(Arc::new)
+        });
+        if moment.is_some() {
             last.found = found(need.churn, true);
-            let moment = Moment {
-                config: settings,
-                churn: need.churn,
-                commit: commit.clone(),
-                index,
-                names_in_state_dir,
-                places,
-                files: OnceLock::new(),
-            };
-            let moment = Some(Arc::new(moment));
             last.moment.clone_from(&moment);
-            drop(last);
-            return Ok(Some(current((db, commit), moment)));
         }
-        Ok(Some(current((db, commit), None)))
+        drop(last);
+        Ok(Some(current((db, commit), moment)))
     }
 
     fn last(&self) -> MutexGuard<'_, Last> {
         self.last.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What a run has looked at, from the program that this server has started with
+    /// `config`. Nothing in it is believed that the disk doesn't say, too: each path
+    /// has to be older than the look.
+    pub fn take_over(&self, config: &Config, handed: &str) {
+        if let Some((before, notes, seen)) = HandOver::read(handed)
+            && let Some(moment) = before.remember(notes, seen, config)
+        {
+            *self.last() = Last { moment: Some(Arc::new(moment)), found: None };
+        }
     }
 
     /// A run had nothing to do, although a file has another time: somebody wrote it as

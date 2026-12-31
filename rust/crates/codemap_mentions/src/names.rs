@@ -145,9 +145,38 @@ impl Names {
         self.imports.get(named_in).is_some_and(|sources| sources.contains(name))
     }
 
-    /// Whether this is the name of only one file.
-    pub(crate) fn is_rare(&self, name: &str) -> bool {
-        self.by_name.get(name).is_some_and(|files| files.len() == 1)
+    /// Whether this is the name of only one file, in the project or in this package.
+    pub(crate) fn is_rare(&self, name: &str, in_package: Option<&str>) -> bool {
+        let files = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
+        let is_there =
+            |path: &str| in_package.is_none_or(|package| self.package_of(path) == package);
+        files.iter().filter(|(path, _)| is_there(path)).count() == 1
+    }
+
+    /// All files below a folder that `path` names, seen from the file, its package or
+    /// the project.
+    pub(crate) fn files_in_folder(&self, path: &str, named_in: &str) -> Paths {
+        /// Naming one of these says nothing about a file in it.
+        const ORDINARY: [&str; 9] =
+            ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
+        for home in [folder_of(named_in), self.package_of(named_in), "."] {
+            let folder = join(home, path.trim_end_matches('/'));
+            if folder == "." || folder.starts_with("..") || ORDINARY.contains(&name_of(&folder)) {
+                continue;
+            }
+            let start = format!("{folder}/");
+            if named_in.starts_with(&start) || self.packages.contains(&folder) {
+                continue;
+            }
+            let found = shared(&self.between, start.clone(), || {
+                let below = self.in_order.iter().filter(|path| path.starts_with(&start));
+                below.filter(|path| !has_python_ending(path)).cloned().collect()
+            });
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        Paths::default()
     }
 
     fn resolve(&self, name: &str, named_in: &str) -> Vec<String> {

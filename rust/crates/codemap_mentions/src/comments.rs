@@ -8,7 +8,7 @@ use codemap_text::js;
 use regex::Regex;
 
 use crate::commands;
-use crate::includes::is_include;
+use crate::includes::{is_in_front_matter, is_include};
 use crate::names::stem_of;
 
 /// How many characters of a line count.
@@ -44,6 +44,7 @@ impl<'a> Comments<'a> {
         if self.is_document {
             return !(is_import_of_a_page(self.path, self.text, at)
                 || is_include(self.text, at)
+                || is_in_front_matter(self.text, at)
                 || commands::runs(self.text, at, self.path));
         }
         let has = |spans: &[Range<usize>]| spans.iter().any(|span| span.contains(&at));

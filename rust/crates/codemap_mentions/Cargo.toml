@@ -20,6 +20,7 @@ codemap_modules.workspace = true
 codemap_project.workspace = true
 codemap_search.workspace = true
 codemap_text.workspace = true
+memchr.workspace = true
 rayon.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
