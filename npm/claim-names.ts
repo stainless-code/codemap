@@ -68,6 +68,9 @@ async function isKnown(name: string) {
   return (await fetch(url, { method: "HEAD" })).ok;
 }
 
+/** npm asks for a pause between such commands, or it refuses too many of them. */
+const PAUSE = 2000;
+
 async function run(command: string[], cwd?: string) {
   const inherit = { stdin: "inherit", stdout: "inherit" } as const;
   const child = Bun.spawn(command, { cwd, ...inherit, stderr: "inherit" });
@@ -109,6 +112,7 @@ if (import.meta.main) {
           failed.push(name);
           break;
         }
+        if (isReal) await Bun.sleep(PAUSE);
       }
     }
   } finally {
@@ -116,7 +120,7 @@ if (import.meta.main) {
   }
   if (failed.length > 0) {
     console.error(
-      `These failed: ${failed.join(", ")}. A second start skips packages that are there, and asks again for the trust of all.`,
+      `These failed: ${failed.join(", ")}. A second start makes only packages that are missing, and asks again for the trust of all. npm may refuse one that is there: "npm trust list <package>" shows it. What to do then is in docs/plans/preview.md, step 3.`,
     );
     process.exit(1);
   }

@@ -52,7 +52,7 @@ pub(super) fn answer(
     files.dedup();
     let ids: Vec<_> = enums.iter().map(|found| found.id).collect();
     let is_asked = question.direction != Directions::Down;
-    let not_checked = if is_asked { find_unread_imports(db, project, holder, &ids)? } else { None };
+    let not_checked = if is_asked { find_unread_imports(db, holder, &ids)? } else { None };
     let mut uses = if is_asked {
         let read = |row: &rusqlite::Row| {
             Ok(row_of_use(Place::read(row, 0)?, row.get(2)?, name.to_owned(), false))
