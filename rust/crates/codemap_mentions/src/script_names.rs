@@ -193,9 +193,7 @@ impl Exports {
                 found.extend(same.map(|export| (at, export.named(Way::Text))));
             }
         }
-        // Code that writes code: `"import { send } from '#app/mail';"`
-        let is_written = |at: usize| text[..at].trim_ascii_end().ends_with(['"', '\'', '`']);
-        found.extend(self.imported_in(text, is_written));
+        found.extend(self.imported_in(text, |at| begins_a_text(&text[..at])));
         let folder = self.package_of(named_in).map(|(folder, _)| folder);
         let is_near = |path: &str| self.package_of(path).map(|(folder, _)| folder) == folder;
         for place in PATH.captures_iter(text).filter(|place| place.get(1).is_none()) {
@@ -296,6 +294,14 @@ impl Template<'_> {
     }
 }
 
+/// Whether code that writes code goes on here: `"import { send } from '#app/mail';"`.
+/// Only a template goes over several lines. Without semicolons, the line above can end
+/// with the quote of another import.
+fn begins_a_text(before: &str) -> bool {
+    before.trim_end_matches([' ', '\t']).ends_with(['"', '\''])
+        || before.trim_ascii_end().ends_with('`')
+}
+
 /// What an import of the file says: `lib/menu` for `lib/menu/index.ts`.
 fn module_of(path: &str) -> &str {
     let stem = stem_of(path);
@@ -351,6 +357,14 @@ mod tests {
         assert!(!template("handle", "").fits("handler"));
         assert!(template("", "Component").fits("lazyComponent"));
         assert!(!template("use", "").says_something());
+    }
+
+    #[test]
+    fn an_import_below_another_is_no_text() {
+        assert!(begins_a_text("write(\""));
+        assert!(begins_a_text("const code = `\n  "));
+        assert!(!begins_a_text("import { a } from \"./a\"\n"));
+        assert!(!begins_a_text("import { a } from './a';\n"));
     }
 
     #[test]
