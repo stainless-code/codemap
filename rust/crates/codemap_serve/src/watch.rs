@@ -75,6 +75,9 @@ impl Watch {
                 Ok(done) => {
                     problem = None;
                     pause = FIRST_PAUSE;
+                    if let Ok(config) = settings.without_running() {
+                        index.look_ahead(&config);
+                    }
                     match done {
                         _ if first => {
                             say(format!("prime catch-up indexed in {}ms", took.as_millis()));
