@@ -810,7 +810,7 @@ built_in(path) AS (
 
     -- Nobody follows their imports and names yet, so what they use is unknown.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
-    SELECT path FROM files WHERE language IN ('go','rust');
+    SELECT path FROM files WHERE language IN ('python','go','rust') AND language <> 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');

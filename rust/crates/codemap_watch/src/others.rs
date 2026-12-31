@@ -4,12 +4,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use notify::event::ModifyKind;
-use notify::{Event, EventKind, RecursiveMode, Watcher, recommended_watcher};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, recommended_watcher};
 
 use crate::Bell;
 use crate::places::Places;
 
-pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<(), String> {
+/// It ends when it is dropped.
+pub(crate) type Watching = RecommendedWatcher;
+
+pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<Watching, String> {
     let root = places.root.clone();
     let beside: Vec<_> = places.beside().filter(|folder| folder.is_dir()).collect();
     let on_event = move |event: notify::Result<Event>| match event {
@@ -27,13 +30,11 @@ pub(crate) fn watch(places: Arc<Places>, bell: Arc<Bell>) -> Result<(), String> 
         }
         Err(error) => bell.fail(error.to_string()),
     };
-    let watcher = recommended_watcher(on_event).map_err(|error| error.to_string())?;
-    // It ends when it is dropped.
-    let watcher = Box::leak(Box::new(watcher));
+    let mut watcher = recommended_watcher(on_event).map_err(|error| error.to_string())?;
     watcher.watch(&root, RecursiveMode::Recursive).map_err(|error| error.to_string())?;
     for folder in beside {
         // Without them, only the next question notices.
         drop(watcher.watch(&folder, RecursiveMode::NonRecursive));
     }
-    Ok(())
+    Ok(watcher)
 }

@@ -1,8 +1,8 @@
 //! The index of a server: made while the server already answers, and opened
 //! for each call.
 
-use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use codemap_commits::Base;
@@ -15,8 +15,9 @@ use codemap_project::{Config, Refusal};
 use serde_json::Value;
 
 use crate::answer::Failure;
+use crate::checkout::Call;
 use crate::helper::{Done, Helper, Work};
-use crate::server::Call;
+use crate::runs::Runs;
 use crate::watch::Watch;
 
 /// Clients of MCP often give up after 60 s.
@@ -55,10 +56,11 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    pub(crate) fn new() -> Self {
+    /// Runs end without `needs`.
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
         Self {
-            run: Helper::new(),
-            base_run: Helper::new(),
+            run: Helper::new(runs, needs.clone()),
+            base_run: Helper::new(runs, needs),
             watch: Watch::default(),
             memory: Memory::default(),
             last_question: Mutex::default(),
@@ -66,19 +68,14 @@ impl Index {
     }
 
     /// The index for an answer, up to date unless the config forbids that.
-    pub(crate) fn open(
-        &'static self,
-        config: &Config,
-        need: &Need,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open(&self, config: &Config, need: &Need, call: &Call) -> Refusable<Open> {
         self.open_with(config, need, None, call)
     }
 
     /// As [`Self::open`], for a question that needs only some files as long as
     /// there is no index of all. If a run for all is going on, it waits for that.
     pub(crate) fn open_part(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Choose,
@@ -94,7 +91,7 @@ impl Index {
     /// Nothing of that is left for the next call. So if it takes too long, a run
     /// for the whole index begins, which goes on after this call.
     pub(crate) fn open_imports(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         call: &Call,
@@ -117,7 +114,7 @@ impl Index {
     }
 
     fn open_with(
-        &'static self,
+        &self,
         config: &Config,
         need: &Need,
         choose: Option<Choose>,
@@ -186,12 +183,7 @@ impl Index {
 
     /// The index as it is, for what doesn't depend on the files. Makes one only
     /// if there is none that can be read.
-    pub(crate) fn open_any(
-        &'static self,
-        config: &Config,
-        reader: &str,
-        call: &Call,
-    ) -> Refusable<Open> {
+    pub(crate) fn open_any(&self, config: &Config, reader: &str, call: &Call) -> Refusable<Open> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
@@ -225,7 +217,7 @@ impl Index {
 
     /// Brings the index up to date, also if questions don't. Gives what the run
     /// did, if there was anything to do.
-    pub(crate) fn update(&'static self, config: &Config) -> Refusable<Option<AutoIndexed>> {
+    pub(crate) fn update(&self, config: &Config) -> Refusable<Option<AutoIndexed>> {
         if let Some(newer) = newer_version(config) {
             return Err(newer);
         }
@@ -249,7 +241,7 @@ impl Index {
 
     /// Makes the index of another commit, unless it is there. If that is not
     /// possible, whoever opens it gets the reason.
-    pub(crate) fn prepare_base(&'static self, base: &Base, call: &Call) -> Refusable<()> {
+    pub(crate) fn prepare_base(&self, base: &Base, call: &Call) -> Refusable<()> {
         let work = Work { command: &[BASE_INDEX, base.commit], config: base.config, part: None };
         let not_yet = || {
             "The index of the base commit is being built. Repeat the same call in a few seconds."
