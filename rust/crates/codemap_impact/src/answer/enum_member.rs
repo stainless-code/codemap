@@ -92,6 +92,7 @@ pub(super) fn answer(
         callers: None,
         is_indexed: true,
         is_sure: false,
+        not_checked: not_checked.as_ref(),
         no_function: None,
         are_uses_cut: false,
     };

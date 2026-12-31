@@ -192,6 +192,24 @@ const namespaceNames = new Set<string>();
 /** What stands in a function, a class or a block. */
 const innerNames = new Set<string>();
 
+/** By the file with the call, where `import { all } from "./barrel"` leads. */
+const filesOfCalledModules = new Set<string>();
+
+/** `all.save()`, which led nowhere before. */
+const callsExportedModule: Column = (_, __, row, old) => {
+  const isWanted =
+    old["callee_symbol_id"] === null &&
+    row["callee_symbol_id"] !== null &&
+    row["callee_resolution_kind"] === "imported" &&
+    row["receiver_symbol_id"] === null &&
+    /^[\w$]+\.[\w$]+$/.test(String(row["callee_name"]));
+  if (isWanted) {
+    const [source] = String(row["callee_symbol_id"]).split(" ");
+    filesOfCalledModules.add(inFileOf(row, source));
+  }
+  return isWanted;
+};
+
 const noteImports = (imports: readonly Row[]) => {
   for (const row of imports.filter(({ kind }) => kind === "require")) {
     for (const specifier of JSON.parse(String(row["specifiers"])) as string[]) {
@@ -682,6 +700,51 @@ export const WANTED: readonly Wanted[] = [
         after === null &&
         /^#.+#/.test(String(source)) &&
         /#[^/]*$/.test(String(before)),
+    },
+  },
+  {
+    name: "The texts in a constant object are known",
+    columns: {
+      "symbols.members": (before, after, { kind }) =>
+        kind === "const" &&
+        before === null &&
+        String(after).startsWith('[{"name":'),
+    },
+  },
+  {
+    name: "A file with an unknown path is known as one",
+    columns: Object.fromEntries(
+      ["symbols.value_type", "calls.receiver_type"].map((column) => [
+        column,
+        (before: unknown, after: unknown) =>
+          before === null && String(after).includes('{"import":null}'),
+      ]),
+    ),
+  },
+  {
+    name: "What a default value may replace is known",
+    columns: {
+      "symbols.value_type": (before, after) =>
+        before === null &&
+        /^\[(?:"require",\[|\{"import":).*,"or"[\],]/.test(String(after)),
+    },
+  },
+  {
+    name: "`typeof name` in a type is marked",
+    columns: {
+      "references.is_qualifier": (before, after, { kind }) =>
+        kind === "value" && Number(before) === 0 && Number(after) === 1,
+    },
+  },
+  {
+    name: "`export * as name` can be followed",
+    added: {
+      call_sources: (row) =>
+        filesOfCalledModules.has(inFileOf(row, row["source_path"])),
+    },
+    columns: {
+      "calls.callee_resolution_kind": callsExportedModule,
+      "calls.callee_symbol_id": callsExportedModule,
     },
   },
   {

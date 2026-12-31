@@ -9,16 +9,24 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::super::Walk;
 use super::super::definitions::{
     By, CallSite, Definition, Remembered, Values, find_call_sites, find_definitions,
-    find_ids_from_object, is_callable, is_definition,
+    find_definitions_by_id, find_ids_from_object, is_callable, is_definition,
 };
 use super::bases::BaseMembers;
 use super::{Caller, Link, caller_node};
+use crate::languages::Languages;
 use crate::module_objects::ModuleObjectSearch;
 use crate::object_functions::find_certain_calls;
 use crate::possible_calls::BareCall;
 use crate::sql::{json, rows};
 
 const REPLACED: &str = include_str!("replaced.sql");
+const MADE_CLASSES: &str = include_str!("made_classes.sql");
+
+const OWN_CLASSES: &str = "
+  SELECT own.id FROM json_each(?) maker
+  CROSS JOIN symbols m ON m.id = maker.value AND m.kind = 'method' AND m.name = 'constructor'
+  CROSS JOIN symbols own ON own.name = m.parent_name AND own.file_path = m.file_path
+    AND own.class_scope_id = m.class_scope_id AND own.kind = 'class'";
 
 /// A name that only counts in one file.
 type NameInFile = (String, String);
@@ -40,6 +48,18 @@ pub(super) struct CallerStep {
     is_target: bool,
 }
 
+impl CallerStep {
+    /// `new Store()` calls the constructor of `Store`.
+    fn add_made_classes(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let makes = |one: &&Rc<Definition>| one.kind == "method" && one.name == "constructor";
+        let makers: Vec<_> = self.members.iter().filter(makes).map(|one| one.id).collect();
+        if !makers.is_empty() {
+            self.ids.extend(rows::<i64>(db, MADE_CLASSES, [json(&makers)], |row| row.get(0))?);
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct CallerSearch<'db> {
     db: &'db Connection,
     pub(super) targets: Vec<Rc<Definition>>,
@@ -57,6 +77,8 @@ pub(super) struct CallerSearch<'db> {
     pub(super) target_calls: FxHashSet<i64>,
     target_step: CallerStep,
     is_defined: bool,
+    /// Where the target can be used.
+    languages: Languages,
     values: Values<'db>,
     calls_named: Remembered<String, CallSite>,
     calls_in_objects: Remembered<i64, CallSite>,
@@ -75,7 +97,15 @@ impl<'db> CallerSearch<'db> {
             .collect();
         let is_own = |one: &&Rc<Definition>| one.kind != "param" && !required.contains(&one.id);
         let own: Vec<_> = in_files.iter().filter(is_own).cloned().collect();
-        let targets = if own.is_empty() { in_files } else { own };
+        let mut targets = if own.is_empty() { in_files } else { own };
+        // Who has the class can call its constructor.
+        let mut classes = Vec::new();
+        if name == "constructor" {
+            let makers: Vec<_> = targets.iter().map(|one| one.id).collect();
+            let ids: Vec<i64> = rows(db, OWN_CLASSES, [json(&makers)], |row| row.get(0))?;
+            classes = find_definitions_by_id(db, &ids)?;
+            targets.extend_from_slice(&classes);
+        }
         let target_ids: IndexSet<_> = targets.iter().map(|one| one.id).collect();
         let ids: Vec<_> = target_ids.iter().copied().collect();
         let from_object =
@@ -111,8 +141,16 @@ impl<'db> CallerSearch<'db> {
         } else {
             target_step.anywhere.insert(name.clone());
         }
+        for Definition { name, file_path, .. } in classes.iter().map(|class| &**class) {
+            target_step.names.insert(name.clone());
+            target_step.importable.insert(name.clone());
+            target_step.in_file.insert((name.clone(), file_path.clone()));
+        }
+        target_step.add_made_classes(db)?;
+        let languages = Languages::of(db, targets.iter().map(|one| &*one.file_path))?;
         Ok(Self {
             db,
+            languages,
             is_defined: walk.namesakes.iter().any(|one| is_own(&one)),
             targets,
             target_ids,
@@ -172,6 +210,7 @@ impl<'db> CallerSearch<'db> {
                 step.anywhere.insert(name.clone());
             }
         }
+        step.add_made_classes(db)?;
         Ok(step)
     }
 
@@ -182,7 +221,8 @@ impl<'db> CallerSearch<'db> {
         calls_of_bases: &[Rc<CallSite>],
     ) -> rusqlite::Result<Vec<Caller>> {
         let mut callers: IndexMap<_, Caller> = IndexMap::new();
-        let calls = self.calls_worth_a_look(step, calls_of_bases)?;
+        let mut calls = self.calls_worth_a_look(step, calls_of_bases)?;
+        self.languages.keep_calls(self.db, &mut calls, |call| call.id)?;
         self.find_replaced(step, &calls)?;
         for call in calls {
             if self.replaced_calls.contains_key(&call.id) {

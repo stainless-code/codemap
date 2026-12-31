@@ -415,7 +415,17 @@
               "code": 0,
               "out": "`one` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 1 use of the name `one` is on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\none: 1 use of this name on objects codemap doesn't know\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "on objects codemap doesn't know (`not_checked`)",
+                "after": "on objects codemap doesn't know, in names.ts:4 (`not_checked`)"
+              },
+              {
+                "before": "one: 1 use of this name on objects codemap doesn't know\n",
+                "after": "one: 1 use of this name on objects codemap doesn't know: names.ts:4\n"
+              }
+            ]
           },
           {
             "args": ["impact", "two"],
@@ -423,7 +433,17 @@
               "code": 0,
               "out": "`two` has no direct caller. It is used without a call in 1 line of 1 file.\nNo missing caller was found, but 2 uses of the name `two` are on objects codemap doesn't know (`not_checked`).\n\nUsed without a call:\nnames.ts\n  2: export default { one, two, many };\n\nNot checked:\ntwo: 2 uses of this name on objects codemap doesn't know\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "on objects codemap doesn't know (`not_checked`)",
+                "after": "on objects codemap doesn't know, in names.ts:5 (`not_checked`)"
+              },
+              {
+                "before": "two: 2 uses of this name on objects codemap doesn't know\n",
+                "after": "two: 2 uses of this name on objects codemap doesn't know: names.ts:5\n"
+              }
+            ]
           },
           {
             "args": ["impact", "many"],

@@ -40,6 +40,8 @@ export class Claims {
   readonly #files: Set<string>;
   readonly #functions: { name: string; file: string }[];
   readonly #nowhere: { file: string; source: string }[];
+  /** `<file> <name>` of all that the index itself links to an import. */
+  readonly #linked: Map<string, string>;
   readonly #imports: Import[] = [];
   readonly #importers = new Map<string, Import[]>();
 
@@ -62,6 +64,20 @@ export class Claims {
          WHERE resolved_path IS NULL AND source GLOB '.*'`,
       )
       .all();
+    const linked = db
+      .query<{ name: string; file: string; from: string }, []>(
+        `SELECT s.imported_name AS name, i.resolved_path AS file, i.file_path AS "from"
+         FROM import_specifiers s JOIN imports i ON i.id = s.import_id
+         WHERE i.resolved_path IS NOT NULL
+         UNION
+         SELECT re_export_imported_name, re_export_resolved_path, file_path
+         FROM exports WHERE re_export_resolved_path IS NOT NULL
+           AND re_export_imported_name IS NOT NULL`,
+      )
+      .all();
+    this.#linked = new Map(
+      linked.map(({ name, file, from }) => [`${file} ${name}`, from]),
+    );
     for (const path of this.#files) {
       if (!CODE.test(path) || !existsSync(join(root, path))) continue;
       const text = readFileSync(join(root, path), "utf8");
@@ -160,13 +176,15 @@ export class Claims {
     const rows = this.#rows("unimported-exports", "row_limit=-1");
     return rows.flatMap(({ name, file_path, used }) => {
       if (used !== "no") return [];
-      const found = this.#importersOf(String(file_path)).find(
+      const path = String(file_path);
+      const found = this.#importersOf(path).find(
         (one) => !one.isPassedOn && one.names.includes(String(name)),
       );
-      return found === undefined
+      const from = this.#linked.get(`${path} ${String(name)}`) ?? found?.from;
+      return from === undefined || from === path
         ? []
         : [
-            `unimported-exports has ${String(name)} of ${String(file_path)}, and ${found.from} imports it`,
+            `unimported-exports has ${String(name)} of ${path}, and ${from} takes it`,
           ];
     });
   }

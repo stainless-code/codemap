@@ -93,7 +93,10 @@ fn is_function<'a>(value: &'a Expression<'a>) -> bool {
 }
 
 /// The object in `{ … }` or `Object.freeze({ … })`.
-fn literal_of<'a>(cx: &Context<'a>, value: &'a Expression<'a>) -> Option<&'a ObjectExpression<'a>> {
+pub(crate) fn literal_of<'a>(
+    cx: &Context<'a>,
+    value: &'a Expression<'a>,
+) -> Option<&'a ObjectExpression<'a>> {
     match unwrap_types(value) {
         Expression::ObjectExpression(literal) => Some(literal),
         Expression::CallExpression(call) => {
