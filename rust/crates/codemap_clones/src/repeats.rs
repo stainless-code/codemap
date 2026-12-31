@@ -11,7 +11,7 @@ use crate::hashes::{Hashes, Rolling};
 use crate::suffixes::{common_prefixes, suffix_array};
 
 /// What is repeated more often is boilerplate, such as generated code.
-const MOST_PLACES: usize = 100;
+pub(crate) const MOST_PLACES: usize = 100;
 
 pub(crate) struct Repeat {
     /// The tokens from the first to the last one that stands in the code.
@@ -20,7 +20,6 @@ pub(crate) struct Repeat {
     pub(crate) length: u32,
     /// The place of the last token, from the first one.
     pub(crate) last_token: u32,
-    pub(crate) section: Section,
 }
 
 pub(crate) fn repeats(code: &Code, candidates: &Candidates, min_tokens: u32) -> Vec<Repeat> {
@@ -63,7 +62,6 @@ pub(crate) fn repeats(code: &Code, candidates: &Candidates, min_tokens: u32) -> 
             starts,
             length,
             last_token: codemap_text::count(last) - skipped + u32::from(ends_together),
-            section: candidates.section,
         });
     });
     found
@@ -102,7 +100,6 @@ pub(crate) struct Candidates {
     /// What is in the code before each run. Nothing at the start of its part.
     before: Vec<Option<u32>>,
     numbers: usize,
-    section: Section,
 }
 
 impl Candidates {
@@ -151,7 +148,7 @@ impl Candidates {
             }
         }
         let numbers = texts as usize + before.len();
-        Self { text, origin, texts, before, numbers, section }
+        Self { text, origin, texts, before, numbers }
     }
 
     /// Otherwise each copy could start one token earlier.

@@ -42,7 +42,15 @@ struct State {
     rests_until: Option<Instant>,
     /// It rings by itself at this time.
     again_at: Option<Instant>,
-    failure: Option<String>,
+    end: Option<End>,
+}
+
+/// Why nobody rings any more.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Somebody has no use for it any more.
+    Closed,
+    Failed(String),
 }
 
 impl Bell {
@@ -74,8 +82,18 @@ impl Bell {
 
     /// Nobody will ring any more.
     pub(crate) fn fail(&self, reason: String) {
-        self.state().failure.get_or_insert(reason);
+        self.state().end.get_or_insert(End::Failed(reason));
         self.has_rung.notify_all();
+    }
+
+    /// Whoever waits, or will, comes back at once.
+    pub fn close(&self) {
+        self.state().end = Some(End::Closed);
+        self.has_rung.notify_all();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.state().end == Some(End::Closed)
     }
 
     /// How many files have changed since somebody looked, and whether anything
@@ -86,13 +104,12 @@ impl Bell {
     }
 
     /// Waits for a change, and then until all is quiet or it takes too long.
-    /// `is_at_work` says that more is about to come. The error is why nobody
-    /// watches any more.
-    pub fn wait(&self, pace: Pace, is_at_work: impl Fn() -> bool) -> Result<(), String> {
+    /// `is_at_work` says that more is about to come.
+    pub fn wait(&self, pace: Pace, is_at_work: impl Fn() -> bool) -> Result<(), End> {
         let mut state = self.state();
         loop {
-            if let Some(reason) = &state.failure {
-                return Err(reason.clone());
+            if let Some(end) = &state.end {
+                return Err(end.clone());
             }
             let now = Instant::now();
             let due = state.rung.map(|(first, last)| {
@@ -225,6 +242,19 @@ mod tests {
         assert_eq!(bell.pending(), (0, true));
         bell.fail("no more".to_owned());
         bell.fail("too late".to_owned());
-        assert_eq!(bell.wait(PACE, || false), Err("no more".to_owned()));
+        assert_eq!(bell.wait(PACE, || false), Err(End::Failed("no more".to_owned())));
+    }
+
+    #[test]
+    fn whoever_waits_hears_that_it_is_closed() {
+        let bell = Bell::default();
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| bell.wait(PACE, || false));
+            thread::sleep(ms(20));
+            bell.close();
+            assert_eq!(waiting.join().unwrap(), Err(End::Closed));
+        });
+        bell.ring(Path::new("a"));
+        assert_eq!(bell.wait(PACE, || false), Err(End::Closed));
     }
 }

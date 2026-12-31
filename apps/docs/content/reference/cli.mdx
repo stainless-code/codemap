@@ -735,6 +735,8 @@ Loads a coverage report into the index. The index has to exist. Guide: [Find com
 
 It reads Istanbul JSON (`coverage-final.json`), LCOV (`lcov.info`), a folder with one of them, and with `--runtime` a folder of `NODE_V8_COVERAGE`. `--json` prints in `ingested` how many `files` and `symbols` it loaded. `skipped.unmatched_files` counts files of the report that aren't in the index. When none belongs to the project, nothing is loaded.
 
+In the report of one package, paths may count from its folder. `counted_from` says which folder that is.
+
 `--strip-prefix <folder>` is for a report of [a checkout elsewhere](/guides/coverage-churn#a-report-from-github-actions). It names the folder that the paths start with, such as `/home/runner/work/app/app`. When only one folder fits, Codemap finds it without the option. In the JSON, `stripped_prefix` is the folder that was dropped, and `possible_prefixes` lists those to choose from.
 
 ## agents

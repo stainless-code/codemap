@@ -92,7 +92,7 @@ The glob of a rule can't stop at one directory level, because every `*` crosses 
 
 Rules are reconciled on the next index pass. Editing `boundaries` or `rules` alone is enough to trigger one: the auto-index freshness check hashes them, so an auto-indexing query refreshes the tables before it reads.
 
-If no rule of the kind you ask for is configured, the answer is empty and a message says so. A gate on this recipe fails then, because an empty list proves nothing.
+If no rule of the kind you ask for is configured, the answer is empty and a message says so. The same when a pattern of a rule matches no indexed file, because such a rule never finds anything. A gate on this recipe fails when no rule can find anything, because an empty list proves nothing.
 
 ## Use
 
