@@ -25,7 +25,7 @@ pub(crate) fn has_commands(path: &str) -> bool {
         let stem = name.strip_suffix(".yml").or_else(|| name.strip_suffix(".yaml"));
         stem.is_some_and(|stem| !stem.ends_with("lock"))
     };
-    matches!(name, "package.json" | "project.json" | "deno.json" | "justfile")
+    matches!(name, "package.json" | "project.json" | "deno.json" | "deno.jsonc" | "justfile")
         || ["Dockerfile", "Makefile", "Procfile"].iter().any(|start| name.starts_with(start))
         || [".sh", ".toml"].iter().any(|end| name.ends_with(end))
         || is_yaml()

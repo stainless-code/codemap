@@ -227,7 +227,7 @@ fn text_format(path: &str) -> &'static str {
         "toml" => "toml",
         "prisma" => "prisma",
         "txt" => "txt",
-        "json" => "json",
+        "json" | "jsonc" => "json",
         "sh" => "sh",
         _ => "text",
     }

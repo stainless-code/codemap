@@ -699,6 +699,7 @@ package_folders AS MATERIALIZED (
   SELECT rtrim(path, replace(path, '/', '')) AS dir
   FROM files
   WHERE '/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+    OR '/' || path GLOB '*/deno.jsonc'
 ),
 next_apps AS MATERIALIZED (
   SELECT DISTINCT COALESCE(

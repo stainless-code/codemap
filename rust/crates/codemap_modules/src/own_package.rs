@@ -88,7 +88,7 @@ impl Modules {
         let mut holders = self.packages_around(folder_of(resolved)).filter(|package| {
             package.name() == name
                 && (is_project_file(resolved)
-                    || ["package.json", "deno.json"]
+                    || ["package.json", "deno.json", "deno.jsonc"]
                         .iter()
                         .any(|name| is_project_file(&join(package.folder(), name))))
         });

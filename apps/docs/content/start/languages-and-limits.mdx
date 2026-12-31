@@ -5,7 +5,7 @@ sidebar:
   label: Languages and limits
 search:
   boost: 2
-  keywords: ["languages", "python", "vue", "svelte", "scss", "limits", "supported"]
+  keywords: ["languages", "python", "vue", "svelte", "scss", "deno", "limits", "supported"]
 ---
 
 **Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every text file that Git doesn't ignore.
@@ -17,13 +17,22 @@ search:
 | TypeScript and JavaScript: `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | Functions, classes, types, React components, tests, imports, exports, and who calls what |
 | `.css` | Variables, classes, keyframes and `@import` |
 | `.vue` `.svelte` `.astro` `.mdx` | What the file imports. Not the template, and not what its scripts define |
-| `.md` `.mdc` `.json` `.yaml` `.yml` `.sh` | The number of lines, and notes such as `TODO` |
+| `.md` `.mdc` `.json` `deno.jsonc` `.yaml` `.yml` `.sh` | The number of lines, and notes such as `TODO` |
 | `.toml` `.prisma`, `Dockerfile`, `Makefile`, and files such as `.babelrc` | The number of lines, and which packages from your `package.json` they name |
 | Everything else, for example Python, Go, Java or SCSS | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
 
 The text search reads your files as they are now, also new ones that you haven't added to Git. It leaves out files that Git ignores, binary files and files over 20 MB. In a folder without Git it doesn't read `.gitignore`, and leaves out only folders such as `node_modules` and `dist`.
 
 So for a project with a Vue frontend and Python services, Codemap answers for the `.ts` and `.js` files. It knows which components import them. It can't say which function a template calls, and it knows nothing about the Python code except its text.
+
+## Projects of Deno
+
+Codemap reads `deno.json` and `deno.jsonc` like a `package.json`. So an import of `@acme/core` leads to the package in your own workspace, and `codemap affected` finds the tests behind it. [What counts in these files](/reference/config#deno). `Deno.test` is a test, and so is every file whose name ends in `_test.ts`.
+
+Two things are missing:
+
+- `links` isn't read, so an import of a linked package leads nowhere.
+- `codemap changes` lists the packages that a `package.json` gained or lost, not those of a `deno.json` or `deno.jsonc`.
 
 ## What it can't tell you
 

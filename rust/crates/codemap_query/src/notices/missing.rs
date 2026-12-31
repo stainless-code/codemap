@@ -175,7 +175,8 @@ struct Manifests {
 impl Manifests {
     fn read(db: &Connection) -> rusqlite::Result<Self> {
         let sql = "SELECT path, path IN (SELECT declared_in FROM package_entries) FROM files
-                   WHERE '/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json' ORDER BY path";
+                   WHERE '/' || path GLOB '*/package.json'
+                     OR path IN (SELECT declared_in FROM package_entries) ORDER BY path";
         let mut manifests = Self { readable: 0, broken: Vec::new() };
         let mut statement = db.prepare(sql)?;
         let mut rows = statement.query([])?;

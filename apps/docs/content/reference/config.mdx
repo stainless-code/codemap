@@ -123,8 +123,24 @@ Each file uses its nearest `tsconfig.json`, with everything that this one `exten
 - **`customConditions`** of the `tsconfig.json` count, so an import of your own package can lead to its source. Conditions that only a bundler or test runner sets don't.
 - **Your own packages** lead to their source by name, also before you install. When the `package.json` only names a build, Codemap uses `outDir` and `rootDir`, or the one file with the same name.
 - **A `jsconfig.json`** is read only when `tsconfigPath` names it.
+- **`deno.json` and `deno.jsonc`** count too, see [below](#deno).
 
-A change of a `tsconfig.json`, or of the parts of a `package.json` that decide where imports lead, makes Codemap read the project again. It also notices when a package is installed or removed. Only after you edit a file inside an installed package, run `codemap --full`.
+A change of a `tsconfig.json`, or of the parts of a `package.json` or `deno.json` that decide where imports lead, makes Codemap read the project again. It also notices when a package is installed or removed. Only after you edit a file inside an installed package, run `codemap --full`.
+
+### Deno
+
+A project of Deno needs no `package.json` and no `tsconfig.json`. These fields of a `deno.json` or `deno.jsonc` count:
+
+| Field | What it says |
+| --- | --- |
+| `workspace` | The folders of your own packages |
+| `name`, `version`, `exports` | What a package is called, and which file each of its names leads to |
+| `imports`, `scopes` | Where a name leads: `"@/": "./src/"` to your files, `jsr:` and `npm:` to a package |
+| `importMap` | Another file with `imports` and `scopes` |
+
+`jsr:@acme/core@^1.0.0` leads to your own package when its version is in that range, or when it has no version. Otherwise it's the published one. What starts with `https:` is outside of the project. A package of a workspace also has the `imports` of the config at the top.
+
+`links` isn't read.
 
 ## Files that something loads without an import
 

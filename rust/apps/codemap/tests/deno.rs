@@ -75,7 +75,7 @@ fn workspace() -> Project {
         ("lib/b.ts", "export const b = 1;\n"),
         ("other/b.ts", "export const b = 2;\n"),
         (
-            "assert/deno.json",
+            "assert/deno.jsonc",
             r#"{ "name": "@own/assert", "version": "1.0.3",
                  "exports": { ".": "./mod.ts", "./equals": "./equals.ts" } }"#,
         ),
@@ -200,8 +200,11 @@ fn packages_and_their_entries_are_known() {
             "\"@own/text . text/trim.js\"",
         ]
     );
-    let sql = "SELECT declared_in || ' ' || package || ' ' || version AS one FROM declared_packages";
+    let sql = "SELECT declared_in || ' ' || package || ' ' || version AS one
+               FROM declared_packages WHERE declared_in LIKE 'tools/%'";
     assert_eq!(project.rows(sql)[0]["one"], "tools/web/deno.json zod npm:zod@4");
+    let unreached = project.say(&["query", "--recipe", "unreached-files"]);
+    assert!(!unreached.contains("assert/"), "{unreached}");
 }
 
 #[test]

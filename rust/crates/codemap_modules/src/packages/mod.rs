@@ -10,6 +10,7 @@ mod mentions;
 
 use std::path::Path;
 
+use codemap_text::DENO_CONFIGS;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 
@@ -109,7 +110,7 @@ pub(crate) fn write_packages(db: &Connection, root: &Path) -> rusqlite::Result<(
     let files = indexed_files(db)?;
     let manifests: Manifests = files
         .iter()
-        .filter(|path| is_manifest(path))
+        .filter(|path| is_manifest(path) && !is_beside_another_config(path, &files))
         .filter_map(|path| Some((path.clone(), ManifestFile::read(root, path)?)))
         .collect();
     for manifest in manifests.values() {
@@ -189,9 +190,16 @@ fn write_mentions<'a>(
     Ok(())
 }
 
+/// Deno reads no `deno.jsonc` beside a `deno.json`.
+fn is_beside_another_config(path: &str, files: &IndexSet<String>) -> bool {
+    path.strip_suffix("deno.jsonc")
+        .is_some_and(|folder| files.contains(&format!("{folder}deno.json")))
+}
+
 /// Those that have rows here.
 pub(crate) fn is_manifest(path: &str) -> bool {
-    matches!(name_of(path), "package.json" | "deno.json")
+    let name = name_of(path);
+    name == "package.json" || DENO_CONFIGS.contains(&name)
 }
 
 fn json_list(texts: &[String]) -> String {
