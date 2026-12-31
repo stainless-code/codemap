@@ -2,8 +2,8 @@
 
 use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, Directions, ExploreQuestion, ImpactQuestion,
-    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, explore,
-    find_impact, nothing_affected, trace,
+    PathVia, Problem, TestFilter, TraceQuestion, Via, affected, changed_paths, concerns_packages,
+    explore, find_impact, nothing_affected, trace,
 };
 use codemap_index::{Need, count_files};
 use codemap_project::paths;
@@ -137,6 +137,8 @@ pub(super) fn answer_explore(
 #[derive(Deserialize)]
 struct AffectedArgs {
     paths: Option<Vec<String>>,
+    #[serde(default)]
+    packages: Vec<String>,
     changed_since: Option<String>,
     test_glob: Option<String>,
     #[serde(default, deserialize_with = "whole_number")]
@@ -150,11 +152,14 @@ pub(super) fn answer_affected(
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
-    let AffectedArgs { paths, changed_since, test_glob, max_depth, test_glob_only } = read(args)?;
+    let AffectedArgs { paths, packages, changed_since, test_glob, max_depth, test_glob_only } =
+        read(args)?;
     let config = &call.config;
     let are_typed = paths.is_some();
+    let since = if are_typed { None } else { changed_since.as_deref() };
     let written = match paths {
         Some(paths) => paths,
+        None if changed_since.is_none() && !packages.is_empty() => Vec::new(),
         None => files_changed_since(changed_since.as_deref().unwrap_or("HEAD"), config)
             .map_err(|reason| {
                 Failure::new(400, reason.replace("--changed-since", "changed_since"))
@@ -163,7 +168,7 @@ pub(super) fn answer_affected(
             .collect(),
     };
     let changed = changed_paths(&config.root, written);
-    if changed.is_empty() {
+    if changed.is_empty() && packages.is_empty() {
         let files = count_files(&config.database);
         return Ok(answer_of_affected(nothing_affected(&config.root, &config.test_reads, files)));
     }
@@ -177,7 +182,11 @@ pub(super) fn answer_affected(
         ));
     } else {
         let need = Need { reader: "codemap affected", churn: false, no_update: false };
-        checkout.index.open_imports(config, &need, call)?
+        if !packages.is_empty() || concerns_packages(&changed) {
+            checkout.index.open(config, &need, call)?
+        } else {
+            checkout.index.open_imports(config, &need, call)?
+        }
     };
     let project = AffectedProject {
         root: &config.root,
@@ -185,7 +194,14 @@ pub(super) fn answer_affected(
         test_reads: &config.test_reads,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: test_glob_only };
-    let question = AffectedQuestion { changed: &changed, are_typed, filter, max_depth };
+    let question = AffectedQuestion {
+        changed: &changed,
+        packages: &packages,
+        are_typed,
+        filter,
+        since,
+        max_depth,
+    };
     let found = affected(&open.db, &project, &question).map_err(failure)?;
     Ok(answer_of_affected(found).with(open))
 }

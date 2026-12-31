@@ -1018,3 +1018,22 @@ fn a_changed_file_gives_the_code_of_the_right_symbol() {
     let printed = String::from_utf8(printed.stdout).unwrap();
     assert_eq!(printed, format!("a.ts:1-3 [STALE]\n  wanted()\n{why}\n"));
 }
+
+#[test]
+fn an_agent_asks_what_the_update_of_a_package_reaches() {
+    let folder = project();
+    for (path, text) in [
+        ("package.json", r#"{ "dependencies": { "money": "1" } }"#),
+        ("a.test.ts", "import \"money\";\n"),
+        ("b.test.ts", "export {};\n"),
+    ] {
+        fs::write(folder.path().join(path), text).unwrap();
+    }
+    let mut server = Mcp::start(folder.path());
+    server.ask_tool(1, "affected", &json!({ "packages": ["money"] }));
+    let answer = server.receive()["result"]["content"].to_string();
+    assert!(answer.contains("1 test file imports `money`"), "{answer}");
+    assert!(answer.contains("a.test.ts") && !answer.contains("b.test.ts"), "{answer}");
+    server.ask_tool(2, "affected", &json!({ "packages": ["moneys"] }));
+    assert!(server.receive_text(2).contains("Did you mean `money`?"));
+}
