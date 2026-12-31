@@ -1,0 +1,10 @@
+{
+  "package_entries": [
+    ["package.json","codemap-resolution-fixture",0,"export",".","a.ts"],
+    ["package.json","codemap-resolution-fixture",0,"export","./built",null],
+    ["package.json","codemap-resolution-fixture",0,"export","./missing",null],
+    ["package.json","codemap-resolution-fixture",0,"export","./source","source.ts"],
+    ["package.json","codemap-resolution-fixture",0,"export","./v4","a.ts"],
+    ["package.json","codemap-resolution-fixture",0,"package",null,null]
+  ]
+}
