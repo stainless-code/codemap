@@ -12,14 +12,11 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 
 ## Above the line
 
-| Finding                                                                         | Smallest example                                                            | What a user sees today                                                                 | Projects                                     | Next step                                               |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------- |
-| Nuxt gives names to all files without an import                                 | `useCart()` of `app/composables/useCart.ts` in a component                  | `affected` and `impact` say that uses may be missing. The uses themselves aren't there | 5 with Nuxt, 3 of them with 1,297 such files | "components": the links, after the written imports      |
-| What a `.vue`, `.svelte` or `.astro` file defines and calls                     | a function in `<script setup>`, `@click="save"`                             | Said: "Functions are unknown in .vue files"                                            | 22, with 5,902 files                         | "components", in work                                   |
-| A method called on a value whose type the code doesn't write down               | `const s = make(); s.run()`, with a `make` from a package                   | Said: the place is named as one that may call it                                       | All                                          | Large. Nobody has it yet for TypeScript                 |
-| `down` of a migration of Kysely, if a test imports `up` of it                   | `down` in `migrations/2026-page-visits.ts`                                  | "no", as certain                                                                       | 2 of 83, immich and docmost, 6 rows          | Small: who loads the folder reads each export. "copies" |
-| A function behind `export * as helpers from "./helpers"` in a published package | `hasListItemAfter` of tiptap, in `helpers/has.ts` behind `helpers/index.ts` | "no" in `exported-functions-without-callers`. `unimported-exports` knows it            | 1 of 83, 3 rows                              | Small: one more step in the recipe. "copies"            |
-| A submodule that isn't checked out                                              | `apps/server/src/ee` of docmost                                             | Nothing says that its uses are missing                                                 | 1 of the last 10                             | Small: a sentence in the answer. "copies"               |
+| Finding                                                           | Smallest example                                           | What a user sees today                                                                 | Projects                                     | Next step                                          |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------- |
+| Nuxt gives names to all files without an import                   | `useCart()` of `app/composables/useCart.ts` in a component | `affected` and `impact` say that uses may be missing. The uses themselves aren't there | 5 with Nuxt, 3 of them with 1,297 such files | "components": the links, after the written imports |
+| What a `.vue`, `.svelte` or `.astro` file defines and calls       | a function in `<script setup>`, `@click="save"`            | Said: "Functions are unknown in .vue files"                                            | 22, with 5,902 files                         | "components", in work                              |
+| A method called on a value whose type the code doesn't write down | `const s = make(); s.run()`, with a `make` from a package  | Said: the place is named as one that may call it                                       | All                                          | Large. Nobody has it yet for TypeScript            |
 
 ## How often a row with `no` is wrong
 
@@ -32,6 +29,8 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 Each row was checked by a search through the project and not by codemap (`findings-read-rows.py`), and an agent read what that found. The fixes for vant came after the second round. The third had TrendRadar (19 rows), jasmine (0), tiptap (23, 3 wrong), ramda (0), mind-map (20), Prism (4), learn-harness-engineering (35), docmost (349, 4 wrong), lighthouse (20, 4 wrong) and refined-github (14, 4 wrong). In docmost, 159 rows lie in the server, which loads a submodule that nobody outside can clone. What that uses, nobody can tell from the clone, and they count as right here.
 
 A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule may change between the draw and the reading.
+
+In 20 of these projects, the lists `unimported-exports` and `exported-functions-without-callers` were compared for each function. Besides the 3 rows of tiptap, they differ in 29: an export that a barrel passes on to nobody is `possibly` used in the first list, because the barrel breaks without it, and has no caller in the second. Both are true.
 
 ## Below the line
 
@@ -55,17 +54,20 @@ A new number needs the next ten of `findings-drawn-2026-12-31.txt`, and no rule 
 
 ## Solved on 31 December 2026
 
-| Finding                                                                                                          | Projects                                                        |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `#name` in `imports` led nowhere if it names a build or another package of the project                           | 2, 315 imports                                                  |
-| `affected` and `impact` on a file that Nuxt offers said that nobody imports it, as if that were certain          | 5                                                               |
-| `impact Shape.width` for a `type` said that no file defines it                                                   | 55, 55,246 members                                              |
-| Several uncertain calls in one function counted as one place, with only the first line                           | Not counted                                                     |
-| `handler: src/server.run` in a config didn't count as a use of `run`                                             | 3 with such configs, 1 wrong row                                |
-| The entry of a published package was taken from its tests or a demo, so its public exports were listed as unused | 3 of 73: vant (106 rows), preact (2), mobx (0)                  |
-| The entry of a published package is unknown, and its files still said `no`                                       | 5 of 73: rushstack, lit, Ghost, alpine and vant, about 158 rows |
-| The source of an entry lies in a part of the package, or beside a hand-written `index.d.ts`                      | 2 of 73: solid and preact, 98 rows                              |
-| `class_name = "Room"` in a Wrangler config didn't count as a use of the class                                    | About 42,000 such configs on GitHub, 1 wrong row                |
-| `import text from "./a.ts" with { type: "text" }`                                                                | 4, 59 imports, 1 wrong row                                      |
+| Finding                                                                                                                                                   | Projects                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `#name` in `imports` led nowhere if it names a build or another package of the project                                                                    | 2, 315 imports                                                  |
+| `affected` and `impact` on a file that Nuxt offers said that nobody imports it, as if that were certain                                                   | 5                                                               |
+| `impact Shape.width` for a `type` said that no file defines it                                                                                            | 55, 55,246 members                                              |
+| Several uncertain calls in one function counted as one place, with only the first line                                                                    | Not counted                                                     |
+| `handler: src/server.run` in a config didn't count as a use of `run`                                                                                      | 3 with such configs, 1 wrong row                                |
+| The entry of a published package was taken from its tests or a demo, so its public exports were listed as unused                                          | 3 of 73: vant (106 rows), preact (2), mobx (0)                  |
+| The entry of a published package is unknown, and its files still said `no`                                                                                | 5 of 73: rushstack, lit, Ghost, alpine and vant, about 158 rows |
+| The source of an entry lies in a part of the package, or beside a hand-written `index.d.ts`                                                               | 2 of 73: solid and preact, 98 rows                              |
+| `down` of a migration, if a test imports `up` of the same file                                                                                            | 2 of 83, immich and docmost, 6 rows                             |
+| Functions behind `export * as helpers from "./helpers"` in a published package: `unimported-exports` knew it, `exported-functions-without-callers` didn't | 1 of 83, tiptap, 3 rows                                         |
+| Nothing said that codemap doesn't read a submodule, so what only that uses looks unused                                                                   | 1 of the last 10, docmost                                       |
+| `class_name = "Room"` in a Wrangler config didn't count as a use of the class                                                                             | About 42,000 such configs on GitHub, 1 wrong row                |
+| `import text from "./a.ts" with { type: "text" }`                                                                                                         | 4, 59 imports, 1 wrong row                                      |
 
 A README or `lessons.md` still called these open, and they aren't: the setup file of a test runner in `affected`, `package.json` and lock files in `affected`, and a boundary whose pattern fits no file.
