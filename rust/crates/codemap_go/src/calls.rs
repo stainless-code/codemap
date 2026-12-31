@@ -93,6 +93,7 @@ impl<'a> Walk<'a> {
             scope: (!is_variable).then_some(around.scope),
             receiver,
             callee: called.name,
+            is_constructor: false,
             is_fixture: false,
         });
     }

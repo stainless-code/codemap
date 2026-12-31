@@ -7,7 +7,7 @@ mod manifests;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use codemap_text::{DENO_CONFIGS, is_deno_config};
+use codemap_text::{DENO_CONFIGS, VITE_CONFIGS, is_deno_config};
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use crate::language::{LANGUAGES, Language};
 use crate::moved::Moved;
 use crate::packages::LOCKFILES;
 use crate::paths::{folder_of, inside, name_of, real_path, text, with_slashes};
-use crate::tsconfig::{Tsconfig, Tsconfigs};
+use crate::tsconfig::{Tsconfig, Tsconfigs, aliases_in};
 use crate::workspaces::pnpm_patterns;
 use installed::Installs;
 use manifests::{ProjectManifest, beside_tracked_files, find_manifests, has_part, read_manifest};
@@ -95,6 +95,17 @@ impl ResolverInputs {
 
         for path in paths.iter().filter(|path| DENO_CONFIGS.contains(&name_of(path))) {
             hashes.extend(deno::inputs_of(root, path));
+        }
+
+        for path in paths.iter().filter(|path| VITE_CONFIGS.contains(&name_of(path))) {
+            let aliases = aliases_in(&root.join(path));
+            if !aliases.is_empty() {
+                let below = |(name, place): &(String, String)| {
+                    [name.clone(), key_of(root, Path::new(place))]
+                };
+                let aliases: Vec<_> = aliases.iter().map(below).collect();
+                hashes.insert(path.clone(), Some(hash(&json!(aliases).to_string())));
+            }
         }
 
         let named = manifests.iter().filter(|manifest| manifest.has_workspaces());
@@ -221,6 +232,7 @@ pub fn is_read_by_name(path: &str) -> bool {
     let name = name_of(path);
     [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
         || LOCKFILES.contains(&name)
+        || VITE_CONFIGS.contains(&name)
         || is_deno_config(name)
         || LANGUAGES.iter().any(|language| (language.is_manifest)(path))
 }

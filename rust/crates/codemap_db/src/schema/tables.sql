@@ -291,7 +291,7 @@ CREATE TABLE IF NOT EXISTS files (
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','junit','testng','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -958,7 +958,7 @@ built_in(path) AS (
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust','java');
 
     -- A file that was read as a whole has a symbol for the component it is.
     CREATE VIEW IF NOT EXISTS import_only_files AS

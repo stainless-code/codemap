@@ -43,6 +43,7 @@ mod type_text;
 mod unindexed;
 mod value_type;
 mod value_types;
+mod vite_config;
 mod walk;
 
 use oxc::ast_visit::Visit;
@@ -66,6 +67,7 @@ pub use oxc::allocator::Allocator;
 pub use rows::*;
 pub use source::{Source, string, string_text};
 pub use value_type::ValueType;
+pub use vite_config::{ViteAlias, vite_aliases};
 
 /// Reads one file. `path` is the one in the index, from the root of the project.
 /// The rows live as long as the source and the arena.

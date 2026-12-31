@@ -19,10 +19,16 @@
   },
   "unit": "functions",
   "answer": [
-    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/ClassSelectorResolver.java#ClassSelectorResolver.expansionCallback",
+    [
+      "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/ClassSelectorResolver.java#ClassSelectorResolver.expansionCallback",
+      "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/ClassSelectorResolver.java:322"
+    ],
     "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/ClassSelectorResolver.java#ClassSelectorResolver.resolve",
     "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.hasNestedTests",
-    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.isInner",
+    [
+      "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.isInner",
+      "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java:135"
+    ],
     "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.isNotInnerUnlessAbstract",
     "junit-jupiter-engine/src/testFixtures/java/org/junit/jupiter/engine/discovery/JupiterUniqueIdBuilder.java#JupiterUniqueIdBuilder.uniqueIdForClass",
     "junit-jupiter-params/src/main/java/org/junit/jupiter/params/ParameterizedTestSpiInstantiator.java#ParameterizedTestSpiInstantiator.findBestConstructor",
@@ -35,5 +41,8 @@
     "junit-vintage-engine/src/main/java/org/junit/vintage/engine/discovery/IsPotentialJUnit4TestClass.java#IsPotentialJUnit4TestClass.test"
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: A call among the overloads of a method is no caller, because they count as one, and codemap says it in words. For `Type::method` without a call, codemap names the line, so the line counts, too."
+  ]
 }

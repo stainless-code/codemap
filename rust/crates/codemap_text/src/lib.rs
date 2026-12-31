@@ -1,6 +1,7 @@
 mod cut;
 mod encoding;
 pub mod globals;
+mod java;
 pub mod js;
 mod lines;
 mod load_pattern;
@@ -15,6 +16,7 @@ use sha2::{Digest, Sha256};
 
 pub use cut::{Cut, CutLine, cut_end, cut_line};
 pub use encoding::{text_of, to_utf8};
+pub use java::{has_java_ending, nearest_in_java};
 pub use lines::{Lines, Position};
 pub use load_pattern::{LoadPattern, escaped_glob};
 pub use locale::locale_compare;
@@ -23,7 +25,7 @@ pub use near::{did_you_mean, near_pattern};
 pub use python::{PLAIN_DECORATORS, PYTHON_BUILTINS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};
 pub use scripts::{
-    DENO_CONFIGS, has_go_ending, has_python_ending, is_deno_config, is_go_manifest,
+    DENO_CONFIGS, VITE_CONFIGS, has_go_ending, has_python_ending, is_deno_config, is_go_manifest,
     is_python_manifest, is_python_settings, runs_python,
 };
 

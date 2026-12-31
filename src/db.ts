@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 77;
+export const SCHEMA_VERSION = 78;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -517,7 +517,7 @@ export function createTables(db: CodemapDatabase) {
       is_only INTEGER NOT NULL DEFAULT 0,
       is_todo INTEGER NOT NULL DEFAULT 0,
       is_conditional INTEGER NOT NULL DEFAULT 0,
-      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','unknown'))
+      framework TEXT NOT NULL CHECK (framework IN ('vitest','jest','bun-test','deno','node-test','mocha','pytest','unittest','go-test','cargo-test','junit','testng','unknown'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS runtime_markers (
@@ -1174,7 +1174,7 @@ built_in(path) AS (
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust','java');
 
     -- A file that was read as a whole has a symbol for the component it is.
     CREATE VIEW IF NOT EXISTS import_only_files AS
@@ -1288,6 +1288,9 @@ export function createResolutionIndexes(db: CodemapDatabase) {
     CREATE INDEX IF NOT EXISTS idx_bindings_resolved ON bindings(resolved_symbol_id);
     CREATE INDEX IF NOT EXISTS idx_calls_callee_symbol ON calls(callee_symbol_id)
       WHERE callee_symbol_id IS NOT NULL;
+    -- One of several overloads in Java: this is the type that declares them.
+    CREATE INDEX IF NOT EXISTS idx_calls_overloaded ON calls(receiver_symbol_id)
+      WHERE callee_symbol_id IS NULL AND receiver_symbol_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_calls_resolution ON calls(callee_resolution_kind, file_path)
       WHERE callee_resolution_kind IS NOT NULL;
   `);

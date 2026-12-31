@@ -377,7 +377,7 @@ impl<'a> Walk<'a> {
             // `class A(make_base())` has no name to look for.
             _ => return,
         };
-        self.facts.bases.push(Base { class, name, qualified, type_args });
+        self.facts.bases.push(Base { class, relation: "extends", name, qualified, type_args });
     }
 
     fn add_params(&mut self, name: &'a str, kind: &'static str, function: &'a StmtFunctionDef) {

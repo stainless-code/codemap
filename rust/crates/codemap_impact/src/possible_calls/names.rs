@@ -5,6 +5,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::not_checked::SameName;
 use super::places::name_places;
 use super::{BareCall, Counts, StepCall, WalkStep};
+use crate::java_calls;
 use crate::languages::Languages;
 use crate::place::Place;
 use crate::sql::{json, rows};
@@ -22,12 +23,12 @@ const IS_OF_REPLACEABLE_MEMBER: &str = "EXISTS (
           WHERE m.id = c.callee_symbol_id AND (own.kind = 'interface' OR EXISTS (
             SELECT 1 FROM type_heritage h WHERE h.base_symbol_id = own.id)))";
 
-fn uses_of_name(languages: Languages) -> String {
+fn uses_of_name(languages: Languages, others: &str) -> String {
     format!(
         include_str!("uses_of_name.sql"),
         is_of_replaceable_member = IS_OF_REPLACEABLE_MEMBER,
         limit = MAX_COUNTED + 1,
-        in_same_language = languages.condition("f.path"),
+        in_same_language = languages.condition("f.path") + others,
     )
 }
 
@@ -53,12 +54,17 @@ impl UsesOfNames {
         known_calls: &IndexSet<i64>,
     ) -> rusqlite::Result<Self> {
         let mut wanted: IndexMap<&str, bool> = IndexMap::new();
+        let steps: Vec<_> = steps.collect();
+        let methods = steps.iter().map(|step| (&*step.ids, &*step.name, &*step.file_path));
+        let without_others = java_calls::condition(db, methods)?;
         for step in steps {
             *wanted.entry(&step.name).or_default() |= step.may_replace_others;
         }
         let params = [json(known_references), json(known_calls), json(&wanted)];
         let found: Vec<(String, String)> =
-            rows(db, &uses_of_name(languages), params, |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows(db, &uses_of_name(languages, &without_others), params, |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
         let mut uses = IndexMap::new();
         for (name, found) in found {
             let found: Vec<(Option<i64>, String, u32)> =

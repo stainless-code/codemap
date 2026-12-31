@@ -17,6 +17,7 @@ mod gone;
 mod import_folders;
 mod imports;
 mod inputs;
+mod java;
 mod json;
 mod language;
 mod libraries;
@@ -65,7 +66,8 @@ pub use import_folders::ImportFolders;
 pub use inputs::{
     Project, ResolverInputs, find_manifests_of, is_lockfile, is_read_by_name, tsconfigs_behind,
 };
-pub use language::{Earlier, GO, Language, LanguageModules, PYTHON, Target};
+pub use java::JavaModules;
+pub use language::{Earlier, GO, JAVA, Language, LanguageModules, PYTHON, Target};
 pub use loading_links::Brought;
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};

@@ -9,6 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
 
 use crate::class_members::MemberName;
+use crate::java_calls;
 use crate::sql::{has_rows, json, rows};
 
 /// A symbol with the name of something that is asked for or called.
@@ -208,6 +209,24 @@ pub(super) fn find_call_sites<T: Serialize>(
     if values.is_empty() {
         return Ok(Vec::new());
     }
+    let mut found = read_call_sites(db, by, values)?;
+    if matches!(by, By::CalleeId) {
+        let overloaded = java_calls::of_overloads(db, &json(values))?;
+        let ids: Vec<_> = overloaded.keys().collect();
+        for mut call in read_call_sites(db, By::Id, &ids)? {
+            call.callee_symbol_id = overloaded.get(&call.id).copied();
+            call.callee_kind = Some("method".to_owned());
+            found.push(call);
+        }
+    }
+    Ok(found)
+}
+
+fn read_call_sites<T: Serialize>(
+    db: &Connection,
+    by: By,
+    values: &[T],
+) -> rusqlite::Result<Vec<CallSite>> {
     let column = match by {
         By::Id => "id",
         By::CalleeName => "callee_name",

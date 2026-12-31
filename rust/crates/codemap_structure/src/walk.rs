@@ -9,6 +9,7 @@ use crate::comments::Comments;
 use crate::complexity::Complexity;
 use crate::grammar::{Numbered, Role};
 use crate::leaves::{Kind, Leaves};
+use crate::values::{Local, Nameless, TypeParam, json_or_null, without_args};
 
 /// Of a part that can't be read.
 const SHOWN: usize = 40;
@@ -25,6 +26,13 @@ pub(crate) struct Around<'a> {
     /// Of a type.
     pub(crate) kind: Option<&'static str>,
     pub(crate) complexity: Complexity,
+    pub(crate) type_params: Vec<TypeParam<'a>>,
+    /// Of a type.
+    pub(crate) annotations: Vec<&'a str>,
+    /// Its place among the suites, once it has a test.
+    pub(crate) suite: Option<usize>,
+    /// `extends TestCase`: a method is a test by its name.
+    pub(crate) is_old_test: bool,
 }
 
 /// What ends with a node.
@@ -33,6 +41,9 @@ struct Open {
     role: Role,
     is_level: bool,
     is_around: bool,
+    is_nameless: bool,
+    /// How many variables there were before.
+    locals: usize,
 }
 
 pub(crate) struct Found<'a> {
@@ -51,6 +62,10 @@ pub(crate) struct Walk<'a> {
     /// The innermost last. The file is always there.
     pub(crate) around: Vec<Around<'a>>,
     open: Vec<Open>,
+    /// The variables of the functions that are open, the innermost last.
+    pub(crate) locals: Vec<Local<'a>>,
+    /// The classes without a name that are open, the innermost last.
+    pub(crate) nameless: Vec<Nameless<'a>>,
     error_ends: usize,
     /// The parts of a text aren't words of their own.
     text_ends: usize,
@@ -69,6 +84,8 @@ impl<'a> Walk<'a> {
             facts: Facts::default(),
             around: Vec::new(),
             open: Vec::new(),
+            locals: Vec::new(),
+            nameless: Vec::new(),
             error_ends: 0,
             text_ends: 0,
             counted: FxHashSet::default(),
@@ -101,7 +118,13 @@ impl<'a> Walk<'a> {
     fn enter(&mut self, node: Node, field: u16) {
         let role = self.grammar.role(node);
         let outer = self.open.last().map_or(Role::Nothing, |open| open.role);
-        let mut open = Open { role, is_level: self.is_level(outer, role, field), is_around: false };
+        let mut open = Open {
+            role,
+            is_level: self.is_level(outer, role, field),
+            is_around: false,
+            is_nameless: role == Role::Body && matches!(outer, Role::Creation | Role::Field(_)),
+            locals: self.locals.len(),
+        };
         if node.is_error() || node.is_missing() {
             self.add_error(node);
         }
@@ -114,16 +137,35 @@ impl<'a> Walk<'a> {
         match role {
             Role::Type(kind) => open.is_around = self.add_type(node, kind),
             Role::Function(kind) => open.is_around = self.add_function(node, kind),
-            Role::Fields(kind) => self.add_fields(node, kind),
+            Role::Fields(kind) => {
+                self.add_fields(node, kind);
+                if self.nameless_here().is_some() {
+                    self.add_locals(node);
+                }
+            }
+            Role::Body if open.is_nameless => {
+                let base =
+                    match node.parent().and_then(|new| new.child_by_field_id(self.grammar.typ)) {
+                        Some(typ) => self.written_type(typ),
+                        // `ONE { … }` in an enum
+                        None => self.type_around(),
+                    };
+                self.open_nameless(node, base);
+            }
             Role::Field(kind) => open.is_around = self.add_field(node, kind),
             Role::Call | Role::Creation => self.add_call(node, role),
             Role::If if outer == Role::If && field == self.grammar.alternative => {
                 self.count(|complexity| complexity.branches += 1);
             }
-            Role::If | Role::Loop | Role::Catch | Role::Choice => self.count(|complexity| {
-                complexity.branches += 1;
-                complexity.structure();
-            }),
+            Role::If | Role::Loop | Role::Catch | Role::Choice => {
+                self.count(|complexity| {
+                    complexity.branches += 1;
+                    complexity.structure();
+                });
+                if role == Role::Loop {
+                    self.add_local(node);
+                }
+            }
             Role::Switch => self.count(Complexity::structure),
             Role::Case if !self.text(node).starts_with(self.grammar.grammar.default_case) => {
                 self.count(|complexity| complexity.branches += 1);
@@ -132,6 +174,25 @@ impl<'a> Walk<'a> {
                 self.count(|complexity| complexity.cognitive += 1);
             }
             Role::Operation => self.add_logic(node),
+            Role::Locals => self.add_locals(node),
+            Role::Param | Role::RestParam | Role::Local => self.add_local(node),
+            Role::Lambda => self.add_untyped(node),
+            Role::MethodReference => self.add_method_reference(node),
+            Role::Annotation => {
+                if let Some(name) = node.child_by_field_id(self.grammar.name) {
+                    self.add_annotation(name);
+                }
+            }
+            Role::Package => self.add_package(node),
+            Role::Import => self.add_import(node),
+            Role::Bases(relation) => self.add_bases(node, relation),
+            // Its parts are a part of it.
+            Role::TypeName | Role::TypePath
+                if !matches!(outer, Role::TypePath | Role::TypeParam) =>
+            {
+                self.add_type_name(node);
+            }
+            Role::Name if is_owner(outer, node, field, self.grammar.object) => self.add_owner(node),
             Role::Comment => self.comments.add(node.byte_range()),
             _ => {}
         }
@@ -160,7 +221,7 @@ impl<'a> Walk<'a> {
                 Kind::Text
             }
             _ if node.child_count() > 0 => return,
-            Role::Name => Kind::Name,
+            Role::Name | Role::TypeName => Kind::Name,
             Role::Number => Kind::Number,
             _ => Kind::Sign,
         };
@@ -172,8 +233,14 @@ impl<'a> Walk<'a> {
         if open.is_around {
             self.leave_around(node);
         }
+        if open.is_nameless {
+            self.nameless.pop();
+        }
         if open.is_level {
             self.count(Complexity::leave);
+        }
+        if open.role.ends_locals() {
+            self.locals.truncate(open.locals);
         }
     }
 
@@ -201,7 +268,18 @@ impl<'a> Walk<'a> {
             owner: name,
         });
         let complexity = Complexity::default();
-        self.around.push(Around { path, name, scope: id, symbol, kind, complexity });
+        self.around.push(Around {
+            path,
+            name,
+            scope: id,
+            symbol,
+            kind,
+            complexity,
+            type_params: Vec::new(),
+            annotations: Vec::new(),
+            suite: None,
+            is_old_test: false,
+        });
     }
 
     pub(crate) fn innermost(&self) -> &Around<'a> {
@@ -290,13 +368,23 @@ impl<'a> Walk<'a> {
         let Some(called) = node.child_by_field_id(called) else { return };
         let Some(name) = self.last_name(called) else { return };
         let object = node.child_by_field_id(grammar.object).filter(|_| role == Role::Call);
+        let receiver = match object {
+            Some(object) => Some(json_or_null(self.way_to(object).as_ref())),
+            None if role == Role::Call => self.way_without_object(self.text(name)),
+            None => None,
+        };
         let callee = match object {
             Some(object) => format!("{}.{}", self.object(object), self.text(name)),
-            None => self.written_name(called).unwrap_or_else(|| self.text(name)).to_owned(),
+            None if role == Role::Creation && self.text(called).len() <= LONGEST_NAME => {
+                without_args(self.text(called))
+            }
+            None => self.text(name).to_owned(),
         };
+        if object.is_some() {
+            self.refer(self.text(name), name, "member");
+        }
         let place = name.byte_range();
         let (at, end) = self.lines.columns(count(place.start), count(place.end));
-        let args = node.child_by_field_id(grammar.arguments);
         let around = self.innermost();
         let (caller_name, caller_path) = match around.name {
             Some(name) => (name, around.path.clone()),
@@ -309,20 +397,19 @@ impl<'a> Walk<'a> {
             own_class: None,
             at,
             end,
-            args: args.map(|args| {
-                args.named_children(&mut args.walk()).filter(|one| !one.is_extra()).count()
-            }),
+            args: self.args(node),
             is_method: object.is_some(),
             scope: Some(around.scope),
-            receiver: None,
+            receiver,
             callee,
+            is_constructor: role == Role::Creation,
             is_fixture: false,
         });
     }
 
     /// `Entry` of `Map.Entry<String, Integer>`
     fn last_name<'t>(&self, node: Node<'t>) -> Option<Node<'t>> {
-        if self.grammar.role(node) == Role::Name {
+        if matches!(self.grammar.role(node), Role::Name | Role::TypeName) {
             return Some(node);
         }
         let mut cursor = node.walk();
@@ -348,5 +435,14 @@ impl<'a> Walk<'a> {
         let text = self.text(node);
         let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
         (node.byte_range().len() <= LONGEST_NAME && text.chars().all(is_name)).then_some(text)
+    }
+}
+
+/// Whether a name stands in front of a dot, or of `::`.
+fn is_owner(outer: Role, node: Node, field: u16, object: u16) -> bool {
+    match outer {
+        Role::Call | Role::Access => field == object,
+        Role::MethodReference => node.prev_sibling().is_none(),
+        _ => false,
     }
 }

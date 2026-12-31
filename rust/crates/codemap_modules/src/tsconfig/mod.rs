@@ -4,6 +4,7 @@
 
 mod file;
 mod inclusion;
+mod vite;
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,7 @@ use crate::paths::{ends_with_one, inside, real_path, resolve, text, with_slashes
 use crate::specifier::is_relative;
 use file::{FileLists, Options, PathMap, TsconfigFile};
 use inclusion::Inclusion;
+pub(crate) use vite::aliases_in;
 
 const CONFIG_FOLDER: &str = "${configDir}";
 
@@ -77,6 +79,7 @@ pub(crate) struct Tsconfigs {
     merged: Memo<PathBuf, Rc<Merged>>,
     mappings: Memo<PathBuf, Rc<Mapping>>,
     applicable: Memo<PathBuf, Rc<[Rc<Mapping>]>>,
+    of_vite: Memo<PathBuf, Rc<[Rc<Mapping>]>>,
     nearest: Memo<PathBuf, Option<PathBuf>>,
     projects: Memo<PathBuf, Rc<[Rc<Project>]>>,
     /// Of a tsconfig, if it is the same for all of its files.
@@ -96,6 +99,7 @@ impl Tsconfigs {
             merged: Memo::default(),
             mappings: Memo::default(),
             applicable: Memo::default(),
+            of_vite: Memo::default(),
             nearest: Memo::default(),
             projects: Memo::default(),
             shared_conditions: Memo::default(),
@@ -112,11 +116,12 @@ impl Tsconfigs {
             Tsconfig::None => Vec::new(),
             Tsconfig::File(path) => vec![self.mapping_of(path)],
             Tsconfig::Nearest => {
-                let Some(path) = self.nearest_to(folder(file)) else {
-                    return Vec::new();
-                };
-                let mut mappings = self.mappings_beside(&path).to_vec();
-                mappings.extend(self.referenced_mappings(&path, file));
+                let mut mappings = Vec::new();
+                if let Some(path) = self.nearest_to(folder(file)) {
+                    mappings.extend_from_slice(&self.mappings_beside(&path));
+                    mappings.extend(self.referenced_mappings(&path, file));
+                }
+                mappings.extend_from_slice(&self.vite_mappings(folder(file)));
                 mappings
             }
         }
@@ -133,6 +138,7 @@ impl Tsconfigs {
             .flat_map(|path| self.mappings_beside(&path).to_vec())
             .collect();
         mappings.extend(nearest.iter().flat_map(|path| self.referenced_mappings(path, file)));
+        mappings.extend_from_slice(&self.vite_mappings(folder(file)));
         mappings
     }
 

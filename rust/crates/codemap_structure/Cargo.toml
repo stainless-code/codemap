@@ -18,5 +18,6 @@ codemap_db.workspace = true
 codemap_facts.workspace = true
 codemap_text.workspace = true
 rustc-hash.workspace = true
+serde_json.workspace = true
 tree-sitter.workspace = true
 tree-sitter-java.workspace = true

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use codemap_disk::Kind;
-use codemap_text::{DENO_CONFIGS, js};
+use codemap_text::{DENO_CONFIGS, VITE_CONFIGS, js};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
@@ -17,10 +17,12 @@ use crate::suffixes::REACT_NATIVE;
 const FIELDS: [&str; 8] =
     ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
 
-const NAMES: [&str; 4] = [MANIFEST, TSCONFIG, DENO_CONFIGS[0], DENO_CONFIGS[1]];
+fn names() -> impl Iterator<Item = &'static str> {
+    [MANIFEST, TSCONFIG].into_iter().chain(DENO_CONFIGS).chain(VITE_CONFIGS)
+}
 
 fn is_manifest(name: &str) -> bool {
-    NAMES.contains(&name)
+    names().any(|manifest| manifest == name)
 }
 
 pub(super) struct ProjectManifest {
@@ -124,7 +126,7 @@ fn tracked_exceptions(
 ) -> Vec<String> {
     let is_exception = |path: &&String| {
         let lower = path.to_lowercase();
-        NAMES.iter().any(|name| lower.ends_with(name))
+        is_manifest(name_of(&lower))
             && has_part(&lower, project.exclude_dir_names)
             && !has_part(path, project.exclude_tracked_dir_names)
     };
@@ -159,7 +161,8 @@ pub(super) fn beside_tracked_files(
             folder = folder_of(folder);
         }
     }
-    let paths = left_out.iter().flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
+    let paths =
+        left_out.iter().flat_map(|folder| names().map(move |name| format!("{folder}/{name}")));
     paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 
