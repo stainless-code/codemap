@@ -281,6 +281,15 @@ pub fn entries(folder: &Path) -> Vec<(String, Kind)> {
     entries.into_iter().collect()
 }
 
+/// Whether it is a name of the null device on Windows. The disk says nothing about it
+/// there, and a folder in front of it changes the name. Elsewhere it is a path like any
+/// other.
+pub fn is_null_on_windows(path: &Path) -> bool {
+    // Git for Windows knows the last one, too.
+    let names = ["NUL", r"\\.\NUL", "/dev/null"];
+    cfg!(windows) && names.iter().any(|name| path.as_os_str().eq_ignore_ascii_case(name))
+}
+
 /// Whether a program has marked the folder as its cache, as Cargo does with `target`.
 /// Nothing in it says anything about the project.
 /// <https://bford.info/cachedir/>
