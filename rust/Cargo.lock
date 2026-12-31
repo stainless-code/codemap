@@ -329,9 +329,11 @@ dependencies = [
  "codemap_disk",
  "codemap_glob",
  "codemap_impact",
+ "codemap_index",
  "codemap_js",
  "codemap_modules",
  "codemap_project",
+ "codemap_python",
  "codemap_recipes",
  "codemap_search",
  "codemap_text",
@@ -362,6 +364,7 @@ name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_disk",
  "codemap_index",
  "codemap_lockfiles",
  "codemap_modules",

@@ -1,4 +1,12 @@
 {
+  "dependencies": [
+    ["a.ts","b.ts","static"],
+    ["b.ts","a.ts","static"],
+    ["c.ts","d.ts","static"],
+    ["d.ts","c.ts","static"],
+    ["e.ts","f.ts","static"],
+    ["f.ts","e.ts","static"]
+  ],
   "module_cycles": [
     [1,"a.ts",2,"type","a.ts -> b.ts -type-> a.ts"],
     [1,"b.ts",2,"type","b.ts -type-> a.ts -> b.ts"],

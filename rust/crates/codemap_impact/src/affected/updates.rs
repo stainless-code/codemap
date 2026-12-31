@@ -16,6 +16,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::named::{self, Named};
 use super::{AffectedProject, AffectedQuestion, GoneImporters};
 use crate::Problem;
 use crate::sql::{has_rows, is_zero, json, rows};
@@ -117,7 +118,7 @@ pub(super) fn find(
             Ok(compare_manifests(path, &past))
         };
         match compared? {
-            Ok(updates) => found.add(db, path, &updates, &past)?,
+            Ok(updates) => found.add(db, project.root, path, &updates, &past)?,
             Err(Unreadable(reason)) => found.add_unreadable(path, &reason),
         }
     }
@@ -373,7 +374,7 @@ impl Updates {
         if is_imported && is_undeclared {
             updates.push(update(".".to_owned(), name.to_owned()));
         }
-        self.add_packages(db, &asked_key(name), &updates)?;
+        self.add_packages(db, project.root, &asked_key(name), &updates)?;
         let added = &self.packages[self.packages.len() - updates.len()..];
         let needing = || added.iter().filter(|update| !update.through.is_empty());
         if needing().next().is_some() {
@@ -394,6 +395,7 @@ impl Updates {
     fn add(
         &mut self,
         db: &Connection,
+        root: &Path,
         path: &str,
         updates: &[Update],
         past: &Past,
@@ -402,7 +404,7 @@ impl Updates {
             self.said.push(format!("`{path}` brings the same packages as in {}.", past.commit));
             return Ok(());
         }
-        self.add_packages(db, path, updates)?;
+        self.add_packages(db, root, path, updates)?;
         let added = &self.packages[self.packages.len() - updates.len()..];
         self.said.push(format!(
             "`{path}` changes {} compared with {}: {}.",
@@ -417,16 +419,33 @@ impl Updates {
     fn add_packages(
         &mut self,
         db: &Connection,
+        root: &Path,
         from: &str,
         updates: &[Update],
     ) -> rusqlite::Result<()> {
-        let importers = Importers::of(db, updates)?;
-        let mentions = mentions(db, updates)?;
+        let Named { loaded_in, elsewhere } = named::find(
+            db,
+            root,
+            &updates.iter().map(|update| imported_name(&update.name)).collect(),
+        )?;
+        let importers = Importers::of(db, updates, loaded_in)?;
+        let mut mentions = mentions(db, updates)?;
         let mut files = IndexSet::new();
         let mut added = Vec::new();
         for update in updates {
             let importing = importers.of_update(update);
             files.extend(importing.iter().map(|file| (*file).to_owned()));
+            let places = mentions.entry(update.name.clone()).or_default();
+            for place in elsewhere.get(&imported_name(&update.name)).into_iter().flatten() {
+                let file = place.rsplit_once(':').map_or(&**place, |(file, _)| file);
+                let is_known = |known: &String| known.starts_with(&format!("{file}:"));
+                if places.len() < NAMED
+                    && !importing.contains(&file)
+                    && !places.iter().any(is_known)
+                {
+                    places.push(place.clone());
+                }
+            }
             added.push(PackageUpdate {
                 package: update.name.clone(),
                 folder: update.folder.clone(),
@@ -435,7 +454,7 @@ impl Updates {
                 through: update.through.iter().take(NAMED).map(described).collect(),
                 through_more: update.through.len().saturating_sub(NAMED),
                 import_files: importing.len(),
-                named_in: mentions.get(&*update.name).cloned().unwrap_or_default(),
+                named_in: places.clone(),
             });
         }
         self.importers.insert(from.to_owned(), files);
@@ -537,7 +556,11 @@ struct Importers {
 }
 
 impl Importers {
-    fn of(db: &Connection, updates: &[Update]) -> rusqlite::Result<Self> {
+    fn of(
+        db: &Connection,
+        updates: &[Update],
+        loaded_in: FxHashMap<String, Vec<String>>,
+    ) -> rusqlite::Result<Self> {
         let names: IndexSet<String> =
             updates.iter().map(|update| imported_name(&update.name)).collect();
         let names = json(&names);
@@ -548,10 +571,17 @@ impl Importers {
             }
             Ok(groups)
         };
-        let files = grouped(
+        let mut files = grouped(
             "SELECT DISTINCT package, file_path FROM package_imports
              WHERE package IN (SELECT value FROM json_each(?)) ORDER BY 1, 2",
         )?;
+        #[expect(clippy::iter_over_hash_type, reason = "each is sorted by itself")]
+        for (name, more) in loaded_in {
+            let files = files.entry(name).or_default();
+            files.extend(more);
+            files.sort_unstable();
+            files.dedup();
+        }
         let mut asking = grouped(
             "SELECT DISTINCT imported_as, declared_in FROM declared_packages
              WHERE imported_as IN (SELECT value FROM json_each(?))",

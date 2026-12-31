@@ -250,7 +250,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// `# noqa`, `# noqa: F401` or `# ruff: ignore[unused-import]` in one of its lines.
+    /// `# noqa`, `# noqa: F401`, `# ruff: ignore[unused-import]` or
+    /// `# pylint: disable=unused-import` in one of its lines.
     fn is_said_to_stay(&self, import: TextRange) -> bool {
         let after = &self.source[import.end().to_usize()..];
         let end = after.find('\n').unwrap_or(after.len());
@@ -258,7 +259,11 @@ impl<'a> Walk<'a> {
         text.split('\n').filter_map(|line| line.split_once('#')).any(|(_, comment)| {
             let is_ignored = comment.contains("ruff: ignore[")
                 && ["unused-import", "F401"].iter().any(|rule| comment.contains(rule));
-            is_ignored || comment.split('#').any(|part| is_for_imports(part.trim_ascii(), "noqa"))
+            is_ignored
+                || comment
+                    .split('#')
+                    .map(str::trim_ascii)
+                    .any(|part| is_for_imports(part, "noqa") || is_off_in_pylint(part))
         })
     }
 
@@ -612,13 +617,15 @@ fn raises_again(body: &[Stmt]) -> bool {
     })
 }
 
-/// `# flake8: noqa` or `# ruff: noqa: F401` in a line of its own is for the whole file.
+/// `# flake8: noqa`, `# ruff: noqa: F401` or `# pylint: disable=unused-import` in a line of its own is for the whole file.
 fn says_that_imports_stay(source: &str) -> bool {
-    source.contains(": noqa")
+    (source.contains(": noqa") || source.contains("pylint:"))
         && source.split('\n').filter_map(|line| line.trim_ascii().strip_prefix('#')).any(
             |comment| {
                 let comment = comment.trim_ascii();
-                is_for_imports(comment, "flake8: noqa") || is_for_imports(comment, "ruff: noqa")
+                is_for_imports(comment, "flake8: noqa")
+                    || is_for_imports(comment, "ruff: noqa")
+                    || is_off_in_pylint(comment)
             },
         )
 }
@@ -628,12 +635,20 @@ fn words_in_examples(source: &str) -> FxHashSet<&str> {
     let mut words = FxHashSet::default();
     if source.contains(">>> ") {
         let lines = source.split('\n').map(str::trim_ascii_start);
-        let code = lines.filter_map(|line| line.strip_prefix(">>> ").or_else(|| line.strip_prefix("... ")));
+        let code = lines
+            .filter_map(|line| line.strip_prefix(">>> ").or_else(|| line.strip_prefix("... ")));
         for line in code {
             words.extend(line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
         }
     }
     words
+}
+
+/// `pylint: disable=cyclic-import, unused-import`
+fn is_off_in_pylint(comment: &str) -> bool {
+    let Some(rules) = comment.strip_prefix("pylint:") else { return false };
+    let rules = rules.trim_ascii_start();
+    rules.starts_with("disable=") && (rules.contains("unused-import") || rules.contains("W0611"))
 }
 
 /// Whether a comment is this mark, for all rules or for the one about imports.

@@ -7,6 +7,8 @@ use codemap_js::{Allocator, Source};
 use codemap_text::js;
 use regex::Regex;
 
+use crate::commands;
+use crate::includes::is_include;
 use crate::names::stem_of;
 
 /// How many characters of a line count.
@@ -40,7 +42,9 @@ impl<'a> Comments<'a> {
 
     pub(crate) fn has(&mut self, at: usize) -> bool {
         if self.is_document {
-            return !is_import_of_a_page(self.path, self.text, at);
+            return !(is_import_of_a_page(self.path, self.text, at)
+                || is_include(self.text, at)
+                || commands::runs(self.text, at, self.path));
         }
         let has = |spans: &[Range<usize>]| spans.iter().any(|span| span.contains(&at));
         if at < self.header_end {
@@ -87,7 +91,9 @@ fn is_document(path: &str) -> bool {
         .and_then(|name| name.strip_suffix("ignore"))
         .is_some_and(|tool| !tool.is_empty() && tool.bytes().all(js::is_word));
     let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-    matches!(ending, "md" | "mdc" | "mdx" | "rst" | "txt") || name == "codeowners" || is_ignore_file
+    matches!(ending, "md" | "mdc" | "mdx" | "markdown" | "rst" | "adoc" | "asciidoc" | "txt")
+        || name == "codeowners"
+        || is_ignore_file
 }
 
 /// Docusaurus and VitePress run the imports of a page in Markdown, but not those
@@ -102,7 +108,7 @@ fn is_import_of_a_page(path: &str, text: &str, at: usize) -> bool {
             text[..start].split('\n').filter(|line| line.trim_ascii_start().starts_with("```"));
         fences.count() % 2 == 1
     };
-    path.rsplit_once('.').is_some_and(|(_, ending)| ending == "md")
+    path.rsplit_once('.').is_some_and(|(_, ending)| matches!(ending, "md" | "mdx"))
         && IMPORT.is_match(&text[start..at])
         && !is_in_example()
 }
@@ -126,7 +132,7 @@ fn content(comment: &str) -> &str {
 fn loads_a_file(content: &str) -> bool {
     static LOADS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?s)^\*.*(?:\bimport\(|@import\b)|^/\s*<reference\b|@(?:jest|vitest)-environment\b",
+            r"(?s)^\*.*(?:\bimport\(|@import\b|@include(?:Code)?\s)|^/\s*<reference\b|@(?:jest|vitest)-environment\b",
         )
         .expect("a valid pattern")
     });

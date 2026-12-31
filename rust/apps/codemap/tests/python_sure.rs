@@ -197,11 +197,12 @@ const CASES: &[Sure] = &[
         ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
         ("browser", &["possibly called_by_test_tool"]), ("dead", UNREAD), ("THEME", UNREAD),
     ] },
-    Sure { what: "an extension of Sphinx in a package", files: &[
+    Sure { what: "extensions of Sphinx and Pyramid", files: &[
         ("docs/conf.py", "extensions = ['docs.ext.codes']\n"), ("docs/__init__.py", ""), ("docs/ext/__init__.py", ""),
         ("docs/ext/codes.py", "def setup(app): pass\n"), ("examples/shown.py", "def shown(): pass\n"),
+        ("web.py", "def includeme(config): pass\n"),
     ], uses: &[
-        ("setup", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+        ("setup", &["unknown called_from_outside"]), ("includeme", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
     ] },
     Sure { what: "modules and packages that a text names", files: &[
         ("shop/__init__.py", ""), ("shop/settings.py", "import os\nload(os.environ.get('SHOP', 'shop.dynamic'))\nPLUGINS = ['shop.plug']\n"),
@@ -341,6 +342,9 @@ fn an_import_can_be_there_for_what_it_does() {
             "import registry  # ruff: ignore[unused-import]\nimport quiet  # not needed any more\n",
         ),
         ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
+        ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
+        ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
+        ("lint.py", "import registry  # pylint: disable=cyclic-import\n"),
         ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
         ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
         ("pack/_v.py", "__version__ = '1'\n"),
@@ -362,6 +366,7 @@ fn an_import_can_be_there_for_what_it_does() {
         r#"conftest.py ["plain"] no -"#,
         r#"kept.py ["registry"] no -"#,
         r#"kept2.py ["quiet"] no -"#,
+        r#"lint.py ["registry"] no -"#,
         r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
@@ -375,8 +380,8 @@ fn an_import_can_be_there_for_what_it_does() {
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 11);
-    assert_eq!(rows[9], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 12);
+    assert_eq!(rows[10], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]

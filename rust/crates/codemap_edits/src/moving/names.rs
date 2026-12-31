@@ -8,7 +8,7 @@ use codemap_modules::paths::{folder_of, join, name_of};
 use codemap_modules::{Example, ImportKind, Modules, Unnamed};
 use codemap_project::paths::way;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::{Value, json};
 
 use super::answer::{ChangedName, LeftAlone, MovedFile};
@@ -50,15 +50,21 @@ enum Then {
 impl Names<'_> {
     pub(super) fn find(&self) -> Found {
         let root = self.root;
+        let targets = self.targets();
+        let unrelated = self.unrelated(&targets);
         let files: Vec<File> = self
-            .files_to_read()
+            .files_to_read(&targets)
             .into_par_iter()
             .filter_map(|path| File::read(root, path))
             .collect();
         let mut found = Found::default();
         for file in &files {
+            let unrelated = unrelated.get(&file.path).filter(|_| !self.plan.moves(&file.path));
             for name in &file.names {
                 found.known.insert((file.path.clone(), name.line, name.column));
+                if unrelated.is_some_and(|names| names.contains(&name.text)) {
+                    continue;
+                }
                 self.decide(file, name, &mut found);
             }
         }
@@ -250,8 +256,8 @@ impl Names<'_> {
 
     /// Those that import a moved file or are one, and those that may name one in
     /// a way that the index doesn't know.
-    fn files_to_read(&self) -> Vec<String> {
-        let targets = json!(self.targets()).to_string();
+    fn files_to_read(&self, targets: &[String]) -> Vec<String> {
+        let targets = json!(targets).to_string();
         let mut files: FxHashSet<String> = self
             .ask
             .texts(
@@ -292,6 +298,33 @@ impl Names<'_> {
         let mut files: Vec<String> = files.into_iter().collect();
         files.sort_unstable();
         files
+    }
+
+    /// Names in each file that lead to none of these files, as the index says. To
+    /// ask the resolver about all names of a large project would take many seconds.
+    fn unrelated(&self, targets: &[String]) -> FxHashMap<String, FxHashSet<String>> {
+        let targets: FxHashSet<&str> = targets.iter().map(String::as_str).collect();
+        let known: Vec<(String, String, String)> = self.ask.list(
+            "SELECT file_path, source, resolved_path FROM imports WHERE resolved_path IS NOT NULL",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        );
+        let mut unrelated: FxHashMap<String, FxHashSet<String>> = FxHashMap::default();
+        let mut related = Vec::new();
+        for (file, name, target) in known {
+            if targets.contains(&*target) {
+                related.push((file, name));
+            } else {
+                unrelated.entry(file).or_default().insert(name);
+            }
+        }
+        // `import` and `require` can lead to two files.
+        for (file, name) in related {
+            if let Some(names) = unrelated.get_mut(&file) {
+                names.remove(&name);
+            }
+        }
+        unrelated
     }
 
     /// The moved files, and those that a new neighbour could stand in front of:

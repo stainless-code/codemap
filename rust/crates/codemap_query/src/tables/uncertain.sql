@@ -103,8 +103,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN (SELECT file_path, MIN(line) AS line FROM parse_errors GROUP BY 1) e
     ON e.file_path = m.path
   CROSS JOIN (
-    SELECT file_path, name FROM exports UNION SELECT file_path, name FROM symbols
-    UNION SELECT path, '*' FROM module
+    SELECT file_path, name FROM exports UNION ALL SELECT file_path, name FROM symbols
+    UNION ALL SELECT path, '*' FROM module
   ) n ON n.file_path = m.path
   UNION ALL
   -- `globals()[name]`, `eval(text)`
@@ -251,7 +251,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
   ) e ON e.file_path = n.path
   WHERE n.name = '*' AND n.is_note = 0
   UNION ALL
-  -- Classes and names that Django, a server or a build asks for.
+  -- Classes and names that a framework, a server or a build asks for.
   SELECT 1, s.file_path, s.name, 'unknown', 'called_from_outside', NULL
   FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
   WHERE (m.place GLOB '*/management/commands/*' AND s.name = 'Command')
@@ -260,7 +260,8 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE h.child_file_path = s.file_path AND h.child_name = s.name
         AND h.base_qualified_name = 'migrations.Migration'
     ))
-    OR s.name = 'urlpatterns'
+    -- `includeme` is what Pyramid asks a module for.
+    OR s.name IN ('urlpatterns', 'includeme')
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     -- An extension of Sphinx
     OR (s.name = 'setup' AND s.signature GLOB '*setup(app*')
@@ -337,20 +338,28 @@ found(rank, file_path, name, used, why, seen_at) AS (
   WHERE m.place GLOB '*/conftest.py'
   UNION ALL
   -- Whoever has the name of a module can load it, and what is below a package.
-  SELECT 6, e.file_path, e.name, 'possibly', 'named_in_text', MIN(n.seen_at)
-  FROM named n
-  CROSS JOIN module m ON m.path = n.path OR (
-    n.path GLOB '*/__init__.py'
-    AND substr(m.path, 1, length(n.path) - 11) = substr(n.path, 1, length(n.path) - 11)
-  )
+  SELECT 6, e.file_path, e.name, 'possibly', 'named_in_text', n.seen_at
+  FROM (
+    SELECT path, MIN(seen_at) AS seen_at
+    FROM (
+      SELECT path, seen_at FROM named
+      UNION ALL
+      -- The paths in a folder sort between "folder/" and "folder0".
+      SELECT f.path, n.seen_at
+      FROM named n
+      CROSS JOIN files f ON f.path > substr(n.path, 1, length(n.path) - 11)
+        AND f.path < substr(n.path, 1, length(n.path) - 12) || '0'
+      WHERE n.path GLOB '*/__init__.py' AND f.language = 'python'
+    )
+    GROUP BY path
+  ) n
   CROSS JOIN (
     SELECT file_path, name FROM exports WHERE kind <> 'internal' UNION ALL SELECT path, '*' FROM module
-  ) e ON e.file_path = m.path
+  ) e ON e.file_path = n.path
   WHERE NOT EXISTS (
     SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
     WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
   )
-  GROUP BY e.file_path, e.name
   UNION ALL
   -- An `__init__.py` offers it, and nobody in the project takes it from there.
   SELECT 4, x.file_path, x.name, 'possibly', 'passed_on', e.file_path || ':' || e.line_start

@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 58;
+export const SCHEMA_VERSION = 59;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -1094,7 +1094,7 @@ built_in(path) AS (
       WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
-        OR '/' || path GLOB '*/__testdata__/*'
+        OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
     ),
     in_tests(path) AS (
       SELECT path FROM files

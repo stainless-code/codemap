@@ -885,7 +885,7 @@ built_in(path) AS (
       WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
-        OR '/' || path GLOB '*/__testdata__/*'
+        OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
     ),
     in_tests(path) AS (
       SELECT path FROM files

@@ -289,6 +289,7 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **Recipes**
 
 - **`unreached-files` leaves out `.ts` files that only declare something for everybody:** `declare global`, `declare module "x"`, `declare const`, or types without an `import` or `export`. The signature of such a variable, class or enum now begins with `declare`.
+- **A type in `import()` counts as an import.** `typeof import("./page")` in TypeScript and `@type {import("./types").Doc}` in JavaScript lead to a file as `import type` does, in `impact`, `affected`, `fan-in`, `unreached-files` and `dependencies`. `impact page.ts` used to say that no file imports it.
 - **`circular-imports` with `include_type_only` knows `import("./b").B`,** as it knows `import type`.
 - **`duplicates` tells apart what does something else.** `{ x: 1 }` and `{ x: save(all) }` were the same, and so were `a && b` and `a || b`. In cal.com, it lists 1,421 places instead of 2,105. Names and plain values still don't count.
 - **`css_variables.value` is what is written.** `45deg`, `calc(…)` and `url(…)` were empty, `oklch(…)` was JSON, and `rgb(0 0 0 / 0.1)` lost its transparency.
@@ -297,10 +298,16 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`impact State.Gone` names the lines that read a member of an enum,** or says that none does.
 - **`package-mismatches` reads workflows with Windows line ends.**
 - **`impact` on a constant, a type or an enum names imports that lead nowhere or stand in a file whose code isn't read,** such as `.vue`. It used to say that it knows of no use.
+- **`impact` names what still imports or passes on something that nobody uses,** because those lines break when it's deleted: `2 lines in 2 files still import it or pass it on, and break without it, first src/b.ts:1.`
 - **`affected` takes `a.test.mjs` for a test,** and `.cjs`, `.mts` and `.cts`, also when it has no `describe`, `it` or `test`. It used to say that no test file imports the change.
 - **A project of Deno has its packages.** `deno.json` and `deno.jsonc` say where imports lead: `workspace`, `links`, `exports`, `imports`, `scopes` and `importMap`. In denoland/std, no import of another package led anywhere. `Deno.test` is a test, and `a_test.ts` the name of one. `changes` and `affected` compare the packages in `imports` like those of a `package.json`.
-- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it.
+- **`affected` says when an import through an alias leads nowhere and may mean a file of the change,** as in a fresh checkout of a SvelteKit or Nuxt project. It used to say that no test file imports it. `changes` names such imports as possible uses, where it said "no use outside of tests found".
 - **`codemap file` for a path that isn't in the index names the path and what may be meant,** and no longer an address such as `codemap://files/src%2Fa.ts`.
+
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
 
 **Updates of packages**
 
@@ -316,7 +323,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 
 **New**
 
-- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct. Also a tool of the servers.
+- **`codemap move <path> <new path>`** gives a file or a folder a new place and corrects the imports, in the style of each file. It names every place that it can't correct, also in texts that call the file by an import name. In a project with Python it corrects those imports too. Also a tool of the servers.
+- **`codemap rename` takes `#names` and `private` members** of a class, because only the class can use them. All other members are still refused.
 - **`codemap apply remove-export-keyword`** takes the word `export` away from what nobody imports, and says for each export that it leaves alone why.
 - **`codemap apply migrate-deprecated` takes a replacement from another module.** With `replacement_from`, each file gets the import that it needs, and loses the old one.
 - **`./View.jsx` leads to `View.tsx`,** as in TypeScript.

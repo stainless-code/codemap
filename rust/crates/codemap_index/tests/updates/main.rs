@@ -513,6 +513,59 @@ fn an_import_of_an_own_package_leads_to_its_source() {
     follow(&OWN_SOURCE, Way::Update);
 }
 
+const PAGE: &str = "export interface Page {}\n";
+
+/// `import type`, and the three other ways to write the same.
+#[test]
+fn a_type_in_an_import_leads_where_an_import_of_types_leads() {
+    let project = Project::new();
+    let users = [
+        ("src/plain.ts", "import type { Page } from \"./page\";\nexport type A = Page;"),
+        ("src/quoted.ts", "export type A = import(\"./page\").Page;"),
+        ("src/whole.ts", "export type A = typeof import(\"./page\");\nexport const b = 1;"),
+        ("src/doc.js", "/** @type {import(\"./page\").Page} */\nexport let a;"),
+        // Together with one that loads the file, it counts as `import type` does.
+        (
+            "src/late.ts",
+            "export const a = () => import(\"./page\");\nexport type A = import(\"./page\").Page;",
+        ),
+        // Nothing leads to itself.
+        ("src/page/index.ts", "export type Page = 1;\nexport type A = import(\"./index\").Page;"),
+    ];
+    for (path, text) in users {
+        project.write(path, text);
+    }
+    project.update(&users.map(|(path, _)| path));
+
+    let steps: [(&str, Step); 6] = [
+        ("a folder", (|_| (), Some("src/page/index.ts"))),
+        ("gone", (|project| project.remove("src/page"), None)),
+        ("a declaration", (|project| project.write("src/page.d.ts", PAGE), Some("src/page.d.ts"))),
+        ("a source", (|project| project.write("src/page.ts", PAGE), Some("src/page.ts"))),
+        ("the declaration again", (|project| project.remove("src/page.ts"), Some("src/page.d.ts"))),
+        ("gone again", (|project| project.remove("src/page.d.ts"), None)),
+    ];
+    for (after, (go, target)) in steps {
+        go(&project);
+        project.run(Way::Update);
+        let edges: String = project.ask(
+            "SELECT ifnull(group_concat(from_path || ' ' || to_path || ' ' || kind, ', ' ORDER BY 1), '')
+             FROM dependencies WHERE from_path GLOB 'src/*'",
+        );
+        let expected = target.map_or_else(String::new, |target| {
+            let mut users: Vec<&str> = users[..5].iter().map(|(path, _)| *path).collect();
+            users.sort_unstable();
+            users
+                .iter()
+                .map(|user| format!("{user} {target} static"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        });
+        assert_eq!(edges, expected, "{after}");
+        project.assert_is_like_new(after);
+    }
+}
+
 #[test]
 fn a_re_export_and_a_dynamic_import_lead_to_another_file() {
     for way in WAYS {
@@ -864,6 +917,26 @@ fn a_copy_has_an_ending_that_does_not_fit() {
     project.remove("c.tsx");
     project.run(Way::Update);
     project.assert_is_like_new("only the wrong ending is left");
+}
+
+/// pnpm does that for a package at the top of a repository.
+#[cfg(unix)]
+#[test]
+fn a_file_comes_that_an_import_of_the_own_package_means() {
+    let project = Project::empty();
+    project.write("package.json", r#"{ "name": "lib", "exports": { "./*": "./src/*.ts" } }"#);
+    project.write("src/a.ts", "export const a = 1;");
+    project.write("use/package.json", r#"{ "name": "use" }"#);
+    project.write("use/main.ts", "import { late } from \"lib/late\";\nlate;");
+    fs::create_dir_all(project.root.join("use/node_modules")).unwrap();
+    std::os::unix::fs::symlink("../..", project.root.join("use/node_modules/lib")).unwrap();
+    project.run(Way::Update);
+    project.write("src/late.ts", "export const late = 1;");
+    project.run(Way::Update);
+    let leads: Option<String> =
+        project.ask("SELECT resolved_path FROM imports WHERE file_path = 'use/main.ts'");
+    assert_eq!(leads.as_deref(), Some("src/late.ts"));
+    project.assert_is_like_new("the file came");
 }
 
 /// Code that a tool wrote is left out, although it is still there.

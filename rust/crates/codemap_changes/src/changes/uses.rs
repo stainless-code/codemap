@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::Side;
+use super::open_aliases::OpenAliases;
 use crate::sql::{list, rows};
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, Serialize)]
@@ -27,6 +28,8 @@ pub(crate) struct FoundUses {
     pub(crate) uses: Uses,
     pub(crate) used_directly_in: FxHashSet<String>,
     pub(crate) possible_uses: Vec<Place>,
+    /// Imports that lead nowhere, if some of the possible uses go through them.
+    pub(crate) open_aliases: IndexSet<String>,
 }
 
 /// What `find_uses` has to know of a declaration.
@@ -43,6 +46,7 @@ pub(crate) fn find_uses(
     side: &Side,
     declarations: &[&dyn Used],
     changed: &IndexSet<String>,
+    aliases: &OpenAliases,
 ) -> rusqlite::Result<Vec<FoundUses>> {
     let db = side.db;
     let members = ClassMembers::new(db);
@@ -120,6 +124,12 @@ pub(crate) fn find_uses(
         if declaration.is_member() {
             found.possible_uses =
                 on_unknown_class.get_mut(member_name(*declaration)).cloned().unwrap_or_default();
+        } else {
+            let name = Some(declaration.name());
+            for (place, alias) in aliases.uses_of(db, declaration.file_path(), name)? {
+                found.possible_uses.push(place);
+                found.open_aliases.insert(alias);
+            }
         }
         let is_outside = |path: &str| !changed.contains(path);
         let uses = &mut found.uses;

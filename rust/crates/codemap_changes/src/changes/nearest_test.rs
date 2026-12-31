@@ -3,7 +3,7 @@
 use std::cell::{Cell, OnceCell};
 
 use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_impact::{MoreImporters, walk_with_packages};
+use codemap_impact::{MoreImporters, has_test_name, walk_with_packages};
 use codemap_modules::load_patterns::PatternLoads;
 use codemap_modules::{Modules, PackageDependents};
 use codemap_project::Config;
@@ -30,7 +30,7 @@ pub struct NearestTest {
 #[serde(untagged)]
 #[schemars(with = "Option<NearestTest>")]
 pub enum Nearest {
-    /// A test uses it, or it is a type.
+    /// A test uses it, it is a type, or nobody can tell.
     #[default]
     Unasked,
     /// No test reaches its file. `null` as JSON.
@@ -217,7 +217,7 @@ impl<'a> NearestTests<'a> {
     }
 
     fn is_test(&self, path: &str) -> rusqlite::Result<bool> {
-        if is_test_by_name(path) {
+        if has_test_name(path) {
             return Ok(true);
         }
         let found: Option<i64> = self
@@ -227,19 +227,4 @@ impl<'a> NearestTests<'a> {
             .optional()?;
         Ok(found.is_some())
     }
-}
-
-/// `a.test.ts`, `a.spec.jsx`
-pub(crate) fn is_test_by_name(path: &str) -> bool {
-    const ENDINGS: [&str; 8] = [
-        ".test.ts",
-        ".test.tsx",
-        ".test.js",
-        ".test.jsx",
-        ".spec.ts",
-        ".spec.tsx",
-        ".spec.js",
-        ".spec.jsx",
-    ];
-    ENDINGS.iter().any(|ending| path.ends_with(ending))
 }

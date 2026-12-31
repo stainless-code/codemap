@@ -107,7 +107,7 @@ impl PythonModules {
     }
 
     /// The folders that files add to `sys.path`, as far as somebody has read them.
-    pub(crate) fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
+    pub fn add_folders(&self, added: FxHashMap<String, Vec<String>>) {
         *self.added.write().unwrap_or_else(PoisonError::into_inner) = added;
     }
 
@@ -145,8 +145,19 @@ impl PythonModules {
         let name = module.trim_start_matches('.');
         let dots = module.len() - name.len();
         let mut names = name.split('.').filter(|name| !name.is_empty());
-        let mut found = if dots == 0 {
-            self.find_first(file, names.next().ok_or(Target::Missing)?)?
+        let found = if dots == 0 {
+            let first = names.next().ok_or(Target::Missing)?;
+            let found = self.find_first(file, first, None)?;
+            // `shop/shop.py` beside a script, and `shop.cart` in the package `shop`:
+            // a module holds no others.
+            if let Found::Module(module) = &found
+                && names.clone().next().is_some()
+                && let Ok(other) = self.find_first(file, first, Some(around(module)))
+            {
+                other
+            } else {
+                found
+            }
         } else {
             let mut folder = around(file);
             for _ in 1..dots {
@@ -157,10 +168,7 @@ impl PythonModules {
             }
             self.package_in(folder.to_owned())
         };
-        for name in names {
-            found = self.child(&found, name).ok_or(Target::Missing)?;
-        }
-        Ok(found)
+        names.try_fold(found, |found, name| self.child(&found, name).ok_or(Target::Missing))
     }
 
     /// Whether a file would be the module if it were there.
@@ -223,6 +231,18 @@ impl PythonModules {
         folders
     }
 
+    /// The folders where a full name begins in this file, the first one first.
+    pub fn starts(&self, file: &str) -> Vec<String> {
+        let starts = self.starts_of(file);
+        self.added_for(file).into_iter().chain(starts.iter().map(|it| it.folder.clone())).collect()
+    }
+
+    /// The folder of sources that holds a file, such as `src`. Whoever installs the
+    /// project has no name for that folder itself.
+    pub fn sources_around(&self, file: &str) -> Option<&str> {
+        self.roots.sources_around(around(file))
+    }
+
     fn child(&self, package: &Found, name: &str) -> Option<Found> {
         match package {
             Found::Module(_) => None,
@@ -241,13 +261,16 @@ impl PythonModules {
     }
 
     /// The first part of a full name, or what it is if the project has none.
-    fn find_first(&self, file: &str, name: &str) -> Result<Found, Target> {
+    /// Nobody looks in the folder `except`.
+    fn find_first(&self, file: &str, name: &str, except: Option<&str>) -> Result<Found, Target> {
         let is_library = is_standard(name);
         if is_library && is_loaded_first(name) {
             return Err(Target::StandardLibrary);
         }
+        let is_asked = |folder: &&str| except != Some(*folder);
         let added = self.added_for(file);
-        if let Some(found) = self.find_in(added.iter().map(String::as_str), name)
+        let added = added.iter().map(String::as_str).filter(is_asked);
+        if let Some(found) = self.find_in(added, name)
             && !(is_library && matches!(found, Found::Folders { .. }))
         {
             return Ok(found);
@@ -255,7 +278,7 @@ impl PythonModules {
         let starts = self.starts_of(file);
         let folders =
             starts.iter().filter(|start| start.is_first || !is_library).map(|start| &*start.folder);
-        let found = self.find_in(folders, name).or_else(|| {
+        let found = self.find_in(folders.filter(is_asked), name).or_else(|| {
             let folder = self.roots.folder_of_renamed(name)?;
             Some(self.package_in(folder.to_owned()))
         });

@@ -251,8 +251,7 @@ impl Index {
         if !config.auto_index && !has_index(&config.database) {
             return Ok(None);
         }
-        let user = config.user.clone().with_auto_index();
-        let config = &Config { user, ..config.clone() };
+        let config = &with_auto_index(config);
         let work = Work { command: &[INDEX], config, part: None };
         loop {
             let Done { said, is_enough } =
@@ -290,6 +289,16 @@ impl Index {
         }
         self.base_run.stop();
     }
+}
+
+/// The settings for a run that nobody has asked for. They stay the same if they allow it
+/// already: a question knows by them that the run is enough for it.
+fn with_auto_index(config: &Config) -> Config {
+    let mut config = config.clone();
+    if !config.auto_index {
+        config.user = config.user.with_auto_index();
+    }
+    config
 }
 
 /// A run says on stdout what it did, or nothing if there was nothing to do.
@@ -363,13 +372,31 @@ mod tests {
 
     use super::*;
 
+    fn config(folder: &Path, user: UserConfig) -> Config {
+        Config::resolve(folder, folder, user, &Overrides::default(), &mut |_| {}).unwrap()
+    }
+
+    /// Otherwise a question that joins a run of the watcher looks once more.
+    #[test]
+    fn a_run_of_the_watcher_has_the_settings_of_a_question() {
+        let folder = tempdir().unwrap();
+        let settings = |auto_index: Value| {
+            let user = serde_json::from_value(serde_json::json!({ "autoIndex": auto_index }));
+            let config = config(folder.path(), user.unwrap());
+            (format!("{:?}", config.user), format!("{:?}", with_auto_index(&config).user))
+        };
+        for allowed in [Value::Null, Value::Bool(true)] {
+            let (of_question, of_watcher) = settings(allowed);
+            assert_eq!(of_question, of_watcher);
+        }
+        let (of_question, of_watcher) = settings(Value::Bool(false));
+        assert_ne!(of_question, of_watcher);
+    }
+
     #[test]
     fn a_call_that_waited_too_long_hears_how_far_the_index_is() {
         let folder = tempdir().unwrap();
-        let user = UserConfig::default();
-        let config =
-            Config::resolve(folder.path(), folder.path(), user, &Overrides::default(), &mut |_| {});
-        let config = config.unwrap();
+        let config = config(folder.path(), UserConfig::default());
         assert_eq!(
             not_yet(&config),
             "The index is being built. Repeat the same call in a few seconds."
