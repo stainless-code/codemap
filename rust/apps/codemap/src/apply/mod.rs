@@ -88,7 +88,8 @@ fn run_recipe(config: &Config, options: &Options, id: &str) -> Result<Option<Ans
     let Some(recipe) = catalog.find(id) else {
         return Err(Problem::Refused(catalog.unknown(id, "codemap apply")));
     };
-    let values = recipe.resolve(&options.params, Some(&config.root)).map_err(Problem::Refused)?.0;
+    let values =
+        recipe.resolve_edits(&options.params, Some(&config.root)).map_err(Problem::Refused)?.0;
     let actions = recipe.actions.as_ref().filter(|actions| !actions.is_empty());
     let is_fixable = |action: &Action| action.get("auto_fixable") == Some(&true.into());
     let is_settled = options.is_dry_run || options.is_agreed;

@@ -349,7 +349,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     ]);
     let all = "path_prefix=app/tools.py,include_uncertain=1";
     let certain = [
-        "LIMIT no only_in_own_file app/tools.py:5",
+        "LIMIT in_own_file only_in_own_file app/tools.py:5",
         "alone no no_use_found -",
         "in_comment no no_use_found -",
         "slow no no_use_found -",

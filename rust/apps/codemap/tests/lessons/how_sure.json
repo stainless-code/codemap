@@ -131,7 +131,7 @@
         "params": "include_uncertain=1",
         "columns": ["file_path", "name", "used", "why"],
         "is": [
-          "named.spec.ts lost no only_in_own_file",
+          "named.spec.ts lost in_own_file only_in_own_file",
           "price.test-d.ts priced possibly called_by_test_tool",
           "price.test.ts lost no no_use_found",
           "start.ts x possibly file_not_imported"
@@ -225,6 +225,65 @@
         "recipe": "unreached-files",
         "columns": ["file_path"],
         "is": ["c.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a page of the docs uses the files that it includes, and one that only names a file does not",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const x = 1;\n",
+      "docs/pipes.md": "# Pipes\n\n<<< @/docs/snippets/pipe.ts#region{2,4} [Pipe]\n\nSee docs/snippets/named.ts for more.\n",
+      "book/src/a.md": "{{#include ../snippets/book.ts:2:4}}\n",
+      "site/a.md": "```ts\n--8<-- \"site/snippets/site.ts\"\n```\n",
+      "docs/snippets/pipe.ts": "export const a = 1;\n",
+      "docs/snippets/named.ts": "export const a = 1;\n",
+      "docs/snippets/old.ts": "export const a = 1;\n",
+      "book/snippets/book.ts": "export const a = 1;\n",
+      "site/snippets/site.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["docs/snippets/named.ts", "docs/snippets/old.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a script that the README tells to run is used, with all that it imports",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const x = 1;\n",
+      "README.md": "```bash\n$ URL=https://example.com k6 run load/smoke.js\n```\n\nThe limits are in `load/limits.js`, older ones in `load/old.js`.\n",
+      "load/smoke.js": "import { limits } from \"./limits.js\";\nexport default () => limits;\n",
+      "load/limits.js": "export const limits = {};\n",
+      "load/old.js": "export const limits = {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["load/old.js"]
+      }
+    ]
+  },
+  {
+    "name": "code that walks a folder for a file name and loads what it finds may use such files",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { find } from \"./find\";\nfor (const file of find()) await import(file);\n",
+      "find.ts": "import { walk } from \"walk\";\nexport const find = () => walk(\"api\", (name) => name === \"contract.ts\" || name.endsWith(\".route.ts\") || name === \"index.ts\");\n",
+      "api/users/contract.ts": "export default {};\n",
+      "api/users/list.route.ts": "export default {};\n",
+      "api/users/v1/index.ts": "export default {};\n",
+      "api/users/helper.ts": "export default {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["api/users/helper.ts", "api/users/v1/index.ts"]
       }
     ]
   }

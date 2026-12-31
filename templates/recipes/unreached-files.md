@@ -26,7 +26,7 @@ actions:
     description: "No entry file leads to this file, over imports or over a path in a script, config or string. `unreached_importers`: how many other files of this kind import it; they belong together. `named_in`: a comment, a document or another unreached file that names it. Before deleting it, ask whether somebody runs it by hand and whether something finds it by its folder; name such files in `entryFiles` of the Codemap config."
 ---
 
-Unused files, as far as the project shows: code files that no entry file reaches, with their size and what still names them.
+Files that no entry file reaches, with their size and what still names them.
 
 A file is reached when a chain of imports or names leads to it from a file that something loads without an import. The list says what was found, not what to delete.
 
@@ -36,6 +36,8 @@ A file is reached when a chain of imports or names leads to it from a file that 
 - **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that [`unimported-exports`](unimported-exports.md) explains. Only files with `used` = `no` are listed, unless you pass `include_uncertain=1`, and the answer says how many others there are. The others are:
   - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`.
   - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
+  - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
+  - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
   - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
   - What only these files load.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
@@ -68,11 +70,13 @@ Code and commands that load files by a pattern or a folder count too:
 - `import()` and `require()` of a path with variables: `` `./locales/${language}/${part}.ts` `` or `"./parts/" + name`. Each variable is one name, so `` `./${name}` `` means every file directly in that folder, and the `index` file of each folder in it.
 - `join` and `resolve` of a path that starts at `__dirname` or `import.meta.dirname` and has a folder and a variable: `join(__dirname, "setups", name, "setup.mjs")`, also over a `const` or an object of paths in the same file.
 - Commands in a `package.json`, `project.json`, `deno.json`, YAML or TOML file, shell script, `Dockerfile`, `Makefile`, `Procfile` or `justfile`: `node jobs/nightly` runs `jobs/nightly/index.js`, `tsx jobs/*.ts` every file that fits. The same for `bun`, `deno`, `ts-node`, `nodemon`, `esbuild` and `tsup`. A pattern without a folder at the start, such as `**/*.ts`, counts for nothing. A linter or formatter runs nothing, so neither `eslint src/a.ts` nor `tsc --noEmit src/a.ts` counts, and of `nodemon --watch "src/**" src/main.ts` only the last word does.
+- A command in a document that runs a file: `node scripts/seed.js` or `k6 run load/smoke.js` in a README.
+- A file that a page of the documentation includes: `<<< @/snippets/a.ts` of VitePress, `{{#include a.ts}}` of mdBook, `--8<-- "a.ts"` of MkDocs, `literalinclude` of Sphinx, `include::a.ts[]` of AsciiDoc, `file=a.ts` at a code block, `import` in `.md` and `.mdx`, and the like.
 - `handler` in the same files, with a path and the name of an export: `handler: src/jobs/clean.run` in `serverless.yml`.
 
 - A name in an unreached file reaches nothing.
 - A path right after `!` at the start of a quoted text, such as `"!./skip.ts"`, excludes the file, so it counts for nothing.
-- A comment, also one after code, or a document (`.md`, `.mdx`, `.txt`, `.rst`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
+- A comment, also one after code, or a sentence in a document (`.md`, `.mdx`, `.txt`, `.rst`, `.adoc`, ignore files, `CODEOWNERS`) loads nothing. The file stays in the list, with the place in `named_in`. Where it isn't certain that a text is a comment, it counts as a use. So does a comment that loads a file, such as `/** @type {import("./a").A} */`.
 - Source maps, snapshots, `.tsbuildinfo` files and the saved lists of other tools (`*baseline*.json`, `*suppressions*.json`) are not searched, and no file of more than 1 MB.
 
 ## What it can't know

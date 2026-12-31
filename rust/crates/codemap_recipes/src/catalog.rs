@@ -126,7 +126,7 @@ fn bundled(id: &str) -> Option<Recipe> {
     let (id, sql, about) = BUNDLED.iter().find(|(known, ..)| *known == id)?;
     let at = Path::new("templates/recipes").join(id);
     let recipe = Recipe::parse(id, (*sql).to_owned(), Some(about), &at);
-    Some(recipe.expect("a test reads all recipes of codemap"))
+    Some(recipe.expect("a test reads all recipes of codemap").with_row_limit())
 }
 
 fn ids_in(folder: &Path) -> Vec<String> {

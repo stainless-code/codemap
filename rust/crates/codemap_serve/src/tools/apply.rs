@@ -109,8 +109,10 @@ fn run_recipe(
     let recipe =
         catalog.find(id).ok_or_else(|| Failure::new(404, catalog.unknown(id, "codemap")))?;
     let params = args.params.clone().unwrap_or_default();
-    let values =
-        recipe.resolve(&params, Some(&config.root)).map_err(|reason| Failure::new(400, reason))?.0;
+    let values = recipe
+        .resolve_edits(&params, Some(&config.root))
+        .map_err(|reason| Failure::new(400, reason))?
+        .0;
     let request = Request {
         config,
         recipe: Recipe {
