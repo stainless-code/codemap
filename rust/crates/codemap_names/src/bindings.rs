@@ -1,6 +1,7 @@
 use rusqlite::{Connection, Row, Statement};
 
 use crate::index::{Binding, Index, Site, Space};
+use crate::rust::is_rust;
 use crate::sql::Columns;
 use crate::texts::{File, Name, Texts};
 
@@ -27,6 +28,9 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
     let mut file = None;
     while let Some(row) = rows.next()? {
         let path = row.text(1)?;
+        if is_rust(path) {
+            continue;
+        }
         let file = match file {
             Some(known) if texts.path(known) == path => known,
             _ => *file.insert(texts.file(path)),
@@ -114,7 +118,7 @@ pub(crate) fn update(
     index.add(db, texts, &missing)?;
     missing.clear();
     let mut open = Vec::new();
-    for path in files {
+    for path in files.iter().filter(|path| !is_rust(path)) {
         let file = texts.file(path);
         let mut rows = references.query([path])?;
         while let Some(row) = rows.next()? {

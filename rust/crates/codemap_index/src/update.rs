@@ -10,7 +10,7 @@ use codemap_modules::{
     ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
     can_type_links_change, write_re_export_chains,
 };
-use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
+use codemap_names::{ChangedNames, Changes as NameChanges, Reach, RustBefore, link_rust};
 use codemap_project::{Config, find_files, git};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -20,6 +20,7 @@ use crate::commit::write_down;
 use crate::coverage;
 use crate::draft::Draft;
 use crate::files::read_files;
+use crate::fingerprint::Languages;
 use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
 use crate::part::Part;
@@ -123,8 +124,8 @@ fn write(
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, mut changes } =
         snapshot;
 
-    let python = fingerprint::python(config, &inputs.python_manifests);
-    if let Some(python) = &python {
+    let languages = Languages::new(config, &inputs);
+    if let Some(python) = &languages.python {
         let again = python.files_to_read_again(db, &changes, is_of_commit)?;
         if is_of_commit {
             write_down(&config.root, &again)?;
@@ -134,10 +135,11 @@ fn write(
     }
     let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
+    let rust = RustBefore::read(db, changes.paths().map(String::as_str))?;
     let Replaced { read, added, deleted, files, links } =
-        replace_files(db, config, &changes, python.as_ref(), &mut names, session)?;
-    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved)
-        .with_python(python.as_ref().map(|python| Arc::clone(&python.modules)));
+        replace_files(db, config, &changes, languages.python.as_ref(), &mut names, session)?;
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
+    let modules = languages.add_to(modules);
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {
@@ -161,9 +163,13 @@ fn write(
     };
     if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
+        if let Some(crates) = languages.crates().filter(|_| !rust.is_empty() || is_moved) {
+            let files = if is_moved { None } else { rust.reached(db)? };
+            link_rust(db, crates, files.as_deref())?;
+        }
     }
     if !read.is_empty() || !deleted.is_empty() {
-        copies::read_shared(db, config, python.as_ref(), &texts)?;
+        copies::read_shared(db, config, languages.python.as_ref(), &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 

@@ -3,8 +3,8 @@
 
 use rustc_hash::FxHashMap;
 
-use crate::rows::{Kind, Name};
-use crate::{Crates, Declared, Found};
+use crate::rows::{Item, Name};
+use crate::{Crates, Declared};
 
 /// The blocks of each type, and the traits of each type and trait.
 #[derive(Debug, Default)]
@@ -12,7 +12,7 @@ pub(crate) struct Members {
     /// Places in `Sources::blocks`, by the symbol of the type.
     blocks: FxHashMap<i64, Vec<usize>>,
     /// The type of each block, if it is one of the project.
-    owners: Vec<Option<i64>>,
+    owners: Vec<Option<(usize, Item)>>,
     /// The trait of each block, and whether it is one of the project.
     traits: Vec<Option<i64>>,
 }
@@ -27,14 +27,15 @@ pub struct Member<'a> {
 
 /// A trait can stand above another one, and that above the first.
 const MOST_TRAITS: usize = 64;
+const MOST_ALIASES: usize = 8;
 
 impl Members {
     pub(crate) fn of(crates: &Crates) -> Self {
         let mut found = Self::default();
         for (at, block) in crates.sources.blocks.iter().enumerate() {
             let owner = crates.type_at(block.file, block.outer, &[block.owner]);
-            if let Some(owner) = owner {
-                found.blocks.entry(owner).or_default().push(at);
+            if let Some((_, owner)) = owner {
+                found.blocks.entry(owner.id).or_default().push(at);
             }
             found.owners.push(owner);
             let of_trait = block.of_trait.as_ref();
@@ -46,31 +47,65 @@ impl Members {
 }
 
 impl Crates {
-    fn type_at(&self, file: usize, scope: u32, path: &[Name]) -> Option<i64> {
+    fn type_at(&self, file: usize, scope: u32, path: &[Name]) -> Option<(usize, Item)> {
         let found = self.find_names(file, scope, path).ok()?;
-        type_in(&found).map(|item| item.id)
+        let own = found.type_itself()?;
+        Some((self.sources.file(own.file)?, Item { id: own.id, kind: own.kind }))
+    }
+
+    /// Follows `type Range = Match;` to `Match`.
+    fn without_alias(&self, mut of_type: i64) -> i64 {
+        for _ in 0..MOST_ALIASES {
+            let target = self.sources.aliases.get(&of_type).and_then(|path| {
+                let (file, scope) = *self.sources.place_of.get(&of_type)?;
+                self.type_at(file, scope, path)
+            });
+            let Some((_, next)) = target else { break };
+            of_type = next.id;
+        }
+        of_type
+    }
+
+    /// Whether it stands in the body itself, like a variant.
+    pub(crate) fn has_own_member(&self, of_type: i64, name: Name) -> bool {
+        let body = self.sources.bodies.get(&of_type);
+        let members = body.and_then(|body| self.sources.members.get(body));
+        members.into_iter().flatten().any(|one| one.name == name)
     }
 
     fn trait_at(&self, file: usize, scope: u32, path: &[Name]) -> Option<i64> {
         let found = self.find_names(file, scope, path).ok()?;
-        found.items.iter().find(|item| item.kind == Kind::Trait).map(|item| item.id)
+        found.trait_itself().map(|item| item.id)
     }
 
     /// The type that the scope of a body belongs to: `Self` in an `impl`.
     pub fn type_of_body(&self, file: &str, scope: u32) -> Option<i64> {
-        let file = self.sources.file(file)?;
-        if let Some(&own) = self.sources.type_of_body.get(&(file, scope)) {
-            return Some(own);
+        self.type_of(self.sources.file(file)?, scope).map(|own| own.id)
+    }
+
+    pub(crate) fn type_of(&self, file: usize, scope: u32) -> Option<Declared<'_>> {
+        if let Some(&item) = self.sources.type_of_body.get(&(file, scope)) {
+            return Some(self.declared(file, item));
         }
         let blocks = &self.sources.blocks;
         let at = blocks.binary_search_by_key(&(file, scope), |one| (one.file, one.scope)).ok()?;
-        self.members.owners[at]
+        self.members.owners[at].map(|(file, item)| self.declared(file, item))
     }
 
-    /// The functions, constants, fields and variants with this name, in the order of
+    /// The functions, constants and variants with this name, in the order of
     /// the compiler: those of the type itself, then those of its traits, then those
     /// that a trait writes for all. Several, if only the types say which one it is.
     pub fn members(&self, of_type: i64, name: &str) -> Vec<Member<'_>> {
+        self.all_members(of_type, name, false)
+    }
+
+    /// The field with this name, which can also be the name of a function.
+    pub fn field(&self, of_type: i64, name: &str) -> Option<Member<'_>> {
+        self.all_members(of_type, name, true).first().copied()
+    }
+
+    fn all_members(&self, of_type: i64, name: &str, is_field: bool) -> Vec<Member<'_>> {
+        let of_type = self.without_alias(of_type);
         let name = self.sources.names.find(name);
         let blocks = self.members.blocks.get(&of_type).map_or(&[][..], |blocks| blocks);
         let of_blocks = |of_trait: bool| {
@@ -79,22 +114,32 @@ impl Crates {
             blocks.map(|block| (block.file, block.scope))
         };
         let own = self.sources.bodies.get(&of_type).copied().into_iter().chain(of_blocks(false));
-        let mut found = self.named(own, name);
+        let mut found = self.named(own, name, is_field);
         if found.is_empty() {
-            found = self.named(of_blocks(true), name);
+            found = self.named(of_blocks(true), name, is_field);
         }
         if found.is_empty() {
-            found = self.named(self.traits_of(of_type).into_iter(), name);
+            found = self.named(self.traits_of(of_type).into_iter(), name, is_field);
         }
         found
     }
 
-    fn named(&self, bodies: impl Iterator<Item = (usize, u32)>, name: Name) -> Vec<Member<'_>> {
+    fn named(
+        &self,
+        bodies: impl Iterator<Item = (usize, u32)>,
+        name: Name,
+        is_field: bool,
+    ) -> Vec<Member<'_>> {
         let mut found = Vec::new();
         for (file, scope) in bodies {
             let members = self.sources.members.get(&(file, scope)).into_iter().flatten();
-            let named = members.filter(|(own, _)| *own == name);
-            found.extend(named.map(|&(_, id)| Member { file: &self.sources.files[file], id }));
+            let named = members.filter(|one| one.name == name && one.is_field == is_field);
+            found.extend(named.map(|one| Member { file: &self.sources.files[file], id: one.id }));
+        }
+        // In one file, the compiler takes only one for each system: the first one stands
+        // for all.
+        if found.iter().all(|one| one.file == found[0].file) {
+            found.truncate(1);
         }
         found
     }
@@ -120,10 +165,4 @@ impl Crates {
         }
         all.iter().filter_map(|one| self.sources.bodies.get(one).copied()).collect()
     }
-}
-
-/// What a name means where a type stands.
-pub(crate) fn type_in<'a>(found: &Found<'a>) -> Option<Declared<'a>> {
-    let is_type = |item: &&Declared| matches!(item.kind, Kind::Type | Kind::Alias | Kind::Trait);
-    found.items.iter().find(is_type).copied().filter(|_| found.rest == 0)
 }

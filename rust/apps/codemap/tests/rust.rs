@@ -48,6 +48,16 @@ fn the_setting_brings_the_symbols() {
     }
 }
 
+/// `Cargo.toml` decides where paths lead, so it belongs to what every command compares.
+#[test]
+fn an_index_stays_until_something_changes() {
+    let (_folder, root) = RUST.project(true);
+    let ask = || codemap(&root, &["query", "--json", "SELECT 1 AS n"]).err;
+    assert!(!ask().contains("indexed"), "{}", ask());
+    fs::write(root.join("Cargo.toml"), "[package]\nname = \"y\"\n").unwrap();
+    assert!(ask().contains("indexed"));
+}
+
 #[test]
 fn a_function_is_shown_and_found_around_a_hit() {
     let (_folder, root) = RUST.project(true);

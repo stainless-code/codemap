@@ -7,11 +7,12 @@ use std::time::Duration;
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_db::rusqlite::Connection;
 use codemap_db::{FileStore, create_indexes, create_tables};
+use codemap_modules::Modules;
 use codemap_project::{Config, Previews};
 
 use crate::Problem;
 use crate::files::threads;
-use crate::fingerprint;
+use crate::fingerprint::{self, Languages};
 use crate::languages::{SourceFile, language_of};
 use crate::pool::{Finished, Pool, Work};
 use crate::python::PythonProject;
@@ -35,11 +36,11 @@ pub(crate) fn read_imports_until(
     create_tables(&db)?;
     db.execute_batch("BEGIN")?;
     let total = paths.len();
-    let python = fingerprint::python_of(config);
+    let languages = Languages::find(config);
     let files = Arc::new(Files {
         root: config.root.clone(),
         paths,
-        python: python.clone(),
+        python: languages.python.clone(),
         previews: config.previews,
     });
     let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
@@ -58,7 +59,8 @@ pub(crate) fn read_imports_until(
         }
     }
     drop(store);
-    fingerprint::modules_with(config, python.as_ref()).resolve_imports(&db)?;
+    let modules = Modules::new(&config.root, fingerprint::tsconfig(config));
+    languages.add_to(modules).resolve_imports(&db)?;
     create_indexes(&db)?;
     db.execute_batch("COMMIT")?;
     Ok(Some(db))

@@ -9,7 +9,7 @@ use codemap_db::{Erased, FileStore, SCHEMA_VERSION, set_meta};
 use codemap_modules::{
     ExportGraph, Fingerprint, Modules, Moved, ResolverInputs, write_re_export_chains,
 };
-use codemap_names::Names;
+use codemap_names::{Names, link_rust};
 use codemap_project::config::is_default_include;
 use codemap_project::{
     Config, Files as ProjectFiles, Included, Refusal, find_files, find_files_of_commit, git,
@@ -20,6 +20,7 @@ use codemap_text::js;
 use crate::churn::{Churn, Stored};
 use crate::commit::CommitToIndex;
 use crate::files::read_files;
+use crate::fingerprint::Languages;
 use crate::part::Part;
 use crate::phases::Phase;
 use crate::run::{Indexed, Mode, Problem};
@@ -220,17 +221,21 @@ impl<'a> Run<'a> {
     fn write(self, db: &Connection, session: &mut Session) -> Result<Indexed, Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
-        let python = fingerprint::python(self.config, &self.inputs.python_manifests);
+        let languages = Languages::new(self.config, &self.inputs);
         let mut store = FileStore::new(db)?;
-        let files =
-            read_files(db, self.config, &self.paths, python.as_ref(), session, |_, rows| {
-                rows.map_or(Ok(()), |rows| store.add(rows))
-            })?;
+        let files = read_files(
+            db,
+            self.config,
+            &self.paths,
+            languages.python.as_ref(),
+            session,
+            |_, rows| rows.map_or(Ok(()), |rows| store.add(rows)),
+        )?;
         drop(store);
         files.warn_unreadable(session);
         let tsconfig = fingerprint::tsconfig(self.config);
-        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved)
-            .with_python(python.map(|python| Arc::clone(&python.modules)));
+        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved);
+        let modules = languages.add_to(modules);
         // Before the lookup indexes, which would have to follow each change.
         session.phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;
@@ -253,6 +258,9 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::Calls);
         names.resolve_calls(&mut |file, source| modules.is_library(file, source))?;
         drop(names);
+        if let Some(crates) = languages.crates() {
+            link_rust(db, crates, None)?;
+        }
         session.phases.enter(Phase::IndexCreate);
         codemap_db::create_link_indexes(db)?;
         copies::find(db, &self.config.clones, session)?;

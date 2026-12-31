@@ -16,6 +16,8 @@ pub(crate) struct Module {
     /// The first module of its crate.
     pub(crate) root: usize,
     pub(crate) children: FxHashMap<Name, Vec<usize>>,
+    /// Its `mod` line has `#[macro_use]`.
+    pub(crate) has_macro_use: bool,
 }
 
 #[derive(Debug, Default)]
@@ -95,7 +97,13 @@ impl Builder<'_> {
     fn add_space(&mut self, space: usize, parent: Option<usize>) -> usize {
         let module = self.tree.modules.len();
         let root = parent.map_or(module, |parent| self.tree.modules[parent].root);
-        self.tree.modules.push(Module { space, parent, root, children: FxHashMap::default() });
+        self.tree.modules.push(Module {
+            space,
+            parent,
+            root,
+            children: FxHashMap::default(),
+            has_macro_use: false,
+        });
         self.tree.of_space[space].push(module);
         for &(name, inner) in &self.sources.spaces[space].inner {
             let child = self.add_space(inner, Some(module));
@@ -126,6 +134,7 @@ impl Builder<'_> {
         };
         if let Some((file, is_folder)) = file.filter(|(file, _)| !self.is_inside(parent, *file)) {
             let child = self.add(file, Some(parent), is_folder);
+            self.tree.modules[child].has_macro_use = line.has_macro_use;
             self.tree.modules[parent].children.entry(*name).or_default().push(child);
         }
     }

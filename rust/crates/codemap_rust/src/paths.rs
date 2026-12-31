@@ -62,8 +62,8 @@ impl<'a> Walk<'a> {
     /// The names of one path in the order that they are written in.
     pub(crate) fn names(&mut self, names: &[Name<'a>], kind: &'static str) {
         let (Some((first, _)), Some((last, at))) = (names.first(), names.last()) else { return };
-        let is_local = self.local(first).is_some();
         if let [_] = names {
+            let is_local = self.local(first).is_some();
             let is_word = matches!(*last, "self" | "Self" | "super" | "crate" | "_");
             if !is_local && !is_word && !BUILT_IN.contains(last) {
                 self.refer(*at, kind, false);
@@ -71,7 +71,7 @@ impl<'a> Walk<'a> {
             return;
         }
         // `T::new()` is one of a type that only the caller knows, `u8::MAX` one of Rust.
-        if is_local || BUILT_IN.contains(first) {
+        if self.is_type_parameter(first) || BUILT_IN.contains(first) {
             return;
         }
         for (_, at) in &names[..names.len() - 1] {
@@ -79,6 +79,12 @@ impl<'a> Walk<'a> {
         }
         self.refer(*at, kind, false);
         self.name_module(names);
+    }
+
+    /// `args::read(args)`: a variable is no part of a path.
+    pub(crate) fn is_type_parameter(&self, name: &str) -> bool {
+        let mut all = self.locals.iter().rev();
+        all.any(|(local, what)| *local == name && *what == Local::TypeParameter)
     }
 
     pub(crate) fn refer(&mut self, range: TextRange, kind: &'static str, is_qualifier: bool) {
@@ -131,9 +137,5 @@ impl<'a> Walk<'a> {
             [&["self"], &self.modules[..depth - ups]].concat()
         };
         [&start, &names[ups.max(1)..]].concat().join("::")
-    }
-
-    pub(crate) fn is_variable(&self, name: &str) -> bool {
-        self.local(name) == Some(Local::Variable)
     }
 }

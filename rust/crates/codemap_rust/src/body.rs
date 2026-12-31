@@ -17,7 +17,7 @@ impl Walk<'_> {
             }};
         }
         match node.kind() {
-            SyntaxKind::BLOCK_EXPR => self.block(|walk| walk.children(node)),
+            SyntaxKind::BLOCK_EXPR => self.block(|walk| walk.code(node)),
             SyntaxKind::LET_STMT => read!(LetStmt, Self::let_statement),
             SyntaxKind::LET_EXPR => read!(LetExpr, Self::let_expression),
             SyntaxKind::IF_EXPR => read!(IfExpr, Self::if_expression),
@@ -53,6 +53,19 @@ impl Walk<'_> {
             _ => return false,
         }
         true
+    }
+
+    /// What a block declares counts only in it. That of a function is a scope already.
+    fn code(&mut self, node: &SyntaxNode) {
+        let kind = self.facts.scopes[self.innermost().scope as usize].kind;
+        if matches!(kind, "module" | "namespace" | "class" | "interface") {
+            let lines = self.lines_of(node);
+            self.push("block", None, None, lines);
+            self.children(node);
+            self.around.pop();
+        } else {
+            self.children(node);
+        }
     }
 
     fn let_statement(&mut self, one: &ast::LetStmt) {

@@ -19,8 +19,7 @@ pub struct Settings<'a> {
     pub project: Project<'a>,
     pub include: &'a [String],
     pub skip_bundled_files: bool,
-    /// Files that these settings alone don't ask for: with `python`, scripts
-    /// without an ending.
+    /// The names of those beside JavaScript, also if nobody follows their imports.
     pub languages: &'a [&'a str],
     pub boundaries: &'a [Boundary<'a>],
     pub rules: &'a [Rule<'a>],
@@ -143,7 +142,8 @@ impl Settings<'_> {
                 Tsconfig::File(path) => Some(way_to_named(project.root, path)),
             },
         ]);
-        // Without one, the hash is that of the TypeScript version.
+        // `include` alone doesn't ask for all of their files, such as scripts without
+        // an ending. Without one, the hash is that of the TypeScript version.
         if !languages.is_empty() {
             all.as_array_mut().expect("it was just made").push(json!(languages));
         }

@@ -1,12 +1,14 @@
 //! What the index says about the modules of Rust: which files make a crate, and what
 //! each module declares and takes from others.
 
+use std::hash::{Hash, Hasher};
+
 use indexmap::IndexSet;
 use rusqlite::{Connection, Row};
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHasher};
 
 /// A name or a path, as a number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Name(u32);
 
 impl Name {
@@ -79,6 +81,15 @@ impl Kind {
     }
 }
 
+/// A field, a function, a constant or a variant.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfType {
+    pub(crate) name: Name,
+    /// `symbols.id`
+    pub(crate) id: i64,
+    pub(crate) is_field: bool,
+}
+
 /// `use a::b as c` has the path `a::b` under the name `c`.
 #[derive(Clone, Debug)]
 pub(crate) struct Use {
@@ -93,6 +104,8 @@ pub(crate) struct ModuleLine {
     pub(crate) names: Vec<Name>,
     /// `linux.rs` of `#[path = "linux.rs"]`
     pub(crate) path: Option<String>,
+    /// Its macros count also in what comes after it.
+    pub(crate) has_macro_use: bool,
 }
 
 /// A scope of a file.
@@ -119,6 +132,8 @@ pub(crate) struct Block {
 #[derive(Debug, Default)]
 pub(crate) struct Sources {
     pub(crate) names: Names,
+    /// `Self`
+    pub(crate) own_type: Name,
     /// In the order of their paths.
     pub(crate) files: Vec<String>,
     pub(crate) spaces: Vec<Space>,
@@ -128,14 +143,18 @@ pub(crate) struct Sources {
     pub(crate) uses_in: FxHashMap<(usize, u32), Vec<(Name, Use)>>,
     pub(crate) items_in: FxHashMap<(usize, u32), Vec<(Name, Item)>>,
     pub(crate) lines: Vec<ModuleLine>,
-    /// `#[macro_export]`: the name, its file and the item.
-    pub(crate) exported_macros: Vec<(Name, usize, Item)>,
+    /// All of the project, with their files.
+    pub(crate) macros: FxHashMap<Name, Vec<(usize, Item)>>,
     pub(crate) blocks: Vec<Block>,
+    /// `Match` of `type Range = Match;`, by the symbol.
+    pub(crate) aliases: FxHashMap<i64, Box<[Name]>>,
+    /// Each item with the place that it is declared in.
+    pub(crate) place_of: FxHashMap<i64, (usize, u32)>,
     /// The bodies of types and traits, by the symbol.
     pub(crate) bodies: FxHashMap<i64, (usize, u32)>,
-    pub(crate) type_of_body: FxHashMap<(usize, u32), i64>,
+    pub(crate) type_of_body: FxHashMap<(usize, u32), Item>,
     /// What stands in the body of a type, a trait or an `impl`.
-    pub(crate) members: FxHashMap<(usize, u32), Vec<(Name, i64)>>,
+    pub(crate) members: FxHashMap<(usize, u32), Vec<OfType>>,
     /// `trait Area: Shape`, by the symbol of `Area`.
     pub(crate) above: FxHashMap<i64, Vec<Box<[Name]>>>,
 }
@@ -152,7 +171,8 @@ const MODULE_LINES: &str = "
     WHERE f.language = 'rust' AND i.kind = 'mod' ORDER BY i.file_path, i.id";
 
 const SYMBOLS: &str = "
-    SELECT s.file_path, s.scope_local_id, s.id, s.name, s.kind, s.is_exported, s.class_scope_id
+    SELECT s.file_path, s.scope_local_id, s.id, s.name, s.kind, s.class_scope_id,
+           iif(s.kind = 'type', s.signature, NULL)
     FROM files f CROSS JOIN symbols s ON s.file_path = f.path
     WHERE f.language = 'rust' ORDER BY s.file_path, s.id";
 
@@ -166,7 +186,7 @@ const HERITAGE: &str = "
 const USES: &str = "
     SELECT s.file_path, coalesce((
              SELECT o.local_id FROM scopes o
-             WHERE o.file_path = s.file_path AND o.kind IN ('namespace', 'function', 'method')
+             WHERE o.file_path = s.file_path AND o.kind IN ('namespace', 'function', 'method', 'block')
                AND i.line_number BETWEEN o.line_start AND o.line_end
              ORDER BY o.line_start DESC, o.local_id DESC LIMIT 1
            ), 0), s.source, s.local_name
@@ -183,6 +203,7 @@ impl Sources {
         if found.files.is_empty() {
             return Ok(found);
         }
+        found.own_type = found.names.add("Self");
         // A path that somebody asks for may have the only one of its kind.
         for word in ["crate", "$crate", "self", "super"] {
             found.names.add(word);
@@ -225,6 +246,9 @@ impl Sources {
 
     fn add_line(&mut self, file: usize, row: &Row) -> rusqlite::Result<()> {
         let source = row.get_ref(1)?.as_str()?;
+        let without = source.strip_prefix("#[macro_use] ");
+        let has_macro_use = without.is_some();
+        let source = without.unwrap_or(source);
         let (path, names) = match source.strip_prefix("#[path = \"") {
             Some(rest) => {
                 let Some((path, names)) = rest.split_once("\"] mod ") else { return Ok(()) };
@@ -233,7 +257,7 @@ impl Sources {
             None => (None, source.trim_start_matches("mod ")),
         };
         let names = names.split("::").map(|name| self.names.add(name)).collect();
-        self.lines.push(ModuleLine { file, names, path });
+        self.lines.push(ModuleLine { file, names, path, has_macro_use });
         Ok(())
     }
 
@@ -241,19 +265,26 @@ impl Sources {
         let (scope, id): (u32, i64) = (row.get(1)?, row.get(2)?);
         let name = self.names.add(row.get_ref(3)?.as_str()?);
         let kind = Kind::of(row.get_ref(4)?.as_str()?);
-        let body: Option<u32> = row.get(6)?;
+        let body: Option<u32> = row.get(5)?;
         if body == Some(scope) {
-            self.members.entry((file, scope)).or_default().push((name, id));
+            let is_field = row.get_ref(4)?.as_str()? == "property";
+            let of_type = OfType { name, id, is_field };
+            self.members.entry((file, scope)).or_default().push(of_type);
             return Ok(());
         }
         let Some(kind) = kind else { return Ok(()) };
+        let item = Item { id, kind };
+        if let Some(path) = row.get_ref(6)?.as_str_or_null()?.and_then(path_of_alias) {
+            let path = self.path(path);
+            self.aliases.insert(id, path);
+            self.place_of.insert(id, (file, scope));
+        }
         if let Some(body) = body {
             self.bodies.insert(id, (file, body));
-            self.type_of_body.insert((file, body), id);
+            self.type_of_body.insert((file, body), item);
         }
-        let item = Item { id, kind };
-        if kind == Kind::Macro && row.get(5)? {
-            self.exported_macros.push((name, file, item));
+        if kind == Kind::Macro {
+            self.macros.entry(name).or_default().push((file, item));
         }
         match self.scopes[file].get(scope as usize).and_then(|scope| scope.space) {
             Some(space) => self.spaces[space].items.entry(name).or_default().push(item),
@@ -271,8 +302,8 @@ impl Sources {
             if let Ok(at) = at {
                 self.blocks[at].of_trait = Some(base);
             }
-        } else if let Some(&id) = self.type_of_body.get(&(file, scope)) {
-            self.above.entry(id).or_default().push(base);
+        } else if let Some(own) = self.type_of_body.get(&(file, scope)) {
+            self.above.entry(own.id).or_default().push(base);
         }
         Ok(())
     }
@@ -317,9 +348,66 @@ impl Sources {
         Ok(())
     }
 
+    /// Without what stands in functions, which only the file itself can see.
+    pub(crate) fn as_text(&self) -> String {
+        let mut hash = FxHasher::default();
+        for file in &self.files {
+            file.hash(&mut hash);
+        }
+        let mut add = |of: usize, names: &[Name], more: &str| {
+            of.hash(&mut hash);
+            for name in names {
+                self.names.text(*name).hash(&mut hash);
+            }
+            more.hash(&mut hash);
+        };
+        for line in &self.lines {
+            add(line.file, &line.names, line.path.as_deref().unwrap_or_default());
+        }
+        for space in &self.spaces {
+            add(space.file, &space.within, "module");
+            let mut names: Vec<(&str, String)> = Vec::new();
+            for (name, items) in &space.items {
+                let kinds: Vec<Kind> = items.iter().map(|item| item.kind).collect();
+                names.push((self.names.text(*name), format!("{kinds:?}")));
+            }
+            let path = |one: &Use| self.written(&one.path);
+            for (name, uses) in &space.uses {
+                names.push((self.names.text(*name), uses.iter().map(path).collect()));
+            }
+            names.extend(space.stars.iter().map(|one| ("*", path(one))));
+            names.sort_unstable();
+            for (name, more) in names {
+                add(space.file, &[], name);
+                add(space.file, &[], &more);
+            }
+        }
+        let mut macros: Vec<(&str, &Vec<(usize, Item)>)> =
+            self.macros.iter().map(|(name, all)| (self.names.text(*name), all)).collect();
+        macros.sort_unstable_by_key(|(name, _)| *name);
+        for (name, all) in macros {
+            for (file, _) in all {
+                add(*file, &[], name);
+            }
+        }
+        format!("{:016x}", hash.finish())
+    }
+
+    fn written(&self, path: &[Name]) -> String {
+        path.iter().map(|name| self.names.text(*name)).collect::<Vec<_>>().join("::")
+    }
+
     pub(crate) fn file(&self, path: &str) -> Option<usize> {
         self.files.binary_search_by(|known| (**known).cmp(path)).ok()
     }
+}
+
+/// `a::Match` of `type Range<T> = &'static a::Match<T>`
+fn path_of_alias(signature: &str) -> Option<&str> {
+    let (_, target) = signature.split_once(" = ")?;
+    let path = target.trim_start_matches('&').split('<').next()?.trim_ascii();
+    let is_path = |byte: u8| byte.is_ascii_alphanumeric() || b"_:".contains(&byte);
+    (!path.is_empty() && path.bytes().all(is_path)).then_some(path)
 }
 
 fn count(number: usize) -> u32 {

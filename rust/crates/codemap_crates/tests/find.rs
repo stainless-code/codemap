@@ -56,7 +56,7 @@ impl Project {
                 };
                 let mut all: Vec<String> = module.map(str::to_owned).into_iter().collect();
                 all.extend(items.iter().map(|item| shown(item.id)));
-                format!("{}{}", all.join(" "), "+".repeat(rest))
+                format!("{}{}", all.join(" "), "+".repeat(rest.len()))
             }
             Err(Outside::StandardLibrary) => "std".to_owned(),
             Err(Outside::Package) => "package".to_owned(),
@@ -115,7 +115,7 @@ fn a_name_can_come_through_others() {
         ("src/b.rs", "pub use crate::c::Kind;\npub fn wide() {}\n"),
         (
             "src/c.rs",
-            "pub enum Kind { Small }\npub mod status { }\npub fn status() {}\npub use self::Kind::Small;\npub use super::c::ring as ring;\n",
+            "pub enum Kind { Small }\npub mod status { }\npub fn status() {}\npub use self::Kind::Small as Little;\npub mod stars { pub use super::Kind::*; }\npub use super::c::ring as ring;\n",
         ),
         (
             "src/main.rs",
@@ -129,7 +129,9 @@ fn a_name_can_come_through_others() {
         ("src/main.rs", "x_y::status", "src/c.rs src/c.rs#status"),
         ("src/a.rs", "again", "src/a.rs#save"),
         ("src/a.rs", "crate::Kind", "src/c.rs#Kind"),
-        ("src/a.rs", "crate::c::Small", "src/c.rs#Kind+"),
+        ("src/a.rs", "crate::c::Little", "src/c.rs#Kind+"),
+        ("src/a.rs", "crate::c::stars::Small", "src/c.rs#Kind+"),
+        ("src/a.rs", "crate::c::stars::Gone", "? src/c.rs"),
         ("src/c.rs", "ring", "-"),
     ] {
         assert_eq!(found.find(file, path), expected, "{path} in {file}");
@@ -216,6 +218,76 @@ fn an_exported_macro_belongs_to_the_top_of_its_crate() {
     assert_eq!(found.find("src/b.rs", "crate::warn"), "src/a.rs#warn");
 }
 
+/// `mod update; use update::update;`, and `use thiserror::Error;` beside `enum Error`.
+#[test]
+fn one_name_can_mean_several_things() {
+    let found = project(&[
+        (
+            "src/lib.rs",
+            "mod update;\nuse update::update;\nuse thiserror::Error;\npub enum Error { Gone }\n",
+        ),
+        ("src/update.rs", "pub fn update() {}\n"),
+    ]);
+    assert_eq!(found.find("src/lib.rs", "update"), "src/update.rs src/update.rs#update");
+    assert_eq!(found.find("src/lib.rs", "update::update"), "src/update.rs#update");
+    assert_eq!(found.find("src/lib.rs", "Error::Gone"), "src/lib.rs#Error+");
+}
+
+#[test]
+fn variants_can_come_into_a_function() {
+    let found = project(&[(
+        "src/lib.rs",
+        "enum Kind { Small }\nfn f() {\n    use Kind::*;\n    Small;\n    gone();\n}\n",
+    )]);
+    assert_eq!(found.find_in("src/lib.rs", 2, "Small"), "src/lib.rs#Kind+");
+    assert_eq!(found.find_in("src/lib.rs", 2, "gone"), "-");
+}
+
+/// Of one name for two systems, the first stands for both in one file. In two files,
+/// nobody knows which one it is.
+#[test]
+fn a_name_can_stand_for_two_systems() {
+    let found = project(&[
+        (
+            "src/lib.rs",
+            "mod a;\nmod b;\n#[cfg(unix)]\nuse a::Lock;\n#[cfg(windows)]\nuse b::Lock;\n#[cfg(unix)]\nfn run() {}\n#[cfg(windows)]\nfn run() {}\n",
+        ),
+        ("src/a.rs", "pub struct Lock;\n"),
+        ("src/b.rs", "pub struct Lock;\n"),
+    ]);
+    let find = |path| found.crates.find("src/lib.rs", 0, path).unwrap();
+    assert_eq!(find("Lock").items.len(), 2);
+    assert_eq!(find("Lock").type_itself(), None);
+    assert_eq!(find("run").items.len(), 2);
+    assert!(find("run").value().is_some());
+}
+
+/// Without a path, a macro counts below its module, and beside it with `#[macro_use]`.
+#[test]
+fn a_macro_counts_where_the_compiler_sees_it() {
+    let found = project(&[
+        ("src/lib.rs", "#[macro_use]\nmod all;\nmod own;\nmod b;\n"),
+        ("src/all.rs", "macro_rules! warn { () => {} }\n"),
+        ("src/own.rs", "macro_rules! writeln { () => {} }\nmod below;\n"),
+        ("src/own/below.rs", ""),
+        ("src/b.rs", ""),
+    ]);
+    let is_seen = |file, name| found.crates.macro_named(file, name).is_some();
+    assert!(is_seen("src/b.rs", "warn") && is_seen("src/own/below.rs", "warn"));
+    assert!(is_seen("src/own.rs", "writeln") && is_seen("src/own/below.rs", "writeln"));
+    assert!(!is_seen("src/b.rs", "writeln"));
+}
+
+#[test]
+fn super_in_a_module_of_a_file_is_that_file() {
+    let found = project(&[(
+        "src/lib.rs",
+        "fn up() {}\nmod tests {\n    fn f() { super::up() }\n    use super::up as down;\n}\n",
+    )]);
+    assert_eq!(found.find_in("src/lib.rs", 3, "super::up"), "src/lib.rs#up");
+    assert_eq!(found.find_in("src/lib.rs", 3, "down"), "src/lib.rs#up");
+}
+
 /// Two modules that take everything from each other.
 #[test]
 fn a_circle_ends() {
@@ -235,7 +307,7 @@ fn a_type_has_members_in_many_places() {
         ("src/lib.rs", "mod a;\nmod b;\nuse a::Store;\nimpl Store { pub fn far() {} }\n"),
         (
             "src/a.rs",
-            "use crate::b::{Area, Other};\npub struct Store { size: u8 }\nimpl Store { pub fn new() {} fn twice() {} }\nimpl Area for Store { fn area() {} fn new() {} }\nimpl Clone for Store { fn clone() {} }\nenum Kind { Small }\nimpl Other for Kind {}\n",
+            "use crate::b::{Area, Other};\npub struct Store { size: u8 }\nimpl Store { pub fn new() {} fn twice() {} }\nimpl Area for Store { fn area() {} fn new() {} }\nimpl Clone for Store { fn clone() {} }\nenum Kind { Small }\nimpl Other for Kind {}\ntype Short = self::Store;\nimpl Store { #[cfg(unix)] fn system() {} #[cfg(windows)] fn system() {} }\n",
         ),
         (
             "src/b.rs",
@@ -253,7 +325,8 @@ fn a_type_has_members_in_many_places() {
         members.iter().map(|one| place(one.id)).collect::<Vec<_>>().join(" ")
     };
     for (of_type, name, expected) in [
-        ("Store", "size", "src/a.rs:2"),
+        // Only `field` gives fields.
+        ("Store", "size", ""),
         ("Store", "far", "src/lib.rs:4"),
         ("Store", "new", "src/a.rs:3"),
         ("Store", "twice", "src/a.rs:3"),
@@ -266,9 +339,12 @@ fn a_type_has_members_in_many_places() {
         ("Kind", "other", "src/b.rs:3"),
         ("Area", "area", "src/b.rs:2"),
         ("Area", "shape", "src/b.rs:1"),
+        ("Short", "new", "src/a.rs:3"),
+        ("Store", "system", "src/a.rs:9"),
     ] {
         assert_eq!(members(of_type, name), expected, "{of_type}::{name}");
     }
+    assert!(found.crates.field(id("Store"), "size").is_some());
     assert_eq!(found.crates.type_of_body("src/lib.rs", 1), Some(id("Store")));
 }
 

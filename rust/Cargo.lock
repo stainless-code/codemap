@@ -456,6 +456,7 @@ name = "codemap_index"
 version = "0.0.0"
 dependencies = [
  "codemap_clones",
+ "codemap_crates",
  "codemap_css",
  "codemap_db",
  "codemap_disk",
@@ -541,6 +542,7 @@ dependencies = [
 name = "codemap_modules"
 version = "0.0.0"
 dependencies = [
+ "codemap_crates",
  "codemap_db",
  "codemap_disk",
  "codemap_glob",
@@ -565,6 +567,7 @@ dependencies = [
 name = "codemap_names"
 version = "0.0.0"
 dependencies = [
+ "codemap_crates",
  "codemap_db",
  "codemap_text",
  "indexmap",

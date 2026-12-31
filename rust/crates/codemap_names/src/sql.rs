@@ -25,6 +25,11 @@ impl Chosen {
     }
 }
 
+/// Files of a language whose calls and bases aren't followed with those of JavaScript
+/// and Python: nobody does, or `rust.rs`.
+pub(crate) const FOLLOWED_ELSEWHERE: &str =
+    "(SELECT path FROM other_language_files WHERE language <> 'python')";
+
 /// Reads columns without copying texts that are already known.
 pub(crate) trait Columns {
     fn text(&self, column: usize) -> rusqlite::Result<&str>;

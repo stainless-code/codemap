@@ -38,7 +38,7 @@ const LANGUAGES: [Language; 3] = [
         is_followed: true,
         is_moved: true,
     },
-    Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: false, is_moved: false },
+    Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: true, is_moved: false },
 ];
 
 /// How many files there are of each language: `2,943 Python files`.

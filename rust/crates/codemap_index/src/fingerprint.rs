@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
+use codemap_crates::Crates;
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, Modules, Project, PythonModules, ResolverInputs, Rule,
-    Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, Language, Modules, PYTHON, Project, PythonModules, RUST,
+    ResolverInputs, Rule, RustModules, Settings, Tsconfig,
 };
 use codemap_project::config;
 use codemap_project::{Config, Previews};
@@ -39,36 +40,71 @@ fn without_inputs(config: &Config, commit: &str) -> Fingerprint {
     with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
 }
 
+/// The languages beside JavaScript whose imports are followed, as far as the settings
+/// ask for them.
+#[derive(Default)]
+pub(crate) struct Languages {
+    pub(crate) python: Option<Arc<PythonProject>>,
+    pub(crate) rust: Option<Arc<RustModules>>,
+}
+
+impl Languages {
+    pub(crate) fn new(config: &Config, inputs: &ResolverInputs) -> Self {
+        Self::with(config, |language| inputs.manifests_of(language).to_vec())
+    }
+
+    /// For whoever has no list of the manifests. Finding them reads all folders.
+    pub(crate) fn find(config: &Config) -> Self {
+        Self::with(config, |language| manifests_of(config, language))
+    }
+
+    fn with(config: &Config, manifests_of: impl Fn(&'static Language) -> Vec<String>) -> Self {
+        let Previews { python, rust, .. } = config.previews;
+        let python = python.then(|| {
+            let modules = PythonModules::new(&config.root, &manifests_of(&PYTHON));
+            Arc::new(PythonProject::new(config.root.clone(), Arc::new(modules)))
+        });
+        let rust = rust.then(|| Arc::new(RustModules::new(&config.root, &manifests_of(&RUST))));
+        Self { python, rust }
+    }
+
+    /// Once the imports are resolved.
+    pub(crate) fn crates(&self) -> Option<&Crates> {
+        Some(&**self.rust.as_ref()?.crates()?)
+    }
+
+    pub(crate) fn add_to(&self, mut modules: Modules) -> Modules {
+        if let Some(python) = &self.python {
+            modules = modules.with_language(Arc::clone(&python.modules) as _);
+        }
+        if let Some(rust) = &self.rust {
+            modules = modules.with_language(Arc::clone(rust) as _);
+        }
+        modules
+    }
+}
+
 /// To ask where an import leads, by the settings of the project.
 pub fn modules(config: &Config) -> Modules {
-    modules_with(config, python_of(config).as_ref())
+    Languages::find(config).add_to(Modules::new(&config.root, tsconfig(config)))
 }
 
-pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>) -> Modules {
-    Modules::new(&config.root, tsconfig(config))
-        .with_python(python.map(|python| Arc::clone(&python.modules)))
-}
-
-/// For whoever has no list of the manifests. Finding them reads all folders.
-pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
-    if config.previews.python { python(config, &python_manifests(config)) } else { None }
+/// Files such as `pyproject.toml`, which say where modules are.
+fn manifests_of(config: &Config, language: &'static Language) -> Vec<String> {
+    with_settings(config, |settings| {
+        codemap_modules::find_manifests_of(&settings.project, language)
+    })
 }
 
 /// Files that say where the packages of Python are. Finding them reads all folders.
 pub fn python_manifests(config: &Config) -> Vec<String> {
-    with_settings(config, |settings| codemap_modules::find_python_manifests(&settings.project))
+    manifests_of(config, &PYTHON)
 }
 
 /// To ask where a full name of Python leads. Nothing without the setting.
 pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
-    python_of(config).map(|python| Arc::clone(&python.modules))
-}
-
-/// Nothing without the setting. `manifests` are those of Python.
-pub(crate) fn python(config: &Config, manifests: &[String]) -> Option<Arc<PythonProject>> {
-    let modules =
-        config.previews.python.then(|| Arc::new(PythonModules::new(&config.root, manifests)))?;
-    Some(Arc::new(PythonProject::new(config.root.clone(), modules)))
+    let python = Languages::find(config).python;
+    python.map(|python| Arc::clone(&python.modules))
 }
 
 /// `manifests` are those of the project if somebody has already looked.
@@ -86,16 +122,18 @@ pub(crate) fn read(
 }
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
+    let Previews { python, go, rust } = config.previews;
+    let followed: Vec<&'static Language> =
+        [(python, &PYTHON), (rust, &RUST)].iter().filter(|one| one.0).map(|one| one.1).collect();
     let project = Project {
         root: &config.root,
         tsconfig: &tsconfig(config),
         exclude_dir_names: &config.exclude_dir_names,
         exclude_tracked_dir_names: &config.exclude_tracked_dir_names,
-        python: config.previews.python,
+        languages: &followed,
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let Previews { python, go, rust } = config.previews;
     let languages: Vec<&str> = python
         .then_some(codemap_python::LANGUAGE)
         .into_iter()

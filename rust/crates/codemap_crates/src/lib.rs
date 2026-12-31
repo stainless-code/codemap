@@ -15,6 +15,7 @@ use rustc_hash::FxHashSet;
 
 use members::Members;
 use packages::Packages;
+pub use packages::what_counts;
 pub use rows::Kind;
 use rows::{Item, Name, Sources};
 use tree::Tree;
@@ -26,6 +27,7 @@ pub struct Crates {
     sources: Sources,
     tree: Tree,
     members: Members,
+    said: String,
 }
 
 /// What a path leads to.
@@ -38,7 +40,40 @@ pub struct Found<'a> {
     /// a file.
     pub module: Option<&'a str>,
     /// The names behind the item: `new` of `Store::new`.
-    pub rest: usize,
+    pub rest: Vec<&'a str>,
+}
+
+impl<'a> Found<'a> {
+    /// Under `#[cfg(…)]`, there can be one for each system. In one file, the first one
+    /// stands for all. In several, nobody knows which one it is.
+    fn of_kind(&self, is_wanted: impl Fn(Kind) -> bool) -> Option<Declared<'a>> {
+        let mut found = self.items.iter().filter(|item| is_wanted(item.kind));
+        let first = found.next()?;
+        found.all(|other| other.file == first.file).then_some(*first)
+    }
+
+    /// The type or the trait, also if names are left behind it.
+    pub fn owner(&self) -> Option<Declared<'a>> {
+        self.of_kind(|kind| matches!(kind, Kind::Type | Kind::Alias | Kind::Trait))
+    }
+
+    pub fn type_itself(&self) -> Option<Declared<'a>> {
+        self.owner().filter(|_| self.rest.is_empty())
+    }
+
+    pub fn trait_itself(&self) -> Option<Declared<'a>> {
+        self.of_kind(|kind| kind == Kind::Trait).filter(|_| self.rest.is_empty())
+    }
+
+    /// A function or a constant. `Pair` of `struct Pair(u8);` is one, too.
+    pub fn value(&self) -> Option<Declared<'a>> {
+        let value = self.of_kind(|kind| kind == Kind::Value);
+        value.or_else(|| self.of_kind(|kind| kind == Kind::Type)).filter(|_| self.rest.is_empty())
+    }
+
+    pub fn macro_itself(&self) -> Option<Declared<'a>> {
+        self.of_kind(|kind| kind == Kind::Macro).filter(|_| self.rest.is_empty())
+    }
 }
 
 /// `symbols.id` with its file.
@@ -67,7 +102,7 @@ struct Step {
     items: Vec<(usize, Item)>,
     modules: Vec<usize>,
     /// Names behind the items: `Small` for `use Kind::Small`.
-    rest: usize,
+    rest: Vec<Name>,
     /// It leads to a package from elsewhere.
     is_outside: bool,
 }
@@ -77,10 +112,15 @@ impl Step {
         self.items.is_empty() && self.modules.is_empty() && !self.is_outside
     }
 
+    /// What stands first has the name. `use thiserror::Error` beside `enum Error` is a
+    /// macro.
     fn add(&mut self, other: Self) {
-        self.items.extend(other.items);
+        if self.items.is_empty() {
+            (self.items, self.rest) = (other.items, other.rest);
+        } else if other.rest.is_empty() && self.rest.is_empty() {
+            self.items.extend(other.items);
+        }
         self.modules.extend(other.modules);
-        self.rest = self.rest.max(other.rest);
         self.is_outside |= other.is_outside;
     }
 }
@@ -109,12 +149,20 @@ impl Crates {
         let packages = Packages::read(root, manifests);
         for package in &packages.0 {
             sources.names.add(&package.library);
-            package.names.keys().for_each(|name| drop(sources.names.add(name)));
+            for name in package.names.keys() {
+                sources.names.add(name);
+            }
         }
         let tree = Tree::build(&sources, &packages);
-        let mut found = Self { packages, sources, tree, members: Members::default() };
+        let said = sources.as_text();
+        let mut found = Self { packages, sources, tree, members: Members::default(), said };
         found.members = Members::of(&found);
         Ok(found)
+    }
+
+    /// All that decides where a path leads, as a short text to compare.
+    pub fn said(&self) -> &str {
+        &self.said
     }
 
     /// What `path` means in a file, `a::b::C`. `scope` is the innermost one around it.
@@ -135,24 +183,39 @@ impl Crates {
         while let Some(scope) = next {
             let Some(here) = self.sources.scopes[file].get(scope as usize) else { break };
             if let Some(space) = here.space {
-                return self.in_file(file, space, path);
+                return self.in_space(space, path);
+            }
+            if path[0] == self.sources.own_type {
+                // `Self::new()` in an `impl`, whatever is around it.
+                if let Some(own) = self.type_of(file, scope) {
+                    return Ok(Found {
+                        items: vec![own],
+                        module: None,
+                        rest: self.texts(&path[1..]),
+                    });
+                }
             }
             // A function can declare others, and take names only for itself.
             let items = self.sources.items_in.get(&(file, scope)).into_iter().flatten();
             let items = items.filter(|(name, _)| *name == path[0]);
             let items: Vec<Declared> = items.map(|(_, item)| self.declared(file, *item)).collect();
             if !items.is_empty() {
-                return Ok(Found { items, module: None, rest: path.len() - 1 });
+                return Ok(Found { items, module: None, rest: self.texts(&path[1..]) });
             }
-            let uses = self.sources.uses_in.get(&(file, scope)).into_iter().flatten();
-            let uses = uses.filter(|(local, _)| *local == path[0]).map(|(_, one)| one);
-            let found = uses.map(|one| self.in_file(file, file, &[&one.path, &path[1..]].concat()));
+            let all = self.sources.uses_in.get(&(file, scope)).into_iter().flatten();
+            let uses = all.clone().filter(|(local, _)| *local == path[0]).map(|(_, one)| one);
+            let found = uses.map(|one| self.in_space(file, &[&one.path, &path[1..]].concat()));
             if let Some(found) = found.reduce(Result::or) {
                 return found;
             }
+            let stars = all.filter(|(local, _)| self.sources.names.text(*local) == "*");
+            let found = stars.map(|(_, one)| self.in_space(file, &[&one.path, path].concat()));
+            if let Some(found) = found.filter_map(Result::ok).find(|found| self.is_there(found)) {
+                return Ok(found);
+            }
             next = here.parent;
         }
-        self.in_file(file, file, path)
+        self.in_space(file, path)
     }
 
     /// The file that declares the last name of an import, wherever in the file the
@@ -182,23 +245,46 @@ impl Crates {
         }
     }
 
+    /// The macro that counts in a file without a path: `macro_rules!` does so from its
+    /// line on in its module and all below, and with `#[macro_use]` in what follows.
+    pub fn macro_named(&self, file: &str, name: &str) -> Option<Declared<'_>> {
+        let own = self.sources.file(file)?;
+        let macros = self.sources.macros.get(&self.sources.names.find(name))?;
+        let counts = |(from, _): &&(usize, Item)| {
+            let mut modules = self.tree.of_space[*from].iter();
+            *from == own || modules.any(|&module| self.has_macros_of(own, module))
+        };
+        macros.iter().find(counts).map(|&(file, item)| self.declared(file, item))
+    }
+
+    fn has_macros_of(&self, file: usize, module: usize) -> bool {
+        let mut top = module;
+        while let Some(parent) =
+            self.tree.modules[top].parent.filter(|_| self.tree.modules[top].has_macro_use)
+        {
+            top = parent;
+        }
+        let above =
+            |module: usize| std::iter::successors(Some(module), |&at| self.tree.modules[at].parent);
+        self.tree.of_space[file].iter().any(|&own| above(own).any(|at| at == top))
+    }
+
     fn declared(&self, file: usize, item: Item) -> Declared<'_> {
         Declared { file: &self.sources.files[file], id: item.id, kind: item.kind }
     }
 
-    /// `self` and `super` begin at the file, whatever module of it `space` is.
-    fn in_file<'a>(
-        &'a self,
-        file: usize,
-        space: usize,
-        path: &[Name],
-    ) -> Result<Found<'a>, Outside<'a>> {
-        let first = self.sources.names.text(path[0]);
-        let from_file = matches!(first, "self" | "super" | "crate" | "$crate");
-        let start = if from_file { file } else { space };
+    /// Whether a type has what the path asks for: `use Kind::*` brings only its variants.
+    fn is_there(&self, found: &Found) -> bool {
+        let Some(first) = found.rest.first() else { return true };
+        let name = self.sources.names.find(first);
+        found.owner().is_some_and(|owner| self.has_own_member(owner.id, name))
+    }
+
+    /// `self` and `super` are those of the module that `space` is.
+    fn in_space(&self, space: usize, path: &[Name]) -> Result<Found<'_>, Outside<'_>> {
         let mut missing = None;
         // One file can be a module of several crates. They agree nearly always.
-        for &module in &self.tree.of_space[start] {
+        for &module in &self.tree.of_space[space] {
             match self.walk(module, path, &mut Open::default()) {
                 Ok(found) => return Ok(found),
                 Err(other) => missing = missing.or(Some(other)),
@@ -228,7 +314,7 @@ impl Crates {
             }
         }
         let module = step.modules.first().map(|&module| self.path_of(module));
-        Ok(Found { items, module, rest: step.rest })
+        Ok(Found { items, module, rest: self.texts(&step.rest) })
     }
 
     /// Goes along a path as far as modules go. If nothing is there, it also gives the
@@ -262,14 +348,14 @@ impl Crates {
             if next.is_empty() {
                 // `Store::new`: only linking knows what a type has.
                 if !here.items.is_empty() {
-                    let rest = path.len() - nth;
+                    let rest = path[nth..].to_vec();
                     return (Step { modules: Vec::new(), rest, ..here }, None);
                 }
                 let last = here.modules.first().copied();
                 return (Step { is_outside: here.is_outside, ..Step::default() }, last);
             }
             if next.modules.is_empty() {
-                next.rest += path.len() - nth - 1;
+                next.rest.extend(&path[nth + 1..]);
                 return (next, None);
             }
             here = next;
@@ -280,27 +366,35 @@ impl Crates {
     /// What a module has under a name, or takes from others.
     fn named_in(&self, module: usize, name: Name, open: &mut Open) -> Step {
         let mut found = Step::default();
-        if !open.insert((module, name)) {
-            return found;
-        }
         let own = &self.tree.modules[module];
         let space = &self.sources.spaces[own.space];
         found.modules.extend(own.children.get(&name).into_iter().flatten());
         let items = space.items.get(&name).into_iter().flatten();
         found.items.extend(items.map(|item| (space.file, *item)));
+        // `use update::update` begins with the module of its own name.
+        if !open.insert((module, name)) {
+            return found;
+        }
         for one in space.uses.get(&name).into_iter().flatten() {
             found.add(self.taken(module, &one.path, open));
         }
         // `crate::warn`: the macros that a crate offers stand at its top.
         if own.parent.is_none() {
-            let exported = self.sources.exported_macros.iter().filter(|(own, ..)| *own == name);
-            let of_crate = exported.filter(|(_, file, _)| self.is_in_crate(*file, own.root));
-            found.items.extend(of_crate.map(|(_, file, item)| (*file, *item)));
+            // Another macro may add the `#[macro_export]`: without it, nobody could name
+            // one like this.
+            let macros = self.sources.macros.get(&name).into_iter().flatten();
+            found.items.extend(macros.filter(|(file, _)| self.is_in_crate(*file, own.root)));
         }
         if found.is_empty() {
             for star in &space.stars {
-                for from in self.taken(module, &star.path, open).modules {
+                let all = self.taken(module, &star.path, open);
+                for from in all.modules {
                     found.add(self.named_in(from, name, open));
+                }
+                // `use Kind::*` brings the variants.
+                let has_it = |item: &Item| self.has_own_member(item.id, name);
+                if let Some(of) = all.items.into_iter().find(|(_, item)| has_it(item)) {
+                    found.add(Step { items: vec![of], rest: vec![name], ..Step::default() });
                 }
             }
         }
@@ -308,12 +402,16 @@ impl Crates {
         found
     }
 
-    /// What a `use` in this module brings.
+    /// What a `use` in this module brings. In the index, its path begins at the file.
     fn taken(&self, module: usize, path: &[Name], open: &mut Open) -> Step {
         let first = self.sources.names.text(path[0]);
-        let from_file = matches!(first, "self" | "super" | "crate" | "$crate");
+        let from_file = matches!(first, "self" | "super");
         let start = if from_file { self.file_module(module) } else { module };
         self.steps(start, path, open).0
+    }
+
+    fn texts(&self, names: &[Name]) -> Vec<&str> {
+        names.iter().map(|name| self.sources.names.text(*name)).collect()
     }
 
     /// The module of the whole file around one that is written in it.

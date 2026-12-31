@@ -221,6 +221,9 @@ impl<'a> Walk<'a> {
         self.block(|walk| {
             // What a function around it has is none of its business.
             let outer = std::mem::take(&mut walk.locals);
+            let own = params.as_ref().and_then(|list| list.self_param()?.ty());
+            let is_pinned = own.is_some_and(|own| walk.text_of(&own).contains("Pin<"));
+            let is_pinned = std::mem::replace(&mut walk.is_pinned, is_pinned);
             walk.push(kind, Some(name), Some(symbol), lines);
             if is_method {
                 walk.locals.push(("self", Local::Variable));
@@ -237,6 +240,7 @@ impl<'a> Walk<'a> {
             facts.cognitive = around.complexity.cognitive;
             facts.nesting = around.complexity.deepest;
             walk.locals = outer;
+            walk.is_pinned = is_pinned;
         });
     }
 

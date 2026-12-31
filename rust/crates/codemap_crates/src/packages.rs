@@ -197,3 +197,29 @@ pub(crate) fn join(folder: &str, path: &str) -> String {
     }
     parts.join("/")
 }
+
+/// What of a manifest decides where paths lead, as a text to compare. A new version of
+/// a dependency doesn't.
+pub fn what_counts(_: &str, text: &str) -> String {
+    let Ok(content) = text.parse::<Table>() else { return String::new() };
+    let mut lines = Vec::new();
+    let mut add = |place: &str, name: &str, value: &Value| {
+        let of_place = ["path", "package", "workspace"].iter().filter_map(|key| value.get(key));
+        lines.push(format!("{place} {name} {:?}", of_place.collect::<Vec<_>>()));
+    };
+    for (name, value) in dependencies_of(&content) {
+        add("dependency", name, value);
+    }
+    let of_workspace = content.get("workspace").and_then(|one| one.get("dependencies"));
+    let patches = content.get("patch").and_then(Value::as_table).into_iter();
+    let lists = of_workspace.into_iter().chain(patches.flat_map(Table::values));
+    for (name, value) in lists.filter_map(Value::as_table).flatten() {
+        add("shared", name, value);
+    }
+    let package = content.get("package");
+    let of_package = ["name", "build", "workspace"].iter().map(|key| package?.get(key));
+    let targets = ["lib"].iter().chain(&TARGETS).map(|key| content.get(*key));
+    lines.extend(of_package.chain(targets).map(|value| format!("{value:?}")));
+    lines.push(content.contains_key("workspace").to_string());
+    lines.join("\n")
+}

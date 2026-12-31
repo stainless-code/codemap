@@ -51,6 +51,8 @@ pub(crate) struct Walk<'a> {
     pub(crate) named_paths: FxHashSet<String>,
     /// Left of a `=`
     pub(crate) is_write: bool,
+    /// In a function with `self: Pin<&mut Self>`.
+    pub(crate) is_pinned: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -66,6 +68,7 @@ impl<'a> Walk<'a> {
             macros: 0,
             named_paths: FxHashSet::default(),
             is_write: false,
+            is_pinned: false,
         };
         walk.push("module", None, None, (1, lines.count()));
         walk

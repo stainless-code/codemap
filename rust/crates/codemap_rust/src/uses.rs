@@ -117,15 +117,18 @@ impl<'a> Walk<'a> {
     pub(crate) fn module_file(&mut self, item: &ast::Module, name: &'a str, at: TextRange) {
         self.attributes(item.syntax(), None);
         let name = [&self.modules, &[name][..]].concat().join("::");
+        let has_macros = self.has_attribute(item.syntax(), "macro_use");
+        let first = if has_macros { "#[macro_use] " } else { "" };
         // `#[cfg_attr(unix, path = "unix.rs")]`: another file on other systems.
         let attributes = attributes_of(item.syntax());
         let paths: Vec<_> = attributes
             .iter()
             .filter_map(|(one, is_conditional)| Some((self.path_in(one)?, *is_conditional)))
             .collect();
-        let sources = paths.iter().map(|(path, _)| format!("#[path = \"{path}\"] mod {name}"));
+        let sources =
+            paths.iter().map(|(path, _)| format!("{first}#[path = \"{path}\"] mod {name}"));
         let is_usual = paths.iter().all(|(_, is_conditional)| *is_conditional);
-        let usual = is_usual.then(|| format!("mod {name}"));
+        let usual = is_usual.then(|| format!("{first}mod {name}"));
         let line = self.columns(at).0.line;
         let imports: Vec<_> = sources
             .chain(usual)

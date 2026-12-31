@@ -65,7 +65,7 @@ impl Given {
             tsconfig: &self.tsconfig(),
             exclude_dir_names: &self.exclude_dir_names,
             exclude_tracked_dir_names: &self.exclude_tracked_dir_names,
-            python: false,
+            languages: &[],
         };
         let boundaries: Vec<_> = self.boundaries.iter().map(GivenBoundary::borrowed).collect();
         let rules: Vec<_> = self.rules.iter().map(GivenRule::borrowed).collect();

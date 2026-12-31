@@ -14,6 +14,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+codemap_crates.workspace = true
 codemap_db.workspace = true
 codemap_text.workspace = true
 indexmap.workspace = true

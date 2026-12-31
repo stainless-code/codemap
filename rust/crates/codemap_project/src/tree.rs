@@ -8,7 +8,7 @@ use codemap_text::{DENO_CONFIGS, is_python_manifest, js};
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::config::Config;
+use crate::config::{Config, Previews};
 use crate::files::globs_of;
 use crate::{DiskSpelling, git, paths};
 
@@ -236,9 +236,9 @@ fn find_manifests(
     let mut manifests: Vec<String> = Vec::new();
     let of_git = with_packages(&config.exclude_tracked_dir_names);
     for (paths, excluded, is_ignored) in [(files, &of_git, false), (ignored, &excluded, true)] {
-        for path in paths.iter().filter(|path| may_be_manifest(path, config.previews.python)) {
+        for path in paths.iter().filter(|path| may_be_manifest(path, config.previews)) {
             let path = spell(path);
-            if is_manifest(&path, config.previews.python)
+            if is_manifest(&path, config.previews)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
                 && !(is_ignored && is_in_cache(&path))
@@ -262,10 +262,10 @@ fn find_manifests(
         let names = if config.previews.python {
             "**/*"
         } else {
-            "**/{package.json,tsconfig.json,deno.json,deno.jsonc}"
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,Cargo.toml}"
         };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
-        found.retain(|path| is_manifest(path, config.previews.python));
+        found.retain(|path| is_manifest(path, config.previews));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
         let found = found.iter().map(|path| format!("{folder}{path}"));
@@ -276,16 +276,19 @@ fn find_manifests(
     manifests
 }
 
+const RUST_MANIFEST: &str = "Cargo.toml";
 const MANIFESTS: [&str; 4] = ["package.json", "tsconfig.json", DENO_CONFIGS[0], DENO_CONFIGS[1]];
 
-fn is_manifest(path: &str, python: bool) -> bool {
-    path.rsplit('/').next().is_some_and(|name| MANIFESTS.contains(&name))
-        || python && is_python_manifest(path)
+fn is_manifest(path: &str, previews: Previews) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    MANIFESTS.contains(&name)
+        || previews.python && is_python_manifest(path)
+        || previews.rust && name == RUST_MANIFEST
 }
 
 /// Git may spell the name differently than the disk.
-fn may_be_manifest(path: &str, python: bool) -> bool {
-    if python && is_python_manifest(&path.to_ascii_lowercase()) {
+fn may_be_manifest(path: &str, previews: Previews) -> bool {
+    if previews.python && is_python_manifest(&path.to_ascii_lowercase()) {
         return true;
     }
     let path = path.as_bytes();
@@ -293,4 +296,5 @@ fn may_be_manifest(path: &str, python: bool) -> bool {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)
     };
     MANIFESTS.iter().any(|name| ends_with(name.as_bytes()))
+        || previews.rust && ends_with(RUST_MANIFEST.as_bytes())
 }
