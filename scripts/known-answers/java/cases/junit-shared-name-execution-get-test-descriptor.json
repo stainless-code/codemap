@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls `Execution.getTestDescriptor` (junit-platform-testkit/src/main/java/org/junit/platform/testkit/engine/Execution.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Execution.getTestDescriptor",
+      "--in",
+      "junit-platform-testkit/src/main/java/org/junit/platform/testkit/engine/Execution.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/AutoCloseTests.java#AutoCloseTests.findExecution",
+    "jupiter-tests/src/test/java/org/junit/jupiter/engine/extension/TimeoutExtensionTests.java#TimeoutExtensionTests.findExecution"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

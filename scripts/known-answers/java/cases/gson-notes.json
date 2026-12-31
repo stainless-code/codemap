@@ -1,0 +1,38 @@
+{
+  "kind": "text",
+  "question": "On which lines of Java files does a comment say `TODO`, followed by a colon, a space or a name in brackets?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_number AS line_start FROM markers WHERE kind = 'TODO' AND file_path LIKE '%.java'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/main/java/com/google/gson/Gson.java:1128",
+    "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java:274",
+    "gson/src/main/java/com/google/gson/internal/ConstructorConstructor.java:275",
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java:187",
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java:335",
+    "gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java:86",
+    "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java:480",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonAdapterAnnotationTypeAdapterFactory.java:90",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonAdapterAnnotationTypeAdapterFactory.java:93",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java:125",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeWriter.java:64",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:684",
+    "gson/src/test/java/com/google/gson/GsonBuilderTest.java:270",
+    "gson/src/test/java/com/google/gson/functional/DefaultTypeAdaptersTest.java:856",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:159",
+    "gson/src/test/java/com/google/gson/functional/JavaTimeTest.java:228",
+    "gson/src/test/java/com/google/gson/functional/JavaTimeTest.java:248",
+    "gson/src/test/java/com/google/gson/functional/ObjectTest.java:730",
+    "gson/src/test/java/com/google/gson/reflect/TypeTokenTest.java:164",
+    "test-shrinker/src/main/java/com/example/Main.java:317",
+    "test-shrinker/src/test/java/com/google/gson/it/ShrinkingIT.java:225"
+  ],
+  "found": "grep, and all of them read: each is in a comment",
+  "with_tests": true
+}

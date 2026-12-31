@@ -1,6 +1,7 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
 mod enum_member;
+mod go;
 pub(crate) mod groups;
 mod member;
 pub(crate) mod notes;
@@ -192,6 +193,18 @@ pub struct Summary {
     /// How many of these only name a type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uses_as_type: Option<usize>,
+}
+
+/// What calls the targets although no code of the project names them.
+fn called_by_itself(
+    db: &Connection,
+    project: Option<&Config>,
+    targets: &[i64],
+    callers: &mut CallerWalk,
+) -> Result<Option<String>, Problem> {
+    go::add_texts(db, project, targets, callers)?;
+    let by_python = python::calls_by_itself(db, targets)?;
+    Ok(by_python.or(go::called_from_outside(db, targets)?))
 }
 
 /// Who calls or uses the target, what it calls, and what is behind that.
@@ -526,7 +539,7 @@ fn check_with_gaps(
         found.gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
     }
     let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
-    found.gaps.extend(python::calls_by_itself(db, &target_ids)?);
+    found.gaps.extend(called_by_itself(db, project, &target_ids, callers)?);
     if !rows.is_empty() {
         found.gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
     }

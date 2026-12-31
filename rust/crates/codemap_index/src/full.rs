@@ -22,6 +22,7 @@ use crate::commit::CommitToIndex;
 use crate::files::read_files;
 use crate::part::Part;
 use crate::phases::Phase;
+use crate::projects::Projects;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
 use crate::{Line, after_now, copies, coverage, fingerprint, now, rules, settings};
@@ -220,17 +221,17 @@ impl<'a> Run<'a> {
     fn write(self, db: &Connection, session: &mut Session) -> Result<Indexed, Problem> {
         codemap_db::drop_index(db)?;
         codemap_db::create_tables(db)?;
-        let python = fingerprint::python(self.config, &self.inputs.python_manifests);
+        let projects =
+            Projects::new(self.config, |language| self.inputs.manifests_of(language).to_vec());
         let mut store = FileStore::new(db)?;
-        let files =
-            read_files(db, self.config, &self.paths, python.as_ref(), session, |_, rows| {
-                rows.map_or(Ok(()), |rows| store.add(rows))
-            })?;
+        let files = read_files(db, self.config, &self.paths, &projects, session, |_, rows| {
+            rows.map_or(Ok(()), |rows| store.add(rows))
+        })?;
         drop(store);
         files.warn_unreadable(session);
         let tsconfig = fingerprint::tsconfig(self.config);
-        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved)
-            .with_python(python.map(|python| Arc::clone(&python.modules)));
+        let modules = Modules::of_commit(&self.config.root, tsconfig, self.moved);
+        let modules = projects.known_to(modules);
         // Before the lookup indexes, which would have to follow each change.
         session.phases.enter(Phase::Insert);
         modules.resolve_imports(db)?;

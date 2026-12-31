@@ -14,7 +14,9 @@ CREATE TABLE IF NOT EXISTS files (
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line INTEGER NOT NULL,
       column INTEGER NOT NULL,
-      message TEXT NOT NULL
+      message TEXT NOT NULL,
+      -- Where the part ends that can't be read, if the rest of the file is known.
+      line_end INTEGER
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_parse_errors_file ON parse_errors(file_path);
 
@@ -128,7 +130,8 @@ CREATE TABLE IF NOT EXISTS files (
       -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
       -- resolved literal import(). Composite PK keeps one row per pair and
       -- static edges insert first, so they win collisions (INSERT OR IGNORE).
-      kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic')),
+      -- 'package' for two files of one package in Go, which need no import.
+      kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic', 'package')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;
 
@@ -262,7 +265,8 @@ CREATE TABLE IF NOT EXISTS files (
       is_shorthand INTEGER NOT NULL DEFAULT 0,
       unindexed_scope_local_id INTEGER,
       is_qualifier INTEGER NOT NULL DEFAULT 0,
-      taken_members TEXT
+      taken_members TEXT,
+      receiver_type TEXT
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS bindings (
@@ -354,7 +358,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK (kind IN (
-        'path','program-path','word','mock','setup','alias','condition','unknown'
+        'path','program-path','word','mock','module','setup','alias','condition','unknown'
       )),
       name TEXT,
       target TEXT NOT NULL,
@@ -944,16 +948,16 @@ built_in(path) AS (
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS
-    SELECT path, language FROM files WHERE language IN ('python','go','rust');
+    SELECT path, language FROM files WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
     -- Every question asks for them, and most projects have none.
     CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
-    WHERE language IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
 
     -- Nobody follows their imports and names yet, so what they use is unknown. The
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust') AND language <> 'python';
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go');
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue');

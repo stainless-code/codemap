@@ -1,0 +1,36 @@
+{
+  "kind": "callers",
+  "question": "Who calls `AutoCloseables.closeQuietly` (src/main/java/org/apache/commons/lang3/AutoCloseables.java) or passes it on as `Type::method`, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AutoCloseables.closeQuietly",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/AutoCloseables.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/AutoCloseables.java#AutoCloseables.closeQuietly",
+    "src/main/java/org/apache/commons/lang3/AutoCloseables.java#AutoCloseables.closeQuietlySuppress",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_closesResource",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_iterable_closesAllResources",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_iterable_null_doesNotThrow",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_iterable_swallowsExceptions",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_null_doesNotThrow",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_swallowsException",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_withConsumer_exceptionDeliveredToConsumer",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_withConsumer_null_doesNotThrow",
+    "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_withNullConsumer_swallowsException"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

@@ -5,7 +5,7 @@ FROM steps step
 CROSS JOIN json_each(step.value, '$.ids') id
 CROSS JOIN bindings b ON b.resolved_symbol_id = id.value
 CROSS JOIN "references" r ON r.id = b.reference_id
-WHERE r.kind IN ('value', 'jsx') AND r.is_write = 0
+WHERE r.kind <> 'type' AND r.is_write = 0
   AND NOT EXISTS (
     SELECT 1 FROM calls c
     WHERE c.file_path = r.file_path AND c.line_start = r.line_start

@@ -26,19 +26,25 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
+import GO_VARIANTS from "../crates/codemap_index/tests/updates/go.json";
+import { goSteps, isGo } from "./go-steps";
 import { isPython, pythonSteps } from "./python-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time. A project with Python gets edits in Python. UPDATES=<n>
-compares only after n updates, for large projects. KEEP=<folder> keeps the state
-before and after a step that went wrong. ONLY=<regex> takes only the steps with
-such a name.`;
+step takes little time, and "small-go" is the same in Go. A project gets the
+steps for the language that most of its files have. UPDATES=<n> compares only
+after n updates, for large projects. KEEP=<folder> keeps the state before and
+after a step that went wrong. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
-const isSmall = given === "small";
+const VARIANTS = {
+  small: WORKSPACE_VARIANTS,
+  "small-go": GO_VARIANTS as Record<string, string[]>,
+}[given];
+const isSmall = VARIANTS !== undefined;
 if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
 const PROGRAM = resolve(
   program ?? join(import.meta.dirname, "../target/fast/codemap"),
@@ -84,7 +90,7 @@ const git = (...args: string[]) =>
 
 if (isSmall) {
   mkdirSync(root);
-  for (const [path, [text]] of Object.entries(WORKSPACE_VARIANTS)) {
+  for (const [path, [text]] of Object.entries(VARIANTS)) {
     write(path, text!);
   }
   git("init", "-q");
@@ -99,13 +105,21 @@ if (isSmall) {
   git("commit", "-q", "-m", "first");
 }
 
+const isScript = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter((path) => path !== "" && existsSync(at(path)));
-const hasPython = files().some(isPython);
-const isCode = (path: string) =>
-  hasPython ? isPython(path) : /\.[cm]?[jt]sx?$/.test(path);
+const LANGUAGES = [
+  { isCode: isScript, again: ["again.ts", "export const again = 1;\n"] },
+  { isCode: isGo, preview: "go", again: ["again.go", "package again\n"] },
+  { isCode: isPython, preview: "python", again: ["again.py", "again = 1\n"] },
+];
+const count = ({ isCode }: { isCode: (path: string) => boolean }) =>
+  files().filter(isCode).length;
+const { isCode, preview, again } = LANGUAGES.reduce((best, language) =>
+  count(language) > count(best) ? language : best,
+);
 const codeFiles = () => files().filter(isCode);
 const pathTo = (from: string, to: string) => {
   const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
@@ -149,7 +163,7 @@ const STEPS: Record<string, () => string> = {
   },
   "add a line at the top": () => {
     const path = pick(codeFiles());
-    write(path, `${hasPython ? "#" : "//"} a note\n${read(path)}`);
+    write(path, `${preview === "python" ? "#" : "//"} a note\n${read(path)}`);
     return path;
   },
   "take the content of another file": () => {
@@ -166,7 +180,7 @@ const STEPS: Record<string, () => string> = {
     const path = pick(files());
     const other = join(
       dirname(pick(files())),
-      `moved${made++}-${path.split("/").at(-1)}`,
+      `moved${made++}_${path.split("/").at(-1)}`,
     );
     mkdirSync(dirname(at(other)), { recursive: true });
     renameSync(at(path), at(other));
@@ -426,25 +440,26 @@ ${next(2) === 0 ? `${name}.${one}();\n` : ""}`;
     return path;
   },
 };
-const PYTHON_STEPS = pythonSteps({
-  files,
-  has: (path) => existsSync(at(path)),
-  read,
-  write,
-  move: (from, to) => {
-    mkdirSync(dirname(at(to)), { recursive: true });
-    // `price.py` becomes `price/__init__.py`.
-    renameSync(at(from), at(to));
-  },
-  remove: (path) => rmSync(at(path)),
-  next,
-});
-Object.assign(STEPS, hasPython ? PYTHON_STEPS : TYPESCRIPT_STEPS);
+const has = (path: string) => existsSync(at(path));
+const remove = (path: string) => rmSync(at(path));
+const move = (from: string, to: string) => {
+  mkdirSync(dirname(at(to)), { recursive: true });
+  // `price.py` becomes `price/__init__.py`.
+  renameSync(at(from), at(to));
+};
+const stepsOfLanguage = () => {
+  if (preview === "go")
+    return goSteps({ next, pick, read, write, files, remove, exists: has });
+  if (preview === "python")
+    return pythonSteps({ files, has, read, write, move, remove, next });
+  return TYPESCRIPT_STEPS;
+};
+Object.assign(STEPS, stepsOfLanguage());
 if (isSmall) {
   STEPS["take another variant"] = () => {
-    const path = pick(Object.keys(WORKSPACE_VARIANTS));
-    const variant = next(WORKSPACE_VARIANTS[path]!.length);
-    write(path, WORKSPACE_VARIANTS[path]![variant]!);
+    const path = pick(Object.keys(VARIANTS));
+    const variant = next(VARIANTS[path]!.length);
+    write(path, VARIANTS[path]![variant]!);
     return `${path} ${variant}`;
   };
   const others = Object.keys(STEPS);
@@ -456,7 +471,11 @@ if (isSmall) {
     "add or delete an export with an everyday name",
     "hand on a module",
     "use a module that is handed on",
-  ]) {
+    "add or delete a name that many have",
+    "use a name of the same package",
+    "import a package and use it",
+    "move a definition to another file of the package",
+  ].filter((name) => name in STEPS)) {
     for (let more = 0; more < 5; more++)
       STEPS[`${name} ${more}`] = STEPS[name]!;
   }
@@ -546,7 +565,7 @@ for (const name of ["updated", "new"]) {
   const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
   writeFileSync(
     join(stateOf(name), "config.json"),
-    JSON.stringify({ clones, python: hasPython }),
+    JSON.stringify({ clones, ...(preview && { [preview]: true }) }),
   );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
@@ -561,7 +580,7 @@ try {
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
       // The edit before may have deleted the last one.
       if (codeFiles().length === 0) {
-        write(hasPython ? "again.py" : "again.ts", "again = 1;\n");
+        write(again[0]!, again[1]!);
       }
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);

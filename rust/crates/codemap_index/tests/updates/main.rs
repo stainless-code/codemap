@@ -2,6 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
+mod go;
 mod new_names;
 mod rows;
 mod worktrees;
@@ -38,6 +39,11 @@ fn python() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("python.json")).unwrap()
 }
 
+/// Files at level 1 beside scripts with the same names, some with a mistake.
+fn java() -> BTreeMap<String, Vec<String>> {
+    serde_json::from_str(include_str!("java.json")).unwrap()
+}
+
 type Variants = fn() -> BTreeMap<String, Vec<String>>;
 
 #[derive(Clone, Copy, Debug)]
@@ -60,7 +66,9 @@ struct Project {
 impl Project {
     fn empty() -> Self {
         // So few that there are copies in files this small.
-        Self::with_settings(r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#)
+        Self::with_settings(
+            r#"{"python":true,"moreLanguages":true,"clones":{"enabled":true,"minTokens":4}}"#,
+        )
     }
 
     fn with_settings(settings: &str) -> Self {
@@ -186,7 +194,7 @@ fn each_at_once<T: Send>(items: impl IntoIterator<Item = T>, check: impl Fn(T) +
 fn a_single_file_is_edited() {
     const CHANGES: usize = 24;
     let mut parts = Vec::new();
-    for variants in [variants, python] {
+    for variants in [variants, python, java] {
         for (path, texts) in variants() {
             let walk = walk(texts.len());
             for start in (0..walk.len() - 1).step_by(CHANGES) {
@@ -243,6 +251,11 @@ fn files_are_edited_and_deleted_at_random() {
 #[test]
 fn files_of_python_are_edited_and_deleted_at_random() {
     each_at_once(0..8, |seed| edit_at_random(python, seed, WAYS[seed as usize % 2]));
+}
+
+#[test]
+fn files_of_java_are_edited_and_deleted_at_random() {
+    each_at_once(0..8, |seed| edit_at_random(java, seed, WAYS[seed as usize % 2]));
 }
 
 fn edit_at_random(variants: Variants, seed: u32, way: Way) {

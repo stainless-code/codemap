@@ -1,26 +1,42 @@
 # codemap_go
 
-Reads Go files: what they declare, call and import. This is [level 1](../../../docs/plans/rust.md#levels-of-a-language). Where an import leads and what a name means in other files comes with level 2.
+Reads Go files: what they declare, call and import, and which files of the project that needs. Together with `codemap_names`, this is [level 2](../../../docs/plans/rust.md#levels-of-a-language).
 
 ```rust
 if is_go(path) {
-    let Extracted { failure, clone_tokens, markers } = extract(source, path, &mut rows, wants_clone_tokens, &packages);
+    let Extracted { failure, clone_tokens, markers } = extract(source, path, &mut rows, add_file, wants_clone_tokens, &packages);
 }
 ```
 
-`packages` answers the one question about the rest of the project that decides what a row says: which name a package has, because `import "example.com/go-store"` can bring the name `store`. Only `codemap_index` calls this crate, through [`languages.rs`](../codemap_index/src/languages.rs).
+`packages` answers what one file can't know: the name of a package (`import "example.com/go-store"` can bring the name `store`), and which files declare a name. Only `codemap_index` calls this crate, through [`languages.rs`](../codemap_index/src/languages.rs).
 
 **A preview.** Go files are only read with `"go": true` in the config. The setting isn't documented until version 1, so a project without it keeps its index as it is.
 
-**Until level 2,** nobody follows the imports and names of these files. `impact`, `affected` and the recipes about imports say so, and the lists of unused things leave Go out.
+## Who does what for level 2
+
+- **`codemap_modules/src/go.rs`** knows the folder of a package: `go.mod`, `go.work`, `replace`, the longest name of a module wins. Nobody runs `go`, and nothing is downloaded.
+- **`codemap_index/src/go.rs`** knows which files declare a name, and which unchanged files have to be read again after an edit.
+- **This crate** writes one row in `imports` for each file whose names the file uses, and rows in `dependencies`: `package` for files of one package that use each other's names, because nobody writes an import for them. `values.rs` writes the way to the object of a call.
+- **`codemap_names`** walks that way to a type and its method (`calls/go.rs`), and finds who implements an interface (`implementers.rs`).
+- **`codemap_impact/src/go_types.rs`** goes from a method to those of the interfaces that its type fits. Their callers count as "may run another".
+
+**When nobody knows the type of the object, a call has no target.** It never gets one because the name fits. `impact` lists it as possible. What stays open: methods of an interface without a name (`x.(interface{ Close() error })`), what a generic function of another package gives (`slices.MaxFunc`), and types that embed one of another project, whose methods can't be known.
+
+**A function for each system,** `open` in `open_unix.go` and `open_windows.go`: a call leads to the first by path. `impact` and the list of functions without a caller treat all of them as one.
+
+**`//go:embed`** is a row in `dynamic_imports` with a pattern, like `import.meta.glob`: the file uses all files that fit, and `affected` and `impact` know it.
+
+**A method that only a text names,** `{{.Title}}` in a template or `MethodByName("Title")`: `impact` reads the texts of the project when somebody asks, and lists the lines as uses on an object that nobody knows.
+
+**A method that Go or a package calls** through an interface of its own, such as `String` or `ServeHTTP`: `go_interface_methods.sql` in `codemap_impact` has the names, and `impact` says so.
 
 ## What a row means in Go
 
 - **Symbols:** `function`, `method` with its type as `parent_name`, `struct`, `interface`, `type`, `const`, `var`, and `property` for a field. A function in a variable, `var run = func() {}`, is a function.
 - **`is_exported`** is a name with a capital letter. `exports` has those of the package, not methods and fields.
 - **Imports** have the path as it is written. `import _ "x"` is a `side-effect`. `import_specifiers` has one row for each name that the file uses of a package: `Get` for `http.Get`.
-- **References** are the names of the package and of others. Variables of a function are its own business and left out.
-- **Calls** have the name as it is written, `s.pool.Get`. `receiver_type` has the way to the object, as far as the file says it, such as `store.New()#0.pool`: linking needs it to find the method. `string(x)` makes a value of another type and is no call.
+- **References** are the names of the package and of others. Variables of a function are its own business and left out. A member that nobody calls there has its `receiver_type`, too: `h.list` in `handle("/", h.list)` is a use of the method.
+- **Calls** have the name as it is written, `s.pool.Get`. `receiver_type` has the way to the object, as far as the file says it: `store.New()#0.pool`, or `:*store.Pool` for a known type. What has no name outside of the function, such as the `struct` of a test table, is taken apart here. `string(x)` makes a value of another type and is no call.
 - **Tests:** what `go test` runs: `TestAdd`, but not `Testify`, benchmarks, fuzz tests, examples, and the parts that they start with `t.Run("name", …)`. `t.Skip()` counts as skipped, below an `if` as conditional.
 - **What the file does when it runs:** `runtime_markers` has `main`, `throw` for `panic(…)`, `console` for `fmt.Println` and the like, `process-env` for `os.Getenv("HOME")`, and `debugger` for `runtime.Breakpoint()`.
 - **Notes** such as `TODO:` and `FIXME(anna):` count only in comments.
@@ -60,4 +76,34 @@ bun crates/codemap_go/judge/compare.ts target/fast/codemap <folder>…   # needs
 bun run known-answers --program rust/target/fast/codemap --data scripts/known-answers/go
 ```
 
-`judge/` compares declarations, parameters, imports and calls with what Go's own parser says about a project, and once more with one mistake in each file.
+`judge/compare.ts` compares declarations, parameters, imports and calls with what Go's own parser says about a project, and once more with one mistake in each file.
+
+### Links, compared with the type checker
+
+```bash
+cd scripts/known-answers/go/judge && go build -o /tmp/judge .
+/tmp/judge <project> <project> darwin,linux,windows,freebsd | sort -u > facts.jsonl
+bun rust/crates/codemap_go/judge/links.ts rust/target/fast/codemap <project> facts.jsonl
+```
+
+Set `GOPATH`, `GOCACHE` and `GOFLAGS=-mod=mod` to folders of your own before: the judge loads the modules of the project. It doesn't run its code. For a project with several `go.mod`, run it once for each and put the lines together. With a `go.work`, give it `work` as the last argument, and one system at a time.
+
+- **An own function** is one that stands in a file which the judge has loaded: functions, methods, and methods of interfaces with a name. Calls of functions in variables only count if codemap links them to a wrong place.
+- **Left out:** files that no build loads (other systems, tags and modules than those asked for), and calls of an own method in a line where the same name is called twice and one of them is linked.
+- **A call through an interface** has the interface's method as its target, for both. Which type it runs isn't compared, but who fits the interface is.
+
+31 December 2026, with the systems above, and the build tags of each project:
+
+|                    | Calls of own functions |  Right | Links that are wrong | Types that fit an interface |
+| ------------------ | ---------------------: | -----: | -------------------: | --------------------------: |
+| fsnotify           |                    707 | 99.9 % |                    0 |                      4 of 4 |
+| gin                |                  3,818 | 98.9 % |                    0 |           87 of 89, 2 wrong |
+| fzf                |                  3,875 | 99.9 % |                    0 |                      9 of 9 |
+| etcd               |                 27,870 | 99.6 % |                    0 |                  618 of 622 |
+| opentelemetry-go   |                125,895 | 99.9 % |                    0 |                  541 of 544 |
+| cli (never seen)   |                 33,184 | 99.9 % |                    0 |                  491 of 522 |
+| caddy (never seen) |                 10,838 | 99.7 % |                    0 |                  668 of 672 |
+
+The two wrong ones in gin are a type and an interface that exclude each other by a build tag. In OpenTelemetry, the judge sees each of its modules alone, so types that fit an interface of another module aren't in the table.
+
+**Next:** `unimported-exports` and `unreached-files` leave Go out and say so. Methods that nobody calls are in no list. `move` and `rename` don't know Go.

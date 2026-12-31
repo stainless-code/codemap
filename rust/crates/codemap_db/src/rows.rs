@@ -35,7 +35,7 @@ macro_rules! tables {
 tables! {
     Files = "files", "path, content_hash, size, line_count, language, last_modified, \
         indexed_at, has_side_effects";
-    ParseErrors = "parse_errors", "file_path, line, column, message";
+    ParseErrors = "parse_errors", "file_path, line, column, message, line_end";
     Markers = "markers", "file_path, line_number, kind, content, column_start, column_end";
     Suppressions = "suppressions", "file_path, line_number, recipe_id";
     CssVariables = "css_variables", "file_path, name, value, scope, line_number";
@@ -46,7 +46,9 @@ tables! {
         cognitive_complexity, name_line, name_column_start, name_column_end, scope_local_id, \
         body_line_count, param_count, nesting_depth, return_type, is_async, is_generator, \
         body_hash, class_scope_id, value_type, object_path";
-    Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end";
+    Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end, \
+        resolved_path";
+    Dependencies = "dependencies", "from_path, to_path, kind";
     ImportSpecifiers = "import_specifiers", "file_path, import_id, source, line, column_start, \
         column_end, imported_name, imported_line, imported_column, local_name, kind, \
         is_type_only, specifier_column_start, specifier_column_end";
@@ -54,7 +56,7 @@ tables! {
         owner_symbol_name";
     References = "references", "file, name, line_start, column_start, column_end, kind, \
         scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, \
-        is_qualifier, taken_members";
+        is_qualifier, taken_members, receiver_type";
     FileMetrics = "file_metrics", "file_path, total_lines, code_lines, blank_lines, \
         comment_lines, let_count, const_count, var_count, function_count, arrow_count, \
         class_count, interface_count, export_count";
