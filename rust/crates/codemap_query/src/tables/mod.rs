@@ -108,7 +108,7 @@ fn fill_file_mentions(
         uncertain::add_name_mentions(db, config, &modules, files)?;
         db.execute_batch(
             "INSERT INTO temp.file_mentions
-             SELECT path, named_in, line_start, is_note FROM temp.name_mentions
+             SELECT path, named_in, line_start, is_note, 0 FROM temp.name_mentions
              WHERE path GLOB '*.py*' AND path IN (SELECT path FROM temp.unlinked_files)",
         )?;
     }

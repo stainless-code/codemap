@@ -92,10 +92,15 @@ pub fn lost_imports(db: &Connection, modules: &Modules) -> rusqlite::Result<Vec<
     }
     let mut exports = db.prepare("SELECT name FROM exports WHERE file_path = ?")?;
     let mut offered: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
+    // Many files import the same path, and looking through all files takes time.
+    let mut folders: FxHashMap<&str, bool> = FxHashMap::default();
     let mut found = Vec::new();
     for Asked { file, source, line, name } in &asked {
         let Some(name) = name else { continue };
-        let candidates: Vec<&str> = match meant_by(file, source, modules, &own, &files) {
+        let mut names_a_folder =
+            || *folders.entry(source).or_insert_with(|| names_a_folder(source, &files));
+        let candidates: Vec<&str> = match meant_by(file, source, modules, &own, &mut names_a_folder)
+        {
             None => continue,
             Some(Meant::End(end)) => {
                 let last = end.rsplit('/').next().unwrap_or(end);
@@ -113,15 +118,12 @@ pub fn lost_imports(db: &Connection, modules: &Modules) -> rusqlite::Result<Vec<
             }
         };
         for path in candidates {
-            let names = match offered.get(path) {
-                Some(names) => names,
-                None => {
-                    let names = exports.query_map([path], |row| row.get(0))?;
-                    offered.entry(path).or_insert(names.collect::<Result<_, _>>()?)
-                }
-            };
+            if !offered.contains_key(path) {
+                let names = exports.query_map([path], |row| row.get(0))?;
+                offered.insert(path, names.collect::<Result<_, _>>()?);
+            }
             let taken: Vec<&String> =
-                names.iter().filter(|offered| name == "*" || *offered == name).collect();
+                offered[path].iter().filter(|offered| name == "*" || *offered == name).collect();
             if taken.is_empty() {
                 continue;
             }
@@ -145,7 +147,7 @@ fn meant_by<'a>(
     source: &'a str,
     modules: &Modules,
     own: &'a FxHashMap<String, String>,
-    files: &[String],
+    names_a_folder: &mut impl FnMut() -> bool,
 ) -> Option<Meant<'a>> {
     if source.starts_with('.') {
         let path = source.split('?').next().unwrap_or(source);
@@ -156,11 +158,9 @@ fn meant_by<'a>(
         let package = package_name(source);
         if let Some(folder) = own.get(package) {
             let end = imported_path(source[package.len()..].trim_start_matches('/'));
-            return Some(Meant::Package(folder, end)).filter(|_| folder != ".");
+            return (folder != ".").then_some(Meant::Package(folder, end));
         }
-        let is_alias =
-            modules.has_alias_into_project(file, source) || names_a_folder(source, files);
-        if !is_alias {
+        if !names_a_folder() && !modules.has_alias_into_project(file, source) {
             return None;
         }
     }

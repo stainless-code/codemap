@@ -943,9 +943,10 @@
             "args": ["no-callers", "--json"],
             "is": {
               "code": 0,
-              "out": "[{\"name\":\"put\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"used\":\"no\",\"why\":\"no_use_found\",\"seen_at\":null,\"coverage_pct\":null,\"is_entry_file\":0,\"entry_rule\":null},{\"name\":\"App\",\"file_path\":\"src/ui.tsx\",\"line_start\":3,\"used\":\"no\",\"why\":\"no_use_found\",\"seen_at\":null,\"coverage_pct\":null,\"is_entry_file\":0,\"entry_rule\":null}]\n",
-              "err": "@codemap/actions [{\"type\":\"review-uses\",\"auto_fixable\":false,\"description\":\"No call or read of this exported function was found. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it. `is_entry_file` = 1: something loads the file without an import; `entry_rule` says whether a built-in rule or the `entryFiles` setting knows that.\"}]\nNo coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
-            }
+              "out": "[{\"name\":\"put\",\"file_path\":\"src/store.ts\",\"line_start\":3,\"used\":\"no\",\"why\":\"no_use_found\",\"seen_at\":null,\"coverage_pct\":null}]\n",
+              "err": "@codemap/actions [{\"type\":\"review-uses\",\"auto_fixable\":false,\"description\":\"No call or read of this exported function was found, and `why` says what was. With `used` = `possibly` or `unknown`, look at `seen_at` before you remove it. `coverage_pct` 0 means that the measured tests never ran it, null that coverage was not measured for it.\"}]\nNo coverage data is loaded, so coverage is not measured in this answer (null or left out). Run the tests with coverage, then `codemap ingest-coverage <coverage-final.json|lcov.info>`.\n"
+            },
+            "also_says": "@codemap/left-out {\"count\":1,\"why\":{\"file_not_imported\":1},\"show_with\":\"include_uncertain=1\"}"
           }
         ]
       },

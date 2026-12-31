@@ -35,7 +35,7 @@ const REASONS: [(&str, &str); 12] = [
         "called_on_unknown_object",
         "that a call names which leads nowhere, or an object of which nobody knows the class",
     ),
-    ("default_export", "that are the default export of a file which nobody imports"),
+    ("file_not_imported", "in files that nobody imports, which `unreached-files` may list"),
     ("handed_on", "whose whole module the code hands on"),
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),

@@ -45,6 +45,14 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - features that are on > { recipe: "unimported-exports", params: { path_prefix: "none/" } } is empty without a message, and its gate passes: A path that leads nowhere looks at no code, so the gate fails and names it. `rust/apps/codemap/tests/wrong_paths.rs` holds the new answer.
 
+### src/application/module-object-uses.test.ts
+
+- the message about modules that are handed on > counts the exports that nothing takes by name: `query` says how many rows are left out and why, for every reason and in one form (`@codemap/left-out`). `include_uncertain=1` lists the rows, and `seen_at` names each place. `rust/apps/codemap/tests/how_sure.rs` holds the new answer.
+- the message about modules that are handed on > asks for the same rows as the list: The same.
+- the message about modules that are handed on > names the exports of one file, however many they are: The same.
+- the message about modules that are handed on > counts each export once, at its first place: The same.
+- the message about modules that are handed on > counts only functions without a call for the list of functions: The same.
+
 ### src/application/object-function-calls.test.ts
 
 - a call of a function in a const object > may be one: a second const in a block: A block has a scope of its own, so `api.save()` outside of it certainly means the first `api`.

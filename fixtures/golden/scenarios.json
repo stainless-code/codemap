@@ -578,15 +578,25 @@
     },
     {
       "id": "unimported-exports",
-      "prompt": "Exports with no direct importer (orphanHelper)",
+      "prompt": "Exports that nothing uses",
       "recipe": "unimported-exports"
+    },
+    {
+      "id": "unimported-exports-uncertain",
+      "prompt": "What may use an export of a file that nobody imports?",
+      "recipe": "unimported-exports",
+      "params": {
+        "path_prefix": "src/orphan",
+        "include_uncertain": true
+      }
     },
     {
       "id": "unimported-exports-public-api",
       "prompt": "Which exports that nothing imports does a package export?",
       "recipe": "unimported-exports",
       "params": {
-        "path_prefix": "packages/kit/src/tokens"
+        "path_prefix": "packages/kit/src/tokens",
+        "include_uncertain": true
       }
     },
     {
@@ -594,7 +604,8 @@
       "prompt": "Are the exports of a story marked?",
       "recipe": "unimported-exports",
       "params": {
-        "path_prefix": "packages/kit/src/Button"
+        "path_prefix": "packages/kit/src/Button",
+        "include_uncertain": true
       }
     },
     {

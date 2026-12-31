@@ -70,6 +70,18 @@ passed_on AS MATERIALIZED (
         )
     )
 ),
+-- Nobody imports them. What loads such a file by its name can read all of it,
+-- except that a test tool reads nothing.
+unread_files AS MATERIALIZED (
+  SELECT f.path FROM files f
+  WHERE NOT EXISTS (
+      SELECT 1 FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
+    )
+    AND NOT EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
+    -- `import("./types")` in a comment of JavaScript is no import to `dependencies`.
+    AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
+    AND f.path NOT IN (SELECT path FROM other_languages)
+),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
 -- `place` is where nobody can tell which names are read.
 reads(path, name, reader, place) AS (
@@ -153,6 +165,11 @@ reads(path, name, reader, place) AS (
   SELECT path, '*', 'entry file', NULL FROM entry_files
   WHERE path NOT IN (SELECT path FROM other_languages)
   UNION
+  SELECT e.file_path, '*', 'unread file', e.file_path || ':' || MIN(e.line_start)
+  FROM exports e
+  WHERE e.is_re_export = 1 AND e.file_path IN (SELECT path FROM unread_files)
+  GROUP BY e.file_path
+  UNION
   SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r
   CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = r.name
@@ -231,7 +248,8 @@ outside_readers AS MATERIALIZED (
 ),
 -- With one MIN, SQLite takes the other column from the same row.
 unclear_readers AS MATERIALIZED (
-  SELECT id, reader, MIN((reader = 'whole object') || place), place
+  SELECT id, reader,
+    MIN(CASE reader WHEN 'component' THEN 1 WHEN 'whole object' THEN 2 ELSE 3 END || place), place
   FROM read_exports
   WHERE place IS NOT NULL
   GROUP BY id
@@ -242,7 +260,15 @@ computed_paths AS MATERIALIZED (
   FROM dynamic_imports
   WHERE source_kind IN ('template', 'expression', 'pattern')
 ),
-marked AS (
+-- `import(path)`, and nobody knows the path.
+open_loads AS MATERIALIZED (
+  SELECT MIN(d.file_path || ':' || d.line_start) AS place
+  FROM dynamic_imports d
+  CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
+  WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
+    AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
+),
+marked AS MATERIALIZED (
   SELECT
     u.*,
     (
@@ -280,30 +306,40 @@ marked AS (
   LEFT JOIN unclear_readers h ON h.id = u.id
   LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name = u.name
 ),
-judged AS (
+judged AS MATERIALIZED (
   SELECT *,
     CASE
       WHEN uncertain = 'unknown' THEN uncertain_why
       WHEN NOT is_other_language AND exported_by IN ('public package', 'entry file')
       THEN 'called_from_outside'
       WHEN unclear_reader = 'component' THEN 'not_followed'
-      WHEN unclear_place IN (SELECT place FROM computed_paths) THEN 'loaded_by_computed_name'
-      WHEN unclear_place IS NOT NULL THEN 'handed_on'
+      WHEN unclear_reader = 'whole object'
+      THEN iif(unclear_place IN (SELECT place FROM computed_paths), 'loaded_by_computed_name', 'handed_on')
       WHEN uncertain IS NOT NULL THEN uncertain_why
-      WHEN is_default AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = file_path)
-      THEN 'default_export'
+      WHEN file_path IN (SELECT path FROM unread_files) THEN 'file_not_imported'
+      WHEN unclear_reader = 'unread file' THEN 'passed_on'
+      WHEN same_names > 2 AND is_re_export = 0 AND open_load IS NOT NULL THEN 'loaded_by_computed_name'
       WHEN own_use THEN 'only_in_own_file'
       ELSE 'no_use_found'
     END AS why
-  FROM marked
+  FROM (
+    SELECT marked.*, open_loads.place AS open_load,
+      -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
+      COUNT(*) OVER (
+        PARTITION BY name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
+      ) AS same_names
+    FROM marked CROSS JOIN open_loads
+  )
 ),
-ranked AS (
+ranked AS MATERIALIZED (
   SELECT *,
-    CASE why
-      WHEN 'no_use_found' THEN 0
-      WHEN 'only_in_own_file' THEN 1
-      WHEN 'default_export' THEN 2
-      ELSE iif(uncertain_why = why AND uncertain = 'possibly', 2, 3)
+    CASE
+      WHEN why = 'no_use_found' THEN 0
+      WHEN why = 'only_in_own_file' THEN 1
+      WHEN why = uncertain_why THEN iif(uncertain = 'possibly', 2, 3)
+      WHEN why IN ('file_not_imported', 'passed_on') THEN 2
+      WHEN why = 'loaded_by_computed_name' AND unclear_reader IS NOT 'whole object' THEN 2
+      ELSE 3
     END AS rank
   FROM judged
 )
@@ -316,7 +352,8 @@ SELECT
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
     WHEN r.why = 'only_in_own_file' THEN r.file_path || ':' || r.own_use
-    WHEN r.why IN ('handed_on', 'loaded_by_computed_name', 'not_followed') THEN r.unclear_place
+    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 2 THEN r.open_load
+    WHEN r.why IN ('handed_on', 'loaded_by_computed_name', 'not_followed', 'passed_on') THEN r.unclear_place
   END AS seen_at,
   r.exported_by,
   r.is_default,

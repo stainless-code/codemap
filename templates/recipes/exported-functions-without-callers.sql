@@ -8,6 +8,18 @@ computed_paths AS MATERIALIZED (
   FROM dynamic_imports
   WHERE source_kind IN ('template', 'expression', 'pattern')
 ),
+-- Nobody imports them. What loads such a file by its name can read all of it,
+-- except that a test tool reads nothing.
+unread_files AS MATERIALIZED (
+  SELECT f.path FROM files f
+  WHERE NOT EXISTS (
+      SELECT 1 FROM dependencies d WHERE d.to_path = f.path AND d.from_path != f.path
+    )
+    AND NOT EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
+    -- `import("./types")` in a comment of JavaScript is no import to `dependencies`.
+    AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
+    AND f.language NOT IN ('python', 'go', 'rust')
+),
 -- What takes a function from its module without a call. Where nobody can tell
 -- which one, `why` says so.
 taken(module, name, why, place) AS MATERIALIZED (
@@ -37,15 +49,51 @@ taken(module, name, why, place) AS MATERIALIZED (
   FROM framework_entry_files
   -- In Python, whoever starts a file reads none of its names.
   WHERE path NOT IN (SELECT path FROM files WHERE language IN ('python', 'go', 'rust'))
+  UNION
+  SELECT e.file_path, '*', 'file_not_imported',
+    e.file_path || ':' || MIN(iif(e.is_re_export = 1, e.line_start, NULL))
+  FROM exports e
+  WHERE e.file_path IN (SELECT path FROM unread_files)
+  GROUP BY e.file_path
+),
+-- `import * as x` and `export { x }`, or `export * as x from`
+whole_modules(file_path, name, module) AS MATERIALIZED (
+  SELECT e.file_path, e.name, i.resolved_path
+  FROM import_specifiers s
+  JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
+  JOIN exports e ON e.file_path = s.file_path
+   AND COALESCE(e.re_export_imported_name, e.name) = s.local_name
+  WHERE s.kind = 'namespace'
+  UNION ALL
+  SELECT file_path, name, re_export_resolved_path
+  FROM exports
+  WHERE is_re_export = 1 AND name != '*'
+    AND re_export_imported_name IS NULL AND re_export_resolved_path IS NOT NULL
 ),
 taken_from_module(file_path, name, why, place) AS MATERIALIZED (
-  SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why, t.place
+  SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why,
+    iif(t.why = 'file_not_imported', NULL, t.place)
   FROM taken t
   CROSS JOIN exports e ON e.file_path = t.module AND t.name IN (e.name, '*')
   UNION
-  SELECT c.to_file, c.to_name, t.why, t.place
+  SELECT c.to_file, c.to_name, iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
   FROM taken t
   CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
+  UNION
+  SELECT o.file_path, COALESCE(o.re_export_imported_name, o.name),
+    iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
+  FROM taken t
+  CROSS JOIN whole_modules w ON w.file_path = t.module AND t.name IN (w.name, '*')
+  CROSS JOIN exports o ON o.file_path = w.module
+  WHERE t.why IS NOT NULL
+),
+-- `import(path)`, and nobody knows the path.
+open_loads AS MATERIALIZED (
+  SELECT MIN(d.file_path || ':' || d.line_start) AS place
+  FROM dynamic_imports d
+  CROSS JOIN files f ON f.path = d.file_path AND f.language NOT IN ('python', 'go', 'rust')
+  WHERE d.source_kind = 'expression' AND d.resolved_path IS NULL
+    AND (d.file_path, d.line_start) NOT IN (SELECT file_path, line_start FROM module_object_uses)
 ),
 -- A call of a name that leads nowhere.
 open_calls AS MATERIALIZED (
@@ -54,7 +102,7 @@ open_calls AS MATERIALIZED (
   WHERE callee_resolution_kind = 'unresolved' AND provenance IS NOT 'creates'
   GROUP BY callee_name
 ),
-uncalled AS (
+uncalled AS MATERIALIZED (
   SELECT
     s.id, s.name, s.file_path, s.line_start, s.is_default_export,
     u.used AS uncertain,
@@ -68,7 +116,9 @@ uncalled AS (
           WHEN 'called_from_outside' THEN '1'
           WHEN 'not_followed' THEN '2'
           WHEN 'loaded_by_computed_name' THEN '3'
-          ELSE '4'
+          WHEN 'handed_on' THEN '4'
+          WHEN 'file_not_imported' THEN '5'
+          ELSE '6'
         END || t.why || ' ' || ifnull(t.place, '')
       )
       FROM taken_from_module t
@@ -121,6 +171,7 @@ uncalled AS (
         AND NOT EXISTS (
           SELECT 1 FROM exports e
           WHERE e.file_path = r.file_path
+            AND e.file_path = s.file_path
             AND e.is_re_export = 0
             AND (
               (e.local_line = r.line_start
@@ -142,25 +193,33 @@ uncalled AS (
         AND t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name))
     )
 ),
-judged AS (
+judged AS MATERIALIZED (
   SELECT *,
     CASE
       WHEN uncertain = 'unknown' THEN uncertain_why
-      WHEN outside IS NOT NULL THEN substr(outside, 2, instr(outside, ' ') - 2)
+      WHEN outside < '5' THEN substr(outside, 2, instr(outside, ' ') - 2)
       WHEN uncertain IS NOT NULL THEN uncertain_why
       WHEN open_call IS NOT NULL THEN 'called_on_unknown_object'
-      WHEN is_default_export AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = file_path)
-      THEN 'default_export'
+      WHEN outside IS NOT NULL THEN substr(outside, 2, instr(outside, ' ') - 2)
+      WHEN same_names > 2 AND open_load IS NOT NULL THEN 'loaded_by_computed_name'
       ELSE 'no_use_found'
     END AS why
-  FROM uncalled
+  FROM (
+    SELECT uncalled.*, open_loads.place AS open_load,
+      -- `serve` in fifteen files `serve.ts` is there for something that knows the names.
+      COUNT(*) OVER (
+        PARTITION BY name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
+      ) AS same_names
+    FROM uncalled CROSS JOIN open_loads
+  )
 ),
-ranked AS (
+ranked AS MATERIALIZED (
   SELECT *,
     CASE
       WHEN why = 'no_use_found' THEN 0
-      WHEN why IN ('called_on_unknown_object', 'default_export') THEN 1
-      WHEN uncertain_why = why AND uncertain = 'possibly' THEN 1
+      WHEN why = uncertain_why THEN iif(uncertain = 'possibly', 1, 2)
+      WHEN why IN ('called_on_unknown_object', 'file_not_imported', 'passed_on') THEN 1
+      WHEN why = 'loaded_by_computed_name' AND outside IS NULL THEN 1
       ELSE 2
     END AS rank
   FROM judged
@@ -174,6 +233,7 @@ SELECT
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
     WHEN r.why = 'called_on_unknown_object' THEN r.open_call
+    WHEN r.why = 'loaded_by_computed_name' AND r.rank = 1 THEN r.open_load
     WHEN r.outside IS NOT NULL THEN nullif(substr(r.outside, instr(r.outside, ' ') + 1), '')
   END AS seen_at,
   r.coverage_pct
