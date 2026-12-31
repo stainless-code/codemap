@@ -141,6 +141,7 @@ pub(crate) fn apply(
         places: places.on_disk(&real, &index)?,
         emptied: places.emptied.iter().map(|folder| real.join(folder)).collect(),
         texts,
+        files: Vec::new(),
     };
     let late = make_all(&changes)?;
     if !late.is_empty() {

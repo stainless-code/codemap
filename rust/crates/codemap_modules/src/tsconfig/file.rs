@@ -41,6 +41,7 @@ pub(super) struct Options {
     pub(super) jsx: Option<Value>,
     pub(super) jsx_factory: Option<Value>,
     pub(super) jsx_fragment_factory: Option<Value>,
+    pub(super) jsx_import_source: Option<Value>,
     pub(super) react_namespace: Option<Value>,
     pub(super) no_unused_locals: Option<Value>,
 }
@@ -147,6 +148,7 @@ impl Options {
             jsx: option("jsx"),
             jsx_factory: option("jsxFactory"),
             jsx_fragment_factory: option("jsxFragmentFactory"),
+            jsx_import_source: option("jsxImportSource"),
             react_namespace: option("reactNamespace"),
             no_unused_locals: option("noUnusedLocals"),
         }
@@ -181,6 +183,7 @@ impl Options {
             jsx: self.jsx.or(base.jsx),
             jsx_factory: self.jsx_factory.or(base.jsx_factory),
             jsx_fragment_factory: self.jsx_fragment_factory.or(base.jsx_fragment_factory),
+            jsx_import_source: self.jsx_import_source.or(base.jsx_import_source),
             react_namespace: self.react_namespace.or(base.react_namespace),
             no_unused_locals: self.no_unused_locals.or(base.no_unused_locals),
         }

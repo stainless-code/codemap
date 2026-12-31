@@ -1,5 +1,6 @@
 Usage:
   codemap move <path> <new path> [--dry-run | --yes] [--commit <msg>] [--json]
+  codemap move <file>#<name>[,<name>] <other file> [--keep-export] [...]
 
 Gives a file or a folder a new place, and corrects every import that leads to it
 and every import in it. Each new name is written like the old one: relative or by
@@ -11,14 +12,22 @@ workflows and texts. It lists them by file and line, and imports that it can't
 correct too. With a folder, all files in it move, also images, but not what Git
 ignores. All paths in the answer are those after the move.
 
+With #<name>, only this declaration goes to the other file, which may be new. Its
+comments and imports come along, and everybody who imports it follows. Only in
+TypeScript and JavaScript. If the move would change what the code does, or if a
+place can't follow, nothing is written and the answer says why.
+
 Options:
   --dry-run       only say what would change
   --yes           do it without a question
   --commit <msg>  commit the files of the move, and nothing else. Refused if one of
                   them has uncommitted changes
+  --keep-export   the old file still exports the declaration, for others outside of
+                  the project and for places that can't follow
   --json          answer as JSON
 
 Examples:
   codemap move src/a.ts src/lib/a.ts
   codemap move src/a.ts src/lib/ --yes
   codemap move src/old src/new --yes --commit "move old to new"
+  codemap move src/a.ts#parsePrice src/price.ts
