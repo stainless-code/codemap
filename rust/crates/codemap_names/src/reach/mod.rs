@@ -1,9 +1,12 @@
 //! Which files have to be linked again after some others have changed.
 
+mod java;
+
 use codemap_db::rows::Rows;
 use rusqlite::{Connection, params_from_iter};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use self::java::ChangedTypes;
 use crate::index::{is_quoted_module, scripts_beside};
 use crate::sql::Chosen;
 use crate::surface::{FileChange, Names, Replacement};
@@ -23,6 +26,7 @@ pub struct Changes<'db> {
     quoted: Paths,
     /// What files in Go declared before, by the folder of their package.
     packages: FxHashMap<String, Paths>,
+    java: ChangedTypes,
 }
 
 /// The files whose names have to be linked again.
@@ -49,6 +53,7 @@ impl<'db> Changes<'db> {
             replaced: Vec::new(),
             quoted: Paths::default(),
             packages: FxHashMap::default(),
+            java: ChangedTypes::default(),
         }
     }
 
@@ -56,6 +61,7 @@ impl<'db> Changes<'db> {
     pub fn come_or_go(&mut self, path: &str) -> rusqlite::Result<()> {
         self.come_or_gone.insert(path.to_owned());
         add_names_of_package(self.db, path, &mut self.packages)?;
+        self.java.note(self.db, path)?;
         self.left_behind.extend(importers(self.db, std::iter::once(path.to_owned()).collect())?);
         self.quoted.extend(quoted_modules(self.db, &Chosen::only(std::iter::once(path)))?);
         Ok(())
@@ -65,6 +71,7 @@ impl<'db> Changes<'db> {
     /// symbol that is still the same for others.
     pub fn replace(&mut self, path: &str, rows: &Rows) -> rusqlite::Result<Vec<Option<i64>>> {
         self.quoted.extend(quoted_modules(self.db, &Chosen::only(std::iter::once(path)))?);
+        self.java.note(self.db, path)?;
         let mut replacement = Replacement::plan(self.db, path, rows)?;
         let kept = std::mem::take(&mut replacement.kept);
         self.replaced.push(replacement);
@@ -122,6 +129,9 @@ impl<'db> Changes<'db> {
         let users = users_in_go(db, &packages)?;
         modules.extend(users.iter().cloned());
         own.extend(users);
+        let java = self.java.find(db)?;
+        modules.extend(java.users.iter().cloned().chain(java.changed));
+        own.extend(java.users);
         let mut quoted = self.quoted;
         // It decides whose declarations a file sees.
         let has_package_moved = self.come_or_gone.iter().any(|path| path.ends_with("package.json"));

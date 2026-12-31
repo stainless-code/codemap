@@ -21,6 +21,12 @@ impl Way {
         Self { root: name.into(), is_type: true, steps: Vec::new() }
     }
 
+    /// A list of such values, by the format of [`Self::of_type`].
+    #[must_use]
+    pub fn listed(self) -> Self {
+        Self { root: json!({ "[]": self.root }), ..self }
+    }
+
     /// What a name of the file or of a scope around stands for: a function, a class, a
     /// variable.
     pub fn of_name(name: &str) -> Self {
@@ -39,6 +45,19 @@ impl Way {
     #[must_use]
     pub fn member(self, name: &str) -> Self {
         self.with(format!(".{name}").into())
+    }
+
+    /// One of a list.
+    #[must_use]
+    pub fn element(self) -> Self {
+        self.member("[]")
+    }
+
+    /// What a method gives that is called with so many arguments. Languages with overloads
+    /// say it in one step.
+    #[must_use]
+    pub fn method(self, name: &str, args: usize) -> Self {
+        self.member(&method_step(name, args))
     }
 
     /// What a call of it gives.
@@ -83,6 +102,11 @@ impl Way {
     }
 }
 
+/// `open(2)`
+pub fn method_step(name: &str, args: usize) -> String {
+    format!("{name}({args})")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +120,8 @@ mod tests {
             (store().promised(), r#"[{"type":"store.Store"},"promise"]"#),
             (Way::of_name("open").called().awaited(), r#"["open",[],"await"]"#),
             (Way::of_own(3, false).member("repo"), r#"[{"this":3},".repo"]"#),
+            (store().listed().element(), r#"[{"type":{"[]":"store.Store"}},".[]"]"#),
+            (Way::of_name("open(0)").method("put", 2), r#"["open(0)",".put(2)"]"#),
             (Way::of_own(3, true), r#"[{"this":3,"isStatic":true}]"#),
         ];
         for (way, json) in written {

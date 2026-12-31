@@ -19,10 +19,18 @@
   },
   "unit": "functions",
   "answer": [
-    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/DefaultClasspathScanner.java#DefaultClasspathScanner.findClassesForUri",
-    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java#ModuleReferenceClassScanner.scan",
-    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/SearchPathUtils.java#SearchPathUtils.isClassOrSourceFile"
+    [
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/DefaultClasspathScanner.java#DefaultClasspathScanner.findClassesForUri",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/DefaultClasspathScanner.java:135"
+    ],
+    [
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java#ModuleReferenceClassScanner.scan",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ModuleUtils.java:259"
+    ]
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: A call among the overloads of a method is no caller, because they count as one, and codemap says it in words. For `Type::method` without a call, codemap names the line, so the line counts, too."
+  ]
 }

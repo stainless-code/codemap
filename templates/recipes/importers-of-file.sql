@@ -44,11 +44,11 @@ uses AS (
   CROSS JOIN dynamic_imports d ON d.resolved_path = p.path
    AND d.file_path = ifnull(p.importer, d.file_path)
   UNION ALL
-  -- The files of a package of Go use each other's names, and nobody imports them.
+  -- The files of a package of Go or Java use each other's names, and nobody imports them.
   SELECT d.from_path, 'package', r.line_start, s.name
   FROM params p
   CROSS JOIN dependencies d ON d.to_path = p.target AND d.kind = 'package'
-   AND p.target GLOB '*.go'
+   AND (p.target GLOB '*.go' OR p.target GLOB '*.java')
   CROSS JOIN symbols s ON s.file_path = d.to_path AND s.scope_local_id = 0 AND s.parent_name IS NULL
   CROSS JOIN "references" r ON r.name = s.name AND r.file_path = d.from_path AND r.kind != 'member'
   UNION ALL

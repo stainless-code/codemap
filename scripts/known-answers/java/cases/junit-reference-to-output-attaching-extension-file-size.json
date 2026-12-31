@@ -20,8 +20,14 @@
   "unit": "functions",
   "answer": [
     "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java#OutputAttachingExtension.notEmpty",
-    "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java#OutputAttachingExtension.readHeadOfLargestStderrFile"
+    [
+      "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java#OutputAttachingExtension.readHeadOfLargestStderrFile",
+      "platform-tooling-support-tests/src/main/java/platform/tooling/support/OutputAttachingExtension.java:102"
+    ]
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: A call among the overloads of a method is no caller, because they count as one, and codemap says it in words. For `Type::method` without a call, codemap names the line, so the line counts, too."
+  ]
 }

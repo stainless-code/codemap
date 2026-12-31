@@ -1,6 +1,6 @@
 //! Types and functions, with what a type has.
 
-use codemap_facts::{Function, Param, Symbol};
+use codemap_facts::{Function, Param, Symbol, Way};
 use codemap_text::count;
 use tree_sitter::Node;
 
@@ -15,13 +15,21 @@ impl<'a> Walk<'a> {
         let Some(name) = node.child_by_field_id(grammar.name) else { return false };
         let head_ends = end_of_head(node, node.child_by_field_id(grammar.body));
         let symbol = self.add_symbol(node, name, kind, head_ends, None);
+        let annotations = self.add_annotations(node, symbol);
+        let is_old_test = self.extends_test_case(node);
         self.push("class", Some(kind), Some(self.text(name)), Some(symbol), self.lines_of(node));
+        if let Some(around) = self.around.last_mut() {
+            around.annotations = annotations;
+            around.is_old_test = is_old_test;
+        }
         let scope = self.innermost().scope;
         self.facts.symbols[symbol].class_scope = Some(scope);
+        self.add_type_params(node);
         // `record Point(int x, int y)` has two fields.
         for param in self.params(node) {
             if let Some(name) = self.name_of_param(param) {
                 let symbol = self.add_symbol(param, name, "property", param.end_byte(), None);
+                self.facts.symbols[symbol].value_type = self.value_type(param);
                 self.facts.symbols[symbol].is_public = true;
             }
         }
@@ -41,10 +49,14 @@ impl<'a> Walk<'a> {
         });
         let head_ends = end_of_head(node, body);
         let symbol = self.add_symbol(node, name, kind, head_ends, function);
+        let annotations = self.add_annotations(node, symbol);
         self.add_params(self.text(name), kind, &params);
         // For a function around it, it is one level deeper.
         self.count(Complexity::enter);
         self.push("function", None, Some(self.text(name)), Some(symbol), self.lines_of(node));
+        self.add_type_params(node);
+        self.facts.symbols[symbol].value_type = self.value_type(node);
+        self.add_test(symbol, &annotations);
         true
     }
 
@@ -58,6 +70,8 @@ impl<'a> Walk<'a> {
         for declarator in &declarators {
             let Some(name) = declarator.child_by_field_id(self.grammar.name) else { continue };
             let symbol = self.add_symbol(node, name, kind, declarators[0].start_byte(), None);
+            self.facts.symbols[symbol].value_type = self.value_type(node);
+            self.add_annotations(node, symbol);
             let signature = &mut self.facts.symbols[symbol].signature;
             signature.push(' ');
             signature.push_str(&self.source[name.byte_range()]);
@@ -71,10 +85,30 @@ impl<'a> Walk<'a> {
         let head_ends = end_of_head(node, body);
         let symbol = self.add_symbol(node, name, kind, head_ends, None);
         self.facts.symbols[symbol].is_public = true;
+        self.facts.symbols[symbol].value_type = self.type_around().and_then(|typ| typ.to_json());
         if body.is_some() {
             self.push("class", None, Some(self.text(name)), Some(symbol), self.lines_of(node));
         }
         body.is_some()
+    }
+
+    /// Of JUnit 3, or a class of the project in front of it.
+    fn extends_test_case(&self, class: Node) -> bool {
+        let mut cursor = class.walk();
+        let mut parts = class.named_children(&mut cursor);
+        let base = parts.find(|part| self.grammar.role(*part) == Role::Bases("extends"));
+        base.is_some_and(|base| self.text(base).ends_with("TestCase"))
+    }
+
+    pub(crate) fn type_around(&self) -> Option<Way> {
+        let mut around = self.around.iter().rev();
+        around.find(|around| around.kind.is_some())?.name.map(Way::of_type)
+    }
+
+    /// Of a field, a parameter or a method, as it is declared. Outside of the type, nobody
+    /// knows which type stands for a `T`.
+    fn value_type(&self, node: Node) -> Option<String> {
+        self.type_without_params(node.child_by_field_id(self.grammar.typ)?)?.to_json()
     }
 
     fn add_symbol(
@@ -104,14 +138,14 @@ impl<'a> Walk<'a> {
             signature: signature.split_ascii_whitespace().collect::<Vec<_>>().join(" "),
             doc: self.comments.above(node.start_byte(), grammar.doc),
             value: None,
-            value_type: None,
-            return_type: None,
             parent: parent.and_then(|around| around.name),
             name_at,
             name_end,
             scope: around.scope,
             class_scope: around.kind.map(|_| around.scope),
             is_public: (grammar.is_public)(head),
+            return_type: None,
+            value_type: None,
             function,
         });
         self.facts.symbols.len() - 1
@@ -158,8 +192,9 @@ impl<'a> Walk<'a> {
         for (position, param) in params.iter().enumerate() {
             let is_rest = self.grammar.role(*param) == Role::RestParam;
             let Some(name) = self.name_of_param(*param) else { continue };
-            let typ =
-                param.child_by_field_id(self.grammar.typ).or_else(|| self.type_of_rest(*param));
+            let typ = param
+                .child_by_field_id(self.grammar.typ)
+                .or_else(|| self.type_without_field(*param));
             let place = name.byte_range();
             let (at, end) = self.lines.columns(count(place.start), count(place.end));
             self.facts.params.push(Param {
@@ -176,7 +211,7 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn name_of_param<'t>(&self, param: Node<'t>) -> Option<Node<'t>> {
+    pub(crate) fn name_of_param<'t>(&self, param: Node<'t>) -> Option<Node<'t>> {
         param.child_by_field_id(self.grammar.name).or_else(|| {
             let mut cursor = param.walk();
             let declarator = param
@@ -186,14 +221,19 @@ impl<'a> Walk<'a> {
         })
     }
 
-    /// The grammar has no field for the one of `String... names`.
-    fn type_of_rest<'t>(&self, param: Node<'t>) -> Option<Node<'t>> {
+    /// The one of `String... names`, and of `catch (Problem problem)`, for which the
+    /// grammar has no field. `A | B` is none.
+    pub(crate) fn type_without_field<'t>(&self, param: Node<'t>) -> Option<Node<'t>> {
         let mut cursor = param.walk();
-        let mut parts = param.named_children(&mut cursor);
-        parts.find(|part| {
+        let typ = param.named_children(&mut cursor).find(|part| {
             let role = self.grammar.role(*part);
-            role != Role::Declarator && role != Role::Annotation && part.kind() != "modifiers"
-        })
+            !matches!(role, Role::Declarator | Role::Annotation | Role::Name)
+                && part.kind() != "modifiers"
+        })?;
+        match self.grammar.role(typ) {
+            Role::Nothing if typ.named_child_count() == 1 => typ.named_child(0),
+            _ => Some(typ),
+        }
     }
 
     pub(crate) fn leave_around(&mut self, node: Node) {
