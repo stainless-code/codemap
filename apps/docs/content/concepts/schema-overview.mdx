@@ -361,7 +361,7 @@ Columns: `id`, `file_path`, `kind`, `name`, `target`, `condition`, `line_start`
 
 | Column | Meaning |
 | --- | --- |
-| `kind` | `path`, `program-path`, `word`, `mock`, `setup`, `alias`, `condition` or `unknown` |
+| `kind` | `path`, `program-path`, `word`, `mock`, `module` (a name in a text in Python, such as `"app.tasks:Send"`), `setup`, `alias`, `condition` or `unknown` |
 | `name` | What stands for the file: an alias, a name in `exports`, or a setting |
 | `target` | The path or name as the file has it |
 | `condition` | Which condition of a `package.json` leads there, such as `browser` |
@@ -486,7 +486,7 @@ Columns: `id`, `file_path`, `kind`, `line_start`, `column_start`, `column_end`, 
 
 Files that Codemap couldn't read, most with a syntax error.
 
-Columns: `file_path`, `line`, `column`, `message`
+Columns: `file_path`, `line`, `column`, `message`, `line_end`
 
 ## CSS
 
@@ -598,6 +598,16 @@ Columns: `path`, `language`
 The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.
 
 Columns: `name`, `file_path`, `line_start`
+
+### kept_import_files
+
+Python files whose unused imports may stay, because the settings of a linter say so. Codemap fills it when a question reads it.
+
+Columns: `path`, `said_in`
+
+| Column | Meaning |
+| --- | --- |
+| `said_in` | The file with those settings |
 
 ### uncertain_uses
 

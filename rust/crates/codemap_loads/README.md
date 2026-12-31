@@ -18,6 +18,7 @@ The rows are in the table `file_loads`. Which file a `target` means is asked ane
 | `program-path` | `fork("./a.ts")`, `new Worker("./a.js")`, `require.resolve("./a")`       | the same, the package, or the project    |
 | `word`         | a path in any text of code that starts programs, or imports a variable   | the same                                 |
 | `mock`         | `vi.mock("./a")`, `jest.mock("axios")`                                   | the folder of the file, or it is a name  |
+| `module`       | `patch("app.svc.send")`, `cls = "app.svc:Service"` in Python             | a name, which begins with a module       |
 | `setup`        | `setupFiles: ["./a.ts"]`, `"test": "node --import ./a.ts"`               | the folder of the config, or the package |
 | `alias`        | `alias: { "@": "./src" }` in the config of a test runner. `name` is `@`  | the same                                 |
 | `condition`    | several files for one `name` in `imports` or `exports` of `package.json` | the folder of the `package.json`         |

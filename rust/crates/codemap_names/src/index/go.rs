@@ -302,10 +302,13 @@ impl Go {
     }
 
     /// The types that it has without a name.
-    pub(crate) fn embedded(&self, typ: (File, Name)) -> &[Embedded] {
-        let Some(package) = self.package_of(typ.0) else { return &[] };
+    pub(crate) fn embedded(&self, typ: (File, Name)) -> Vec<Embedded> {
+        let Some(package) = self.package_of(typ.0) else { return Vec::new() };
         self.look(package);
-        self.embedded.get(&(package, typ.1)).map_or(&[], Vec::as_slice)
+        let mut all = self.embedded.get(&(package, typ.1)).cloned().unwrap_or_default();
+        // An update may have loaded a later file first.
+        all.sort_by_key(|(file, _)| *file);
+        all
     }
 }
 
