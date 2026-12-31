@@ -820,6 +820,26 @@ fn a_copy_has_an_ending_that_does_not_fit() {
     project.assert_is_like_new("only the wrong ending is left");
 }
 
+/// pnpm does that for a package at the top of a repository.
+#[cfg(unix)]
+#[test]
+fn a_file_comes_that_an_import_of_the_own_package_means() {
+    let project = Project::empty();
+    project.write("package.json", r#"{ "name": "lib", "exports": { "./*": "./src/*.ts" } }"#);
+    project.write("src/a.ts", "export const a = 1;");
+    project.write("use/package.json", r#"{ "name": "use" }"#);
+    project.write("use/main.ts", "import { late } from \"lib/late\";\nlate;");
+    fs::create_dir_all(project.root.join("use/node_modules")).unwrap();
+    std::os::unix::fs::symlink("../..", project.root.join("use/node_modules/lib")).unwrap();
+    project.run(Way::Update);
+    project.write("src/late.ts", "export const late = 1;");
+    project.run(Way::Update);
+    let leads: Option<String> =
+        project.ask("SELECT resolved_path FROM imports WHERE file_path = 'use/main.ts'");
+    assert_eq!(leads.as_deref(), Some("src/late.ts"));
+    project.assert_is_like_new("the file came");
+}
+
 /// Code that a tool wrote is left out, although it is still there.
 #[test]
 fn an_imported_file_is_minified_and_comes_back() {
