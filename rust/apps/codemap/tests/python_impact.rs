@@ -134,3 +134,59 @@ fn a_value_of_a_class_below_the_written_type() {
     let answer = codemap(&root, &["impact", "Fast.save", "--direction", "up"]).out;
     assert!(answer.contains(expected) && answer.contains("4 run"), "{answer}");
 }
+
+/// `getattr` finds a method by a text, or by one that the code puts together.
+#[test]
+fn a_method_that_code_asks_for_by_its_name() {
+    let app = "from abc import abstractmethod
+class App:
+    @property
+    def router_options(self): pass
+    @property
+    def lost_options(self): pass
+    @abstractmethod
+    def process_resource(self, req): pass
+    def on_click(self): pass
+    def click_handler(self): pass
+    def save(self): pass
+    def _run(self): pass
+    def lonely(self): pass
+";
+    let run = "def run(part, name, row):
+    getattr(part, \"process_resource\", None)
+    getattr(part, f\"on_{row.kind}\")
+    getattr(part, name + \"_handler\")
+    getattr(part, name)
+    getattr(part, f\"_{row.kind}\")
+    return row[\"lonely\"], row.get(\"save\")
+def look(client):
+    return client.router_options
+";
+    let asked =
+        |line: u32| format!("1 line may ask for it by its name, as `getattr` does: run.py:{line}");
+    let [resource, click, handler] = [2, 3, 4].map(asked);
+    let names = [
+        ("App.process_resource", Some(&*resource)),
+        ("App.on_click", Some(&*click)),
+        ("App.click_handler", Some(&*handler)),
+        ("App.save", None),
+        ("App._run", None),
+        ("App.lonely", None),
+        ("App.lost_options", None),
+        ("App.router_options", Some("The name is used in 1 line of 1 file. Only the name fits")),
+    ];
+    check(&[("app.py", app), ("run.py", run)], &names);
+
+    // `@property` and the like call nothing behind anybody's back.
+    let (_folder, root) = project::make(true);
+    for (path, text) in
+        [("app.py", app), ("run.py", run), (".codemap/config.json", r#"{"python":true}"#)]
+    {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), text).unwrap();
+    }
+    for name in ["App.router_options", "App.lost_options", "App.process_resource"] {
+        let answer = codemap(&root, &["impact", name]).out;
+        assert!(!answer.contains("decorator"), "{answer}");
+    }
+}

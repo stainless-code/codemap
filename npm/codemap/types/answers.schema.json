@@ -3768,6 +3768,13 @@
           "format": "uint",
           "minimum": 0
         },
+        "asked_by_name": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          },
+          "description": "Lines with a text that may be the name of the target, as in `getattr(part, \"save\")`\nor `f\"on_{event}\"`. Only in Python."
+        },
         "outside_callers": {
           "type": "array",
           "items": {

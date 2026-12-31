@@ -188,6 +188,9 @@ fn not_checked(open: &NotChecked) -> String {
             places(one)
         )
     }));
+    lines.extend(open.asked_by_name.iter().map(|one| {
+        format!("{}: may be asked for by its name {}x: {}", one.name, one.uses, places(one))
+    }));
     lines
         .extend(open.outside_callers.iter().map(|one| format!("{}: {}", one.name, one.sentence())));
     lines.extend(open.creators.iter().map(|one| {

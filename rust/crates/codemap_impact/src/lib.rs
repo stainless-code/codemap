@@ -4,6 +4,7 @@
 mod affected;
 mod aliases;
 mod answer;
+mod asked_names;
 mod by_framework;
 mod class_members;
 mod conditions;
@@ -56,6 +57,7 @@ pub use aliases::{
 pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
+pub use asked_names::{Asked, find_asked_names};
 pub use class_members::{ClassMembers, Member, Replaced};
 pub use conditions::uses_under_conditions;
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};

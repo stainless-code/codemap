@@ -1,7 +1,7 @@
 //! Functions that run although no code of the project calls them: the language
 //! does it, a decorator gets them, or a class whose code isn't there.
 
-use codemap_text::PLAIN_DECORATORS;
+use codemap_text::{PLAIN_DECORATORS, has_python_ending};
 use indexmap::IndexMap;
 use indexmap::map::Entry;
 use rusqlite::Connection;
@@ -217,6 +217,11 @@ fn counts_in_python(one: &OutsideCaller) -> bool {
     }
 }
 
+/// `app/core.py:3`
+fn is_in_python(place: &str) -> bool {
+    place.rsplit_once(':').is_some_and(|(file, _)| has_python_ending(file))
+}
+
 /// For the name of each target, whether the language calls it, and the first of the
 /// others. A decorator of the class or a class above may call any of its members, so
 /// that is only worth a word if nobody else is known.
@@ -275,7 +280,10 @@ pub(super) fn find(
     })?;
     let mut by_name: IndexMap<String, OutsideCaller> = IndexMap::new();
     let mut seen = FxHashSet::default();
-    let others = others.into_iter().filter(|(_, one)| is_script || counts_in_python(one));
+    // For a property, the languages aren't known here.
+    let is_script =
+        |one: &OutsideCaller| is_script && !one.place.as_deref().is_some_and(is_in_python);
+    let others = others.into_iter().filter(|(_, one)| is_script(one) || counts_in_python(one));
     for (_, one) in others.filter(|(key, _)| seen.insert(*key)) {
         match by_name.entry(one.name.clone()) {
             Entry::Vacant(first) => {

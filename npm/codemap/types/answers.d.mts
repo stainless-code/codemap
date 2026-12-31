@@ -1061,6 +1061,11 @@ interface NotChecked {
   more_in_unnamed_objects?: number;
   taken_from_unknown_files?: ModulePassedOn[];
   more_taken_from_unknown_files?: number;
+  /**
+   * Lines with a text that may be the name of the target, as in `getattr(part, "save")`
+   * or `f"on_{event}"`. Only in Python.
+   */
+  asked_by_name?: ModulePassedOn[];
   outside_callers?: OutsideCaller[];
   more_outside_callers?: number;
   creators?: Creator[];

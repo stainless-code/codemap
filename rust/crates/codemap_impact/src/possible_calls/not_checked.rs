@@ -40,6 +40,10 @@ pub struct NotChecked {
     pub taken_from_unknown_files: Vec<ModulePassedOn>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_taken_from_unknown_files: usize,
+    /// Lines with a text that may be the name of the target, as in `getattr(part, "save")`
+    /// or `f"on_{event}"`. Only in Python.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asked_by_name: Vec<ModulePassedOn>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outside_callers: Vec<OutsideCaller>,
     #[serde(skip_serializing_if = "is_zero")]
@@ -99,6 +103,14 @@ pub struct ModulePassedOn {
     pub places: Vec<String>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_uses: usize,
+}
+
+impl ModulePassedOn {
+    /// `places` are in order, and there is at least one.
+    pub(crate) fn of(name: String, only_tests: bool, places: &[Place]) -> Self {
+        let (named, more_uses) = name_places(places.iter());
+        Self { name, only_tests, uses: places.len(), places: named, more_uses }
+    }
 }
 
 /// A function that makes the function.
@@ -198,6 +210,7 @@ impl<'a> List<'a> {
             && found.module_passed_on.is_empty()
             && found.in_unnamed_objects.is_empty()
             && found.taken_from_unknown_files.is_empty()
+            && found.asked_by_name.is_empty()
             && found.outside_callers.is_empty()
             && found.creators.is_empty()
             && found.own_versions.is_empty()
@@ -212,6 +225,10 @@ impl<'a> List<'a> {
 
     pub(super) fn outside_callers(&mut self, items: Vec<OutsideCaller>) {
         (self.found.outside_callers, self.found.more_outside_callers) = self.first_of(items);
+    }
+
+    pub(super) fn asked_by_name(&mut self, item: Option<ModulePassedOn>) {
+        self.found.asked_by_name.extend(item);
     }
 
     pub(super) fn creators(&mut self, items: Vec<Creator>) {
@@ -254,14 +271,8 @@ impl<'a> List<'a> {
     fn places_of(&self, uses: &[StepUse]) -> rusqlite::Result<(Vec<ModulePassedOn>, usize)> {
         let tests = self.tests_among(uses)?;
         let items = self.by_name(uses).into_iter().map(|(name, places)| {
-            let (named, more_uses) = name_places(places.iter());
-            ModulePassedOn {
-                name,
-                only_tests: places.iter().all(|place| tests.contains(&place.file_path)),
-                uses: places.len(),
-                places: named,
-                more_uses,
-            }
+            let only_tests = places.iter().all(|place| tests.contains(&place.file_path));
+            ModulePassedOn::of(name, only_tests, &places)
         });
         Ok(self.first_of(items.collect()))
     }

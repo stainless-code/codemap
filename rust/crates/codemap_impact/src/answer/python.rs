@@ -4,7 +4,11 @@
 use codemap_text::PLAIN_DECORATORS;
 use rusqlite::Connection;
 
+use crate::asked_names::{Asked, find_asked_names};
+use crate::place::Place;
+use crate::possible_calls::ModulePassedOn;
 use crate::sql::{json, rows};
+use crate::test_files::find_test_files;
 
 const TARGETS: &str = "
     SELECT s.name, s.parent_name FROM json_each(?) id
@@ -36,6 +40,32 @@ const WRITTEN_AS: [(&str, &str); 16] = [
     ("__get__", "owner.thing"),
     ("__getattr__", "thing.name"),
 ];
+
+const MEMBERS: &str = "
+    SELECT DISTINCT s.name, s.parent_name FROM json_each(?) id
+    CROSS JOIN symbols s ON s.id = id.value AND s.parent_name IS NOT NULL
+    CROSS JOIN files f ON f.path = s.file_path AND f.language = 'python'";
+
+/// `getattr(part, "save")` finds a method, and `f"on_{event}"` is the name of many.
+pub(super) fn asked_by_name(
+    db: &Connection,
+    target_ids: &[i64],
+) -> rusqlite::Result<Option<ModulePassedOn>> {
+    let members: Vec<(String, String)> =
+        rows(db, MEMBERS, [json(target_ids)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let asked: Vec<_> =
+        members.iter().map(|(name, class)| Asked { name, class: Some(class) }).collect();
+    let Some(name) = asked.first().map(|one| one.name.to_owned()) else { return Ok(None) };
+    let mut places: Vec<Place> = find_asked_names(db, &asked)?.into_iter().flatten().collect();
+    places.sort_by(Place::compare);
+    places.dedup();
+    if places.is_empty() {
+        return Ok(None);
+    }
+    let tests = find_test_files(db, places.iter().map(|place| &*place.file_path))?;
+    let only_tests = places.iter().all(|place| tests.contains(&place.file_path));
+    Ok(Some(ModulePassedOn::of(name, only_tests, &places)))
+}
 
 /// Why the callers that codemap knows may not be all.
 pub(super) fn calls_by_itself(

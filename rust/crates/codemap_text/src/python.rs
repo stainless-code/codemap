@@ -30,6 +30,16 @@ pub const PLAIN_DECORATORS: [&str; 25] = [
     "wraps",
 ];
 
+/// Whether a word hardly means something else than a name: `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
+pub fn is_distinctive(name: &str) -> bool {
+    let inner = name.trim_matches('_');
+    if name.starts_with('_') && !name.starts_with("__") && inner.len() > 1 {
+        return true;
+    }
+    let has_upper_inside = inner.chars().skip(1).any(char::is_uppercase);
+    inner.contains('_') || has_upper_inside && inner.contains(char::is_lowercase)
+}
+
 /// A base class that isn't in the project. What nobody knows can have any member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutsideBase {

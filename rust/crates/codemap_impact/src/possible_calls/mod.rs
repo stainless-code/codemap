@@ -104,6 +104,8 @@ pub(crate) struct OpenCalls<'db> {
     pub(crate) own_versions: Vec<OwnVersion>,
     /// Lines of texts that may mean the target, `{{.Title}}` for a method of Go.
     pub(crate) in_texts: Vec<Place>,
+    /// Lines that may ask an object for the target by its name: `getattr(part, "save")`.
+    pub(crate) asked_by_name: Option<ModulePassedOn>,
 }
 
 impl OpenCalls<'_> {
@@ -268,6 +270,7 @@ pub(crate) fn find_possible_calls(
     objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
     list.module_passed_on(&objects_passed_on)?;
     list.in_unnamed_objects(&unnamed)?;
+    list.asked_by_name(open.asked_by_name.take());
     list.outside_callers(outside_callers::find(db, open, languages)?);
     if languages != Languages::Others {
         // Only scripts have `import(path)`.
