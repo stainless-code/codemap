@@ -781,6 +781,25 @@ fn a_package_can_name_its_source() {
     );
 }
 
+/// A part of a package can have a build of its own, and declarations that somebody wrote.
+#[test]
+fn a_part_of_a_package_offers_what_its_source_has() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"ui","exports":{
+            ".":"./src/index.js","./web":"./web/dist/server.js","./hooks":{"types":"./hooks/index.d.ts","default":"./hooks/dist/hooks.mjs"}}}"#,
+        "src/index.js": "export const ui = 1;\n",
+        "src/dead.js": "export const dead = 1;\n",
+        "web/src/server.js": "export const serve = 1;\n",
+        "hooks/index.d.ts": "export function useId(): string;\n",
+        "hooks/index.js": "export const useId = () => \"\";\n",
+        "a.test.js": "import { test } from \"vitest\";\nimport \"./src\";\nimport \"./src/dead\";\nimport \"./web/src/server\";\nimport \"./hooks\";\ntest(\"a\", () => {});\n",
+    }));
+    assert_eq!(
+        list(&root, "unimported-exports", "", &WORDS[..4]),
+        ["src/dead.js dead no no_use_found"]
+    );
+}
+
 /// `lib-commonjs/index.js` comes from `src/index.ts` like `lib/index.js` does.
 #[test]
 fn a_build_can_have_a_folder_for_each_format() {
