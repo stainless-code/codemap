@@ -8,7 +8,8 @@ use crate::own_source::FORMAT_FOLDERS;
 use crate::paths::{folder_of, join, normalize};
 
 const EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
-const BUILD_FOLDERS: [&str; 6] = ["dist/", "build/", "lib/", "out/", "esm/", "cjs/"];
+/// Also with something behind it: `dist-cjs/`, `lib-commonjs/`.
+const BUILD_FOLDERS: [&str; 7] = ["dist", "build", "lib", "out", "esm", "cjs", "es"];
 
 /// No build of a package begins in one of these.
 const NOT_FOR_USERS: [&str; 18] = [
@@ -125,7 +126,7 @@ fn sources_of<'a>(
         return Vec::new();
     }
     let mut candidates = vec![relative.clone()];
-    if let Some(rest) = BUILD_FOLDERS.iter().find_map(|build| relative.strip_prefix(build)) {
+    if let Some(rest) = behind_build(&relative) {
         candidates.push(format!("src/{rest}"));
         candidates.push(rest.to_owned());
         if let Some((_, rest)) =
@@ -160,13 +161,20 @@ fn sources_of<'a>(
     source.map(|file| (file, None)).into_iter().collect()
 }
 
+/// `esm/a.js` for `dist/esm/a.js`.
+fn behind_build(target: &str) -> Option<&str> {
+    let (folder, rest) = target.split_once('/')?;
+    let name = folder.split(['-', '_']).next()?;
+    BUILD_FOLDERS.contains(&name).then_some(rest)
+}
+
 /// A build can take its files from any folder: `dist/router.mjs` from
 /// `source/router.ts` or `source/router/index.ts`. Only the one nearest to the top of
 /// the package. In vant, whose tool writes the entry, the nearest `index.ts` is that of
 /// the tests.
 fn named_like<'a>(folder: &str, target: &str, files: &'a IndexSet<String>) -> Option<&'a str> {
-    let is_built = BUILD_FOLDERS.iter().any(|build| target.starts_with(build));
-    let (_, name) = without_extension(target).rsplit_once('/').filter(|_| is_built)?;
+    behind_build(target)?;
+    let (_, name) = without_extension(target).rsplit_once('/')?;
     let start = if folder == "." { String::new() } else { format!("{folder}/") };
     let depth = |file: &str| file.matches('/').count();
     let mut found: Vec<&str> = files
@@ -223,6 +231,16 @@ mod tests {
         assert_eq!(star_of("src/*/*", "src/a/b"), None);
         assert_eq!(star_of("src/*", "lib/a"), None);
         assert_eq!(star_of("*", ""), Some(""));
+    }
+
+    #[test]
+    fn a_folder_of_a_build_can_say_for_whom_it_is() {
+        for target in ["dist/a.js", "dist-cjs/a.js", "lib-commonjs/a.js", "es/a.js"] {
+            assert_eq!(behind_build(target), Some("a.js"), "{target}");
+        }
+        for target in ["a.js", "library/a.js", "src/dist/a.js"] {
+            assert_eq!(behind_build(target), None, "{target}");
+        }
     }
 
     #[test]
