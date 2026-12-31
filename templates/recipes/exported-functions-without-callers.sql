@@ -137,27 +137,43 @@ whole_modules(file_path, name, module) AS MATERIALIZED (
   WHERE is_re_export = 1 AND name != '*'
     AND re_export_imported_name IS NULL AND re_export_resolved_path IS NOT NULL
 ),
+-- Whoever gets `x` of `export * as x from "./helpers"` gets all that is in there.
+taken_whole(module, name, why, place) AS MATERIALIZED (
+  SELECT DISTINCT ifnull(c.to_file, t.module), iif(c.to_file IS NULL, t.name, '*'),
+    iif(c.to_file IS NOT NULL AND t.why = 'file_not_imported', 'passed_on', t.why), t.place
+  FROM taken t
+  CROSS JOIN (SELECT 0 AS behind UNION ALL SELECT 1) w
+  LEFT JOIN re_export_chains c ON w.behind = 1 AND c.to_name = '*'
+    AND c.from_file = t.module AND t.name IN (c.from_name, '*')
+  WHERE w.behind = 0 OR c.to_file IS NOT NULL
+),
 taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why,
     iif(t.why = 'file_not_imported', NULL, t.place)
-  FROM taken t
+  FROM taken_whole t
   CROSS JOIN exports e ON e.file_path = t.module AND t.name IN (e.name, '*')
   UNION
   SELECT c.to_file, c.to_name, iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
-  FROM taken t
+  FROM taken_whole t
   CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
   UNION
-  SELECT o.file_path, COALESCE(o.re_export_imported_name, o.name),
+  SELECT o.file_path, o.name,
     iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
   FROM (
-    SELECT module, name, why, place FROM taken
+    SELECT module, name, why, place FROM taken_whole
     UNION
     SELECT c.to_file, c.to_name, t.why, t.place
-    FROM taken t
+    FROM taken_whole t
     CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
   ) t
   CROSS JOIN whole_modules w ON w.file_path = t.module AND t.name IN (w.name, '*')
-  CROSS JOIN exports o ON o.file_path = w.module
+  -- What the module has, and what it passes on.
+  CROSS JOIN (
+    SELECT file_path AS module, file_path, COALESCE(re_export_imported_name, name) AS name
+    FROM exports
+    UNION ALL
+    SELECT from_file, to_file, to_name FROM re_export_chains
+  ) o ON o.module = w.module
   WHERE t.why IS NOT NULL
 ),
 -- `import(path)`, and nobody knows the path. It can lead to files of its package.

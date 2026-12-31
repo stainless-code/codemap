@@ -22,6 +22,7 @@ pub struct UnsafeLists<'a> {
     config: &'a Config,
     unfollowed: OnceCell<Unfollowed>,
     not_checked_out: OnceCell<Vec<String>>,
+    submodules: OnceCell<Vec<String>>,
 }
 
 struct Unfollowed {
@@ -32,7 +33,13 @@ struct Unfollowed {
 
 impl<'a> UnsafeLists<'a> {
     pub fn new(db: &'a Connection, config: &'a Config) -> Self {
-        Self { db, config, unfollowed: OnceCell::new(), not_checked_out: OnceCell::new() }
+        Self {
+            db,
+            config,
+            unfollowed: OnceCell::new(),
+            not_checked_out: OnceCell::new(),
+            submodules: OnceCell::new(),
+        }
     }
 
     /// Why nobody should rely on the list of this recipe.
@@ -50,6 +57,7 @@ impl<'a> UnsafeLists<'a> {
             self.unfollowed()?.notice(recipe_id),
             left_out("so code that only they use is listed as unused")?,
             self.not_checked_out_notice(recipe_id),
+            self.submodules_notice(),
         ];
         Ok(notices.into_iter().flatten().collect())
     }
@@ -106,6 +114,23 @@ impl<'a> UnsafeLists<'a> {
         };
         Some(format!(
             "This list is unsafe: {subject} checked out (`git sparse-checkout`), so code that only they use is listed as unused. Check out the whole repository with `git sparse-checkout disable`, then ask again."
+        ))
+    }
+
+    /// Codemap reads none of their files, checked out or not.
+    fn submodules_notice(&self) -> Option<String> {
+        let folders = self.submodules.get_or_init(|| {
+            let folders = git::submodules_of(&self.config.root);
+            folders.iter().map(|folder| format!("`{folder}`")).collect()
+        });
+        let (are, they) = match folders.len() {
+            0 => return None,
+            1 => ("is a submodule of Git", "it uses"),
+            _ => ("are submodules of Git", "they use"),
+        };
+        Some(format!(
+            "This list is unsafe: {} {are}, whose code codemap doesn't read, so what only {they} is listed as unused.",
+            super::first_files(folders)
         ))
     }
 }

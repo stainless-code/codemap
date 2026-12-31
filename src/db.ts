@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 70;
+export const SCHEMA_VERSION = 72;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -585,7 +585,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK (kind IN (
-        'path','program-path','word','mock','setup','alias','condition','unknown'
+        'path','program-path','word','mock','module','setup','alias','condition','unknown'
       )),
       name TEXT,
       target TEXT NOT NULL,
@@ -1175,45 +1175,6 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
     WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
-
-    -- Methods of interfaces that Go itself and well-known packages call. A type fits them
-    -- without a word, so nothing in the project may name such a method.
-    CREATE VIEW IF NOT EXISTS go_interface_methods(method, interface) AS VALUES
-      ('Error', 'error'), ('Is', 'errors.Is'), ('As', 'errors.As'), ('Unwrap', 'errors.Unwrap'),
-      ('String', 'fmt.Stringer'), ('GoString', 'fmt.GoStringer'), ('Format', 'fmt.Formatter'),
-      ('Scan', 'sql.Scanner'), ('Value', 'driver.Valuer'),
-      ('Read', 'io.Reader'), ('Write', 'io.Writer'), ('Close', 'io.Closer'), ('Seek', 'io.Seeker'),
-      ('ReadAt', 'io.ReaderAt'), ('WriteAt', 'io.WriterAt'), ('ReadFrom', 'io.ReaderFrom'),
-      ('WriteTo', 'io.WriterTo'), ('ReadByte', 'io.ByteReader'), ('UnreadByte', 'io.ByteScanner'),
-      ('WriteByte', 'io.ByteWriter'), ('ReadRune', 'io.RuneReader'),
-      ('UnreadRune', 'io.RuneScanner'), ('WriteString', 'io.StringWriter'),
-      ('Open', 'fs.FS'), ('ReadDir', 'fs.ReadDirFS'), ('ReadFile', 'fs.ReadFileFS'),
-      ('Stat', 'fs.File'), ('Name', 'fs.FileInfo'), ('Size', 'fs.FileInfo'),
-      ('Mode', 'fs.FileInfo'), ('ModTime', 'fs.FileInfo'), ('IsDir', 'fs.FileInfo'),
-      ('Sys', 'fs.FileInfo'), ('Info', 'fs.DirEntry'), ('Type', 'fs.DirEntry'),
-      ('Len', 'sort.Interface'), ('Less', 'sort.Interface'), ('Swap', 'sort.Interface'),
-      ('Push', 'heap.Interface'), ('Pop', 'heap.Interface'),
-      ('MarshalJSON', 'json.Marshaler'), ('UnmarshalJSON', 'json.Unmarshaler'),
-      ('MarshalText', 'encoding.TextMarshaler'), ('UnmarshalText', 'encoding.TextUnmarshaler'),
-      ('AppendText', 'encoding.TextAppender'), ('AppendBinary', 'encoding.BinaryAppender'),
-      ('MarshalBinary', 'encoding.BinaryMarshaler'),
-      ('UnmarshalBinary', 'encoding.BinaryUnmarshaler'),
-      ('MarshalXML', 'xml.Marshaler'), ('UnmarshalXML', 'xml.Unmarshaler'),
-      ('MarshalXMLAttr', 'xml.MarshalerAttr'), ('UnmarshalXMLAttr', 'xml.UnmarshalerAttr'),
-      ('MarshalYAML', 'yaml.Marshaler'), ('UnmarshalYAML', 'yaml.Unmarshaler'),
-      ('GobEncode', 'gob.GobEncoder'), ('GobDecode', 'gob.GobDecoder'),
-      ('ServeHTTP', 'http.Handler'), ('RoundTrip', 'http.RoundTripper'),
-      ('Header', 'http.ResponseWriter'), ('WriteHeader', 'http.ResponseWriter'),
-      ('Flush', 'http.Flusher'), ('Hijack', 'http.Hijacker'), ('SetCookies', 'http.CookieJar'),
-      ('Cookies', 'http.CookieJar'), ('Accept', 'net.Listener'), ('Addr', 'net.Listener'),
-      ('LocalAddr', 'net.Conn'), ('RemoteAddr', 'net.Conn'), ('SetDeadline', 'net.Conn'),
-      ('SetReadDeadline', 'net.Conn'), ('SetWriteDeadline', 'net.Conn'),
-      ('Network', 'net.Addr'), ('Timeout', 'net.Error'), ('Temporary', 'net.Error'),
-      ('Set', 'flag.Value'), ('Get', 'flag.Getter'), ('IsBoolFlag', 'flag.Value'),
-      ('Lock', 'sync.Locker'), ('Unlock', 'sync.Locker'),
-      ('Deadline', 'context.Context'), ('Done', 'context.Context'), ('Err', 'context.Context'),
-      ('Enabled', 'slog.Handler'), ('Handle', 'slog.Handler'), ('WithAttrs', 'slog.Handler'),
-      ('WithGroup', 'slog.Handler'), ('LogValue', 'slog.LogValuer');
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});

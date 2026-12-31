@@ -42,6 +42,13 @@ pub trait LanguageModules: Send + Sync {
     /// The folders where a new file could change an answer that leads to no file.
     fn folders_of(&self, file: &str, module: &str) -> Vec<String>;
 
+    /// The folders where the full name of a module begins for this file, the first one
+    /// first. Empty if a text can't name a module this way.
+    fn starts(&self, file: &str) -> Vec<String> {
+        let _ = file;
+        Vec::new()
+    }
+
     /// Reads from the index what the sources themselves say about modules, such as
     /// a `sys.path.append` in Python, once the rows of all files are there.
     ///

@@ -43,7 +43,8 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Without a cache, compiling and testing take 19 minutes.
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -76,8 +77,8 @@ jobs:
   platforms:
     name: Test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    # GitHub's Macs with Intel take 21 to 31 minutes.
-    timeout-minutes: 45
+    # GitHub's Macs with Intel take 21 to 40 minutes.
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
