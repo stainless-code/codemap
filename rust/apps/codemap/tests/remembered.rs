@@ -131,7 +131,10 @@ impl World {
     }
 }
 
-const FILES: &str = "SELECT path, content_hash FROM files ORDER BY path";
+const FILES: &str = "
+    SELECT path, content_hash AS says FROM files
+    UNION ALL SELECT file_path, source || ' ' || coalesce(resolved_path, '') FROM imports
+    ORDER BY 1, 2";
 
 struct Server {
     process: Child,
@@ -310,7 +313,36 @@ fn the_question_after_an_edit_only_compares() {
     }
 }
 
-/// The look before the run doesn't know the file yet, and its folder stays the same.
+/// Each of these is only in one part of what a run hands over: the look before it, the
+/// one after it, and the folders.
+#[test]
+fn what_changes_after_a_run_counts() {
+    for (path, text) in [
+        ("app/.git/info/exclude", "new.ts\n"),
+        ("app/src/dist/made.ts", "export {};\n"),
+        ("app/docs/first.ts", "export const first = 1;\n"),
+    ] {
+        let world = World::new(&TWO);
+        world.write("app/docs/text.txt", "");
+        world.write("app/src/dist/other.ts", "export {};\n");
+        world.write("app/.gitignore", "dist\n");
+        world.commit();
+        let mut server = world.serve();
+        server.files();
+        server.files();
+        world.write("app/src/a.ts", "import './dist/made';\n");
+        world.write("app/src/new.ts", "");
+        thread::sleep(Duration::from_millis(30));
+        let before = server.files();
+        assert_eq!(server.files(), before);
+        world.write(path, text);
+        let answer = server.files();
+        assert_ne!(answer, before, "{path}");
+        assert_eq!(answer, world.files(), "{path}");
+    }
+}
+
+/// Its folder stays the same.
 #[test]
 fn a_file_that_has_just_come_is_edited() {
     let world = World::new(&TWO);
