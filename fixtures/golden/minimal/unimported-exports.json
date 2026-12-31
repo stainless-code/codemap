@@ -44,28 +44,6 @@
     "re_export_source": null
   },
   {
-    "name": "default",
-    "kind": "value",
-    "file_path": "src/components/shop/ShopButton.default.ts",
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "exported_by": null,
-    "is_default": 1,
-    "re_export_source": null
-  },
-  {
-    "name": "FormatPrice",
-    "kind": "value",
-    "file_path": "src/components/shop/ShopButton.tsx",
-    "used": "no",
-    "why": "no_use_found",
-    "seen_at": null,
-    "exported_by": null,
-    "is_default": 0,
-    "re_export_source": null
-  },
-  {
     "name": "FormatPrice",
     "kind": "re-export",
     "file_path": "src/components/shop/index.ts",

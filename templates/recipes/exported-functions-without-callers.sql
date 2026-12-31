@@ -150,22 +150,27 @@ uncalled AS MATERIALIZED (
     u.seen_at AS uncertain_at,
     c.coverage_pct,
     (
-      -- The strongest reason has the first letter.
+      -- The strongest reason has the lowest number. With 0 it's a use.
       SELECT MIN(
-        CASE t.why
+        CASE ifnull(t.why, '')
+          WHEN '' THEN '0'
           WHEN 'called_from_outside' THEN '1'
           WHEN 'not_followed' THEN '2'
           WHEN 'loaded_by_computed_name' THEN '3'
           WHEN 'handed_on' THEN '4'
           WHEN 'file_not_imported' THEN '5'
           ELSE '6'
-        END || t.why || ' ' || ifnull(t.place, '')
+        END || ifnull(t.why, '') || ' ' || ifnull(t.place, '')
       )
       FROM taken_from_module t
       WHERE t.file_path = s.file_path
         AND t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name))
     ) AS outside,
-    o.place AS open_call
+    iif(s.parent_name IS NULL, o.place, (
+      -- `Shapes.draw()` for `namespace Shapes { export function draw() {} }`
+      SELECT MIN(r.file_path || ':' || r.line_start) FROM "references" r
+      WHERE r.name = s.name AND r.kind = 'member'
+    )) AS open_call
   FROM symbols s
   CROSS JOIN params p
   LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
@@ -226,12 +231,6 @@ uncalled AS MATERIALIZED (
     )
     AND (c.coverage_pct IS NULL OR c.coverage_pct = 0)
     AND sup.id IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM taken_from_module t
-      WHERE t.file_path = s.file_path
-        AND t.why IS NULL
-        AND t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name))
-    )
 ),
 judged AS MATERIALIZED (
   SELECT *,
@@ -251,6 +250,7 @@ judged AS MATERIALIZED (
         PARTITION BY uncalled.name, replace(file_path, rtrim(file_path, replace(file_path, '/', '')), '')
       ) AS same_names
     FROM uncalled CROSS JOIN open_loads LEFT JOIN asked_for ON asked_for.name = uncalled.name
+    WHERE outside IS NULL OR outside > '1'
   )
 ),
 ranked AS MATERIALIZED (

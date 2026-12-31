@@ -301,7 +301,7 @@
       {
         "recipe": "unimported-exports",
         "columns": ["file_path", "name", "why"],
-        "is": ["src/leaf.ts y no_use_found", "src/m.ts y no_use_found"]
+        "is": ["src/m.ts y no_use_found"]
       }
     ]
   },
