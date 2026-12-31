@@ -12,6 +12,8 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 
 import ts from "typescript";
 
+import { CODE, Compiler, makeCopy } from "./compiler";
+
 const [project, folder, seed, count, indexEvery = "1"] = process.argv.slice(2);
 if (!project || !folder || !seed || !count) {
   console.error(
@@ -31,7 +33,6 @@ const PROGRAM =
 const COMPARE = resolve(import.meta.dirname, "compare.ts");
 mkdirSync(folder, { recursive: true });
 const root = join(realpathSync(folder), basename(project));
-const CODE = /\.(?:[cm]?[jt]sx?)$/;
 const WITH_SCRIPTS = /\.(?:vue|svelte)$/;
 
 interface Place {
@@ -67,13 +68,8 @@ function git(...args: string[]): string {
   });
 }
 
-if (!existsSync(root)) {
-  mkdirSync(dirname(root), { recursive: true });
-  const clone =
-    process.platform === "darwin" ? ["-cR"] : ["-R", "--reflink=auto"];
-  execFileSync("cp", [...clone, resolve(project), root]);
-  execFileSync(PROGRAM, ["--full"], { cwd: root, stdio: "ignore" });
-}
+makeCopy(project, root, PROGRAM);
+const compiler = new Compiler(root);
 const outside = (): string =>
   git("status", "--porcelain", "--", ".", ":!.codemap");
 const atFirst = outside();
@@ -81,34 +77,6 @@ const atFirst = outside();
 const below = (path: string): string => relative(root, path);
 const isOwn = (path: string): boolean =>
   !path.startsWith("..") && !path.includes("node_modules/");
-
-const optionsOf = new Map<string, ts.CompilerOptions>();
-function compilerOptions(file: string): ts.CompilerOptions {
-  const config = ts.findConfigFile(dirname(file), ts.sys.fileExists);
-  const known = optionsOf.get(config ?? "");
-  if (known) return known;
-  const read = config && ts.readConfigFile(config, ts.sys.readFile).config;
-  const parsed = ts.parseJsonConfigFileContent(
-    { ...read, files: [], include: [], references: undefined },
-    ts.sys,
-    config ? dirname(config) : root,
-    {},
-    config,
-  );
-  const options = {
-    ...parsed.options,
-    allowJs: true,
-    noEmit: true,
-    skipLibCheck: true,
-    incremental: false,
-    composite: false,
-    noCheck: false,
-    importHelpers: false,
-    rootDir: undefined,
-  };
-  optionsOf.set(config ?? "", options);
-  return options;
-}
 
 /** The scripts of a Vue or Svelte file at their places, and nothing else. */
 function onlyScripts(text: string): string {
@@ -165,7 +133,7 @@ function importsNow(): Map<string, Import[]> {
   return new Map(
     files.map((file) => {
       const path = join(root, file);
-      const options = compilerOptions(path);
+      const options = compiler.optionsFor(file);
       const cache =
         caches.get(options) ??
         ts.createModuleResolutionCache(root, (name) => name, options);
@@ -185,98 +153,6 @@ function importsNow(): Map<string, Import[]> {
         return { line, name, target: target && below(target) };
       });
       return [file, imports];
-    }),
-  );
-}
-
-interface Sources extends Map<
-  string,
-  { changed: number; file: ts.SourceFile }
-> {}
-/** What a file looks like depends on the settings. */
-const sourcesOf = new Map<ts.CompilerOptions, Sources>();
-const lastPrograms = new Map<ts.CompilerOptions, ts.Program>();
-
-/**
- * The errors in these files, as `line code text`. Before and after a move with the
- * same settings, so that only an import can make a new one.
- */
-function errorsIn(
-  files: ReadonlyMap<string, ts.CompilerOptions>,
-): Map<string, string[]> {
-  const groups = new Map<ts.CompilerOptions, string[]>();
-  for (const [file, options] of files) {
-    groups.set(options, [...(groups.get(options) ?? []), file]);
-  }
-  return new Map(
-    [...groups].flatMap(([options, group]) => [...errorsWith(options, group)]),
-  );
-}
-
-const mixed = new Map<ts.CompilerOptions, Map<unknown, ts.CompilerOptions>>();
-/** The same settings, with the aliases that `file` has. */
-function withPaths(
-  options: ts.CompilerOptions,
-  file: string,
-): ts.CompilerOptions {
-  const { baseUrl, configFilePath, paths, pathsBasePath } = compilerOptions(
-    join(root, file),
-  );
-  const known = mixed.get(options) ?? new Map<unknown, ts.CompilerOptions>();
-  mixed.set(options, known);
-  const both = known.get(configFilePath) ?? {
-    ...options,
-    baseUrl,
-    configFilePath,
-    paths,
-    pathsBasePath,
-  };
-  known.set(configFilePath, both);
-  return both;
-}
-
-function errorsWith(
-  options: ts.CompilerOptions,
-  files: readonly string[],
-): Map<string, string[]> {
-  const paths = files
-    .filter((file) => CODE.test(file))
-    .map((file) => join(root, file));
-  if (paths.length === 0) return new Map();
-  const sources: Sources = sourcesOf.get(options) ?? new Map();
-  sourcesOf.set(options, sources);
-  const host = ts.createCompilerHost(options);
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (path, ...more) => {
-    const changed = ts.sys.getModifiedTime!(path)?.getTime() ?? 0;
-    const known = sources.get(path);
-    if (known?.changed === changed) return known.file;
-    const file = read(path, ...more);
-    if (file) sources.set(path, { changed, file });
-    return file;
-  };
-  const program = ts.createProgram(
-    paths,
-    options,
-    host,
-    lastPrograms.get(options),
-  );
-  lastPrograms.set(options, program);
-  return new Map(
-    paths.map((path) => {
-      const file = program.getSourceFile(path);
-      const errors = file
-        ? [
-            ...program.getSyntacticDiagnostics(file),
-            ...program.getSemanticDiagnostics(file),
-          ]
-        : [];
-      const lines = errors.map(({ start = 0, code, messageText }) => {
-        const { line } = ts.getLineAndCharacterOfPosition(file!, start);
-        const text = ts.flattenDiagnosticMessageText(messageText, " ");
-        return `${line + 1} TS${code} ${text}`;
-      });
-      return [below(path), lines];
     }),
   );
 }
@@ -321,8 +197,7 @@ function correctSettings(
   }
   const forget = (): void => {
     if (before.size === 0) return;
-    optionsOf.clear();
-    mixed.clear();
+    compiler.forget();
   };
   forget();
   return () => {
@@ -488,10 +363,10 @@ for (let done = 0; done < Number(count); done++) {
   const touchedNow = new Map(
     touched.map((file) => {
       const old = oldPlaces.get(file) ?? file;
-      return [old, compilerOptions(join(root, old))] as const;
+      return [old, compiler.optionsFor(old)] as const;
     }),
   );
-  const oldErrors = errorsIn(touchedNow);
+  const oldErrors = compiler.errorsIn(touchedNow);
 
   const started = performance.now();
   const answer = move(from, to);
@@ -517,11 +392,14 @@ for (let done = 0; done < Number(count); done++) {
   );
   const after = importsNow();
   const lost = lostImports(after, placeOf, named);
-  const newErrors = errorsIn(
+  const newErrors = compiler.errorsIn(
     new Map(
       [...touchedNow].map(
         ([old, options]) =>
-          [placeOf(old), withPaths(options, placeOf(old))] as const,
+          [
+            placeOf(old),
+            compiler.withAliasesOf(options, placeOf(old)),
+          ] as const,
       ),
     ),
   );
