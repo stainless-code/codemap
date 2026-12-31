@@ -14,8 +14,10 @@ pub(crate) enum Way {
     Classic,
     /// The compiler brings the import itself.
     Automatic,
-    /// It stays JSX, or nobody says anything: the build decides.
+    /// It stays JSX, for a build that decides.
     Kept,
+    /// Nobody says anything. The build decides, and it may need the import.
+    Unsaid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +50,8 @@ impl Calls {
         } else {
             match options.mode.as_deref() {
                 Some("react-jsx" | "react-jsxdev") => Way::Automatic,
-                Some("preserve") | None => Way::Kept,
+                Some("preserve") => Way::Kept,
+                None => Way::Unsaid,
                 Some(_) => Way::Classic,
             }
         };
@@ -77,9 +80,8 @@ impl Calls {
         let is_plain = |calls: &Self| calls.source.is_none() && calls.first_names()[0] == REACT;
         match (self.way, other.way) {
             (Way::Automatic, Way::Automatic) => self.source() == other.source(),
-            (Way::Automatic, Way::Kept) | (Way::Kept, Way::Automatic) => {
-                is_plain(self) && is_plain(other)
-            }
+            (Way::Automatic, Way::Kept | Way::Unsaid)
+            | (Way::Kept | Way::Unsaid, Way::Automatic) => is_plain(self) && is_plain(other),
             (Way::Automatic, _) | (_, Way::Automatic) => false,
             _ => self.factory == other.factory && self.fragment == other.fragment,
         }
