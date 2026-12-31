@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `OwnedTasks::num_alive_tasks` (tokio/src/runtime/task/list.rs)? The calls are `self.shared.owned.num_alive_tasks()`.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "OwnedTasks.num_alive_tasks",
+      "--in",
+      "tokio/src/runtime/task/list.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/runtime/scheduler/current_thread/mod.rs#Handle.num_alive_tasks",
+    "tokio/src/runtime/scheduler/multi_thread/handle/metrics.rs#Handle.num_alive_tasks"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

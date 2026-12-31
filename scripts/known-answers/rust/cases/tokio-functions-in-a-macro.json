@@ -1,0 +1,19 @@
+{
+  "kind": "structure",
+  "question": "Which functions, methods left out, does tokio/src/task/blocking.rs declare? One is in the arguments of `cfg_rt_multi_thread!`.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'function' AND s.file_path = 'tokio/src/task/blocking.rs' AND s.parent_name IS NULL"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/task/blocking.rs#block_in_place",
+    "tokio/src/task/blocking.rs#spawn_blocking"
+  ],
+  "found": "syn 3.0.14"
+}

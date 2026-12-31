@@ -113,6 +113,8 @@ pub(crate) struct CallsOfCaller {
 pub(crate) struct UseAt {
     pub(crate) column_start: u32,
     pub(crate) name: String,
+    /// `shop: Shop`
+    pub(crate) as_type: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -158,6 +160,10 @@ impl WalkedNode {
             calls: None,
             used_at: None,
         }
+    }
+
+    pub(crate) fn is_type(&self) -> bool {
+        self.used_at.as_ref().is_some_and(|at| at.as_type)
     }
 
     /// Certain rows first.

@@ -1,0 +1,24 @@
+{
+  "kind": "dependents",
+  "question": "Which files name something that src/worker/jobs/delete_crate.rs declares, by `use` or by a path, also through a re-export? A `mod` line and a call of a method don't count.",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=src/worker/jobs/delete_crate.rs,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "src/bin/crates-io/admin/delete_crate.rs",
+    "src/controllers/krate/delete.rs",
+    "src/worker/jobs/mod.rs",
+    "src/worker/mod.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

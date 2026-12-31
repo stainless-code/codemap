@@ -1,0 +1,18 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests can a change of tokio/src/sync/rwlock/read_guard.rs reach? Two of them only run with `cfg(loom)` or with tracing.",
+  "project": "tokio",
+  "ask": {
+    "codemap": ["affected", "tokio/src/sync/rwlock/read_guard.rs", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/sync/rwlock.rs",
+    "tokio/src/sync/tests/loom_rwlock.rs",
+    "tokio/tests/sync_panic.rs",
+    "tokio/tests/sync_rwlock.rs",
+    "tokio/tests/tracing_sync.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; followed step by step"
+}

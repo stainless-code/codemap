@@ -1,0 +1,13 @@
+[package]
+name = "judge"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a part of the program: it only checks what codemap reads.
+[workspace]
+
+[dependencies]
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+syn = { version = "=3.0.14", features = ["full", "visit"] }

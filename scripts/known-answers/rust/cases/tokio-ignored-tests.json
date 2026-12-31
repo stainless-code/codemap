@@ -1,0 +1,21 @@
+{
+  "kind": "tests",
+  "question": "Which tests does `#[ignore]` leave out?",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE is_skipped = 1"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "cancel_parent_and_child",
+    "drop_and_cancel_token",
+    "drop_token_with_children",
+    "generate_windows_bindings",
+    "real_time"
+  ],
+  "found": "syn 3.0.14"
+}

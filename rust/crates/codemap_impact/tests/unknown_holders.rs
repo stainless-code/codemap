@@ -141,7 +141,7 @@ const FROM_OUTSIDE: &[(&str, &str, &str)] = &[
         "class Dto {}\nclass A { @Field() dto: Dto; }",
         "the decorator `@Field` in a.ts:2 is on something of this type",
     ),
-    ("Dto", "class Dto {}\nclass A { add(@Body() id: string, dto: Dto) {} }", CERTAIN),
+    ("Dto", "class Dto {}\nclass A { add(@Body() id: string, dto: Dto) {} }", ", only as a type."),
     // A class whose code isn't there.
     (
         "render",
