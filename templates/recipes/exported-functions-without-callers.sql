@@ -121,12 +121,13 @@ whole_modules(file_path, name, module) AS MATERIALIZED (
 ),
 -- Whoever gets `x` of `export * as x from "./helpers"` gets all that is in there.
 taken_whole(module, name, why, place) AS MATERIALIZED (
-  SELECT module, name, why, place FROM taken
-  UNION
-  SELECT c.to_file, '*', iif(t.why = 'file_not_imported', 'passed_on', t.why), t.place
+  SELECT DISTINCT ifnull(c.to_file, t.module), iif(c.to_file IS NULL, t.name, '*'),
+    iif(c.to_file IS NOT NULL AND t.why = 'file_not_imported', 'passed_on', t.why), t.place
   FROM taken t
-  CROSS JOIN re_export_chains c ON c.from_file = t.module AND t.name IN (c.from_name, '*')
-  WHERE c.to_name = '*'
+  CROSS JOIN (SELECT 0 AS behind UNION ALL SELECT 1) w
+  LEFT JOIN re_export_chains c ON w.behind = 1 AND c.to_name = '*'
+    AND c.from_file = t.module AND t.name IN (c.from_name, '*')
+  WHERE w.behind = 0 OR c.to_file IS NOT NULL
 ),
 taken_from_module(file_path, name, why, place) AS MATERIALIZED (
   SELECT e.file_path, COALESCE(e.re_export_imported_name, e.name), t.why,
