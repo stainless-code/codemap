@@ -77,6 +77,10 @@ static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("a test reads it")
 });
+/// `class_name = "Room"`: Cloudflare makes objects of a class that the worker exports.
+static CLASS_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"\bclass_name["']?\s*[:=]\s*["']([\w$]+)["']"#).expect("a test reads it")
+});
 static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"`([\w$]*)\$\{[^`{}\n]*\}(?:[\w$]*\$\{[^`{}\n]*\})*([\w$]*)`")
         .expect("a test reads it")
@@ -91,7 +95,9 @@ pub fn find_script_names(
     if exports.all.is_empty() {
         return Ok(Vec::new());
     }
-    let is_read = |path: &str| is_documentation(path) || is_script(path) || has_commands(path);
+    let is_read = |path: &str| {
+        is_documentation(path) || is_script(path) || has_commands(path) || is_of_wrangler(path)
+    };
     let found = read_texts(config, given, is_read, |text, named_in| {
         let places = if is_documentation(named_in) {
             exports.imported_in(text, |_| true)
@@ -212,6 +218,20 @@ impl Exports {
             let same = self.exports_called(export).filter(|export| !export.is_type);
             let there = same.filter(|export| stem_of(&export.path) == module);
             found.extend(there.map(|export| (at, export.named(Way::Text))));
+        }
+        if is_of_wrangler(named_in) {
+            let folder = match folder_of(named_in) {
+                "." => String::new(),
+                folder => format!("{folder}/"),
+            };
+            for class in CLASS_NAME.captures_iter(text) {
+                let at = class.get(0).map_or(0, |all| all.start());
+                if !comments.has(at) {
+                    let same = self.exports_called(&class[1]);
+                    let there = same.filter(|export| export.path.starts_with(&folder));
+                    found.extend(there.map(|export| (at, export.named(Way::Text))));
+                }
+            }
         }
         found
     }
@@ -351,6 +371,13 @@ fn module_of(path: &str) -> &str {
 
 fn last_part(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// `wrangler.toml`, `wrangler.dev.jsonc`
+fn is_of_wrangler(path: &str) -> bool {
+    let name = last_part(path);
+    name.starts_with("wrangler")
+        && [".toml", ".json", ".jsonc"].iter().any(|end| name.ends_with(end))
 }
 
 /// A list of changes also names what is gone.
