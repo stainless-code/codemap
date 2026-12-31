@@ -49,6 +49,21 @@ A new index, and a project without Git, have nothing to hand over. After a chang
 
 With the same state it also remembers which files Git lists (`KnownFiles`), once somebody has asked. `show` needs them for a name that no symbol has, to say which lines of code have it. If Git lists files in too many folders that codemap leaves out, such as a `vendor` that nobody ignores, nobody would notice a new one there. Then Git is asked each time.
 
+### A question by command
+
+A command finds out in the same way whether anything has changed, but it goes by a file, because the one before it is gone: `index.db.seen` (`on_disk.rs`). A look that found nothing to do writes it, and so does a new index. In webpack, with 119,000 files, a command then takes 0.15 s instead of 2.8, and in n8n 0.05 instead of 0.5.
+
+**It counts as not there,** and the command looks as always, if any of this is so:
+
+- Another run has written to the index since. Each run gives it a random number (`run` in `meta`).
+- The file or the index is another file of the disk (`dev` and `inode`) than when it was written: a copy, a checkout, the folder of another worktree. So nobody can check in a file that says "nothing has changed".
+- A variable is different that begins with `GIT_` or `CODEMAP_`, or `HOME`, `XDG_CONFIG_HOME`, `DEVELOPER_DIR` or `SUDO_UID`, or it is another `git`, another user, another version of codemap, or another setting.
+- It is damaged, or can't be read. Nobody hears of that, nor if it can't be written.
+
+It is written elsewhere and then renamed, so two commands at once don't mix. On Windows there is none, because Rust doesn't tell the number of a file there.
+
+**A look goes by the one before it** as far as that is still true. Folders that are as they were aren't read again, and while the files for the settings of Git are the same, nobody asks Git for them. So all of this costs a command less than 5 %: with 49,000 paths, 6 ms right after an edit, and about 25 ms for the look that writes the file.
+
 ### An answer that only needs some files
 
 ```rust

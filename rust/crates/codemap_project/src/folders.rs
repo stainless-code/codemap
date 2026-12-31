@@ -1,5 +1,8 @@
 //! The folders in which a new file would count.
 
+use std::path::Path;
+
+use codemap_disk::Folders;
 use rustc_hash::FxHashSet;
 
 use crate::{Config, paths};
@@ -11,35 +14,54 @@ const MOST_EXCLUDED: usize = 100;
 
 /// Looks into every folder of the project, so that whoever notes it can see later
 /// that a file is new. `closed` are those in which Git lists nothing.
-pub fn look_at_folders(config: &Config, closed: &[String]) {
+///
+/// `known` are the folders of an earlier look with the same `closed`. Those that are as
+/// they were don't have to be read again, which takes most of the time.
+pub fn look_at_folders(config: &Config, closed: &[String], known: Option<&Folders>) {
     let closed: FxHashSet<&str> =
         closed.iter().map(|folder| folder.trim_end_matches('/')).collect();
     let mut open = vec![String::new()];
     let mut excluded = 0;
     while let Some(folder) = open.pop() {
         let place = config.root.join(&folder);
-        let Ok(entries) = codemap_disk::read_dir(&place) else { continue };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
-            let name = entry.file_name();
-            if name == ".gitignore" {
-                drop(codemap_disk::metadata(&place.join(name)));
-            } else if kind.is_dir() {
-                let name = name.to_string_lossy();
-                let path =
-                    if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") };
-                if closed.contains(&*path) || name == ".git" {
+        let rules = place.join(".gitignore");
+        let inside = if let Some((known, inside)) =
+            known.and_then(|known| Some((known, known.inside(&place)?)))
+        {
+            if known.has(&rules) {
+                codemap_disk::exists(&rules);
+            }
+            inside.iter().map(|name| name.to_string_lossy().into_owned()).collect()
+        } else {
+            read(&place, &rules)
+        };
+        for name in inside {
+            let path = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
+            if closed.contains(&*path) || name == ".git" {
+                continue;
+            }
+            if paths::is_excluded(&path, &config.exclude_dir_names) {
+                if excluded == MOST_EXCLUDED {
+                    codemap_disk::leave_out();
                     continue;
                 }
-                if paths::is_excluded(&path, &config.exclude_dir_names) {
-                    if excluded == MOST_EXCLUDED {
-                        codemap_disk::leave_out();
-                        continue;
-                    }
-                    excluded += 1;
-                }
-                open.push(path);
+                excluded += 1;
             }
+            open.push(path);
         }
     }
+}
+
+/// The folders in one.
+fn read(place: &Path, rules: &Path) -> Vec<String> {
+    let mut folders = Vec::new();
+    for entry in codemap_disk::read_dir(place).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if Some(&*name) == rules.file_name() {
+            codemap_disk::exists(rules);
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            folders.push(name.to_string_lossy().into_owned());
+        }
+    }
+    folders
 }
