@@ -216,8 +216,10 @@ const CASES: &[Sure] = &[
         ("checks/_runs_.py", "def test_runs(): pass\ndef helper(): pass\ndef lost(): pass\nseam = load('core.seam')\n"),
         ("tools/_other_.py", "def test_nothing(): pass\n"), ("test_all.py", "import tools._other_\nimport addon.core.seam\n"),
         ("addon/core/seam.py", "def suggest(): pass\n"), ("addon/core/use.py", "print(seam.suggest)\n"),
+        ("skills/style.py", "def apply(): pass\ndef reset(): pass\nprint('from style import apply')\n"),
     ], uses: &[
         ("test_runs", &["unknown called_by_test_tool"]), ("lost", UNUSED), ("test_nothing", UNUSED), ("suggest", &["possibly named_in_text"]),
+        ("apply", &["possibly named_in_text"]), ("reset", UNREAD),
     ] },
     Sure { what: "many classes below one that no code names", files: &[
         ("shop/base.py", "class Document: pass\nclass Shape: pass\nclass ShopError(Exception): pass\n"),
