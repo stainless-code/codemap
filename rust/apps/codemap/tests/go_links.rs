@@ -672,3 +672,38 @@ fn links_between_files_say_that_builds_differ() {
         assert_eq!(says_it(&found.err), differs, "{}{}", found.out, found.err);
     }
 }
+
+/// The case of gin: `msgpack` fits the interface, but the build tags exclude each other.
+#[test]
+fn a_list_of_types_says_that_builds_differ() {
+    let (_folder, root) = project(&[
+        (
+            "a/binding.go",
+            "//go:build !nomsgpack\n\npackage a\n\ntype Binding interface{ Bind() error }\n",
+        ),
+        (
+            "a/binding_nomsgpack.go",
+            "//go:build nomsgpack\n\npackage a\n\ntype Binding interface{ Bind() error }\n",
+        ),
+        (
+            "a/msgpack.go",
+            "//go:build !nomsgpack\n\npackage a\n\ntype msgpack struct{}\n\nfunc (msgpack) Bind() error { return nil }\n",
+        ),
+        (
+            "b/b.go",
+            "package b\n\ntype Saver interface{ Save() error }\n\ntype file struct{}\n\nfunc (file) Save() error { return nil }\n",
+        ),
+    ]);
+    let says_it = |text: &str| text.contains("doesn't know which files a build takes");
+    for (name, file, typ, differs) in
+        [("Binding", "a/binding_nomsgpack.go", "msgpack", true), ("Saver", "b/b.go", "file", false)]
+    {
+        let params = format!("symbol_name={name},file_path={file},max_depth=1");
+        let list = ["query", "--json", "--recipe", "type-descendants", "--params", &params];
+        let found = codemap(&root, &list);
+        assert!(found.out.contains(&format!("\"{typ}\"")), "{}", found.out);
+        assert_eq!(says_it(&found.err), differs, "{}{}", found.out, found.err);
+        let impact = ask(&root, &format!("impact {name} --in {file} --json"));
+        assert_eq!(says_it(impact["note"].as_str().unwrap_or_default()), differs, "{impact:#}");
+    }
+}
