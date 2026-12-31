@@ -620,6 +620,29 @@ fn a_file_stays_a_module_without_its_imports() {
     assert_eq!(read(root, "e.ts"), "export {}\nconst name = 1;\n");
 }
 
+/// The build may turn JSX into calls of `React`, and the code doesn't name it.
+#[test]
+fn react_stays_where_nobody_says_what_jsx_becomes() {
+    let component = "import React, { useState } from \"react\";\nexport const C = () => <div />;\n";
+    let settings = |options: &str| format!("{{ \"compilerOptions\": {{ {options} }} }}");
+    let files = [
+        ("bare/a.jsx", component),
+        ("unsaid/tsconfig.json", &settings("\"strict\": true")),
+        ("unsaid/a.tsx", component),
+        ("classic/tsconfig.json", &settings("\"jsx\": \"react\"")),
+        ("classic/a.tsx", component),
+        ("automatic/tsconfig.json", &settings("\"jsx\": \"react-jsx\"")),
+        ("automatic/a.tsx", component),
+    ];
+    let (folder, said) = apply(&files, "unused-imports", "include_type_only=0");
+    for file in ["bare/a.jsx", "unsaid/a.tsx", "classic/a.tsx"] {
+        let kept = read(folder.path(), file);
+        assert!(kept.starts_with("import React from \"react\";\n"), "{file}: {kept}{said}");
+    }
+    let automatic = read(folder.path(), "automatic/a.tsx");
+    assert!(!automatic.contains("React"), "{automatic}{said}");
+}
+
 #[test]
 fn a_moved_module_is_listed_where_a_text_names_it() {
     let code = "import { a } from './old';

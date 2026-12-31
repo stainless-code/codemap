@@ -363,11 +363,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       },
       structure_only_files: {
         holds:
-          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports. Today these are the ones in Rust.",
-      },
-      go_interface_methods: {
-        holds:
-          "A view: names of methods that Go and well-known packages call through an interface of their own, such as `String` of `fmt.Stringer`.",
+          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports.",
       },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",

@@ -9,12 +9,14 @@ use crate::place::Place;
 use crate::sql::{json, rows};
 use crate::walk::CallerWalk;
 
-const TARGETS: &str = "
-    SELECT s.name, known.interface FROM json_each(?) id
+const TARGETS: &str = concat!(
+    include_str!("go_interface_methods.sql"),
+    "SELECT s.name, known.interface FROM json_each(?) id
     CROSS JOIN symbols s ON s.id = id.value AND s.kind = 'method'
     CROSS JOIN files f ON f.path = s.file_path AND f.language = 'go'
     CROSS JOIN go_interface_methods known ON known.method = s.name
-    LIMIT 1";
+    LIMIT 1"
+);
 
 /// Why the callers that codemap knows may not be all.
 pub(super) fn called_from_outside(
