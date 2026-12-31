@@ -236,6 +236,8 @@ mod tests {
         codemap_db::create_tables(&db).unwrap();
         for (version, is_taken) in [(codemap_db::SCHEMA_VERSION, true), ("1", false)] {
             codemap_db::set_meta(&db, "schema_version", version).unwrap();
+            // What has just changed is never sure.
+            std::thread::sleep(std::time::Duration::from_millis(50));
             let clock = Clock::read(&folder.path().join("clock")).unwrap();
             let (_, notes) = noting(|| symlink_metadata(&state_dir));
             let places = Remembered::of(notes, clock).unwrap();
