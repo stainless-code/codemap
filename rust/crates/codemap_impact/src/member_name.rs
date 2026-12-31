@@ -15,6 +15,7 @@ static MEMBER_NAME: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 const HOLDERS_NAMED: usize = 3;
+const READS_NAMED: usize = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct MemberName<'a> {
@@ -46,6 +47,58 @@ const HOLDERS: &str = "SELECT file_path, line_start, kind IN ('class', 'interfac
   FROM symbols s WHERE name = ? AND kind != 'param'
   ORDER BY file_path, line_start";
 
+/// The enums with that name, whether they have the member, and where code reads
+/// it by name: `State.Open`, `State["Open"]`.
+const ENUMS: &str = r#"SELECT file_path, line_start, EXISTS (
+    SELECT 1 FROM json_each(members) member WHERE member.value ->> 'name' = ?1
+  )
+  FROM symbols WHERE name = ?2 AND kind = 'enum' ORDER BY 3 DESC, file_path, line_start"#;
+
+const READS_OF_ENUM_MEMBER: &str = r#"SELECT DISTINCT r.file_path, r.line_start
+  FROM symbols s
+  JOIN bindings b ON b.resolved_symbol_id = s.id
+  JOIN "references" r ON r.id = b.reference_id
+  JOIN "references" m ON m.file_path = r.file_path AND m.line_start = r.line_start
+    AND m.kind = 'member' AND m.column_start IN (r.column_end + 1, r.column_end + 2)
+    AND m.name = ?1
+  WHERE s.name = ?2 AND s.kind = 'enum'"#;
+
+/// An enum member has no calls and no symbol of its own. So the answer is this
+/// sentence.
+fn enum_member(db: &Connection, holder: &str, name: &str) -> rusqlite::Result<Option<String>> {
+    let enums: Vec<(Place, bool)> =
+        rows(db, ENUMS, [name, holder], |row| Ok((Place::read(row, 0)?, row.get(2)?)))?;
+    let Some((place, has_member)) = enums.first() else { return Ok(None) };
+    if !has_member {
+        return Ok(Some(format!("The enum `{holder}` in {place} has no member `{name}`.")));
+    }
+    let mut reads: Vec<Place> =
+        rows(db, READS_OF_ENUM_MEMBER, [name, holder], |row| Place::read(row, 0))?;
+    reads.sort_by(Place::compare);
+    let found = if reads.is_empty() {
+        "No indexed code reads it by name. The recipe `unread-enum-members` says whether something may read it in another way"
+            .to_owned()
+    } else {
+        let named: Vec<String> = reads.iter().take(READS_NAMED).map(ToString::to_string).collect();
+        let more = match reads.len().saturating_sub(READS_NAMED) {
+            0 => String::new(),
+            more => format!(" and {}", count(more, "more line")),
+        };
+        format!(
+            "{} it by name: {}{more}",
+            if reads.len() == 1 {
+                "1 line reads".to_owned()
+            } else {
+                format!("{} read", count(reads.len(), "line"))
+            },
+            named.join(", ")
+        )
+    };
+    Ok(Some(format!(
+        "`{holder}.{name}` is a member of the enum in {place}, which has no callers. {found}. `impact {holder}` lists all uses of the enum."
+    )))
+}
+
 /// Why `Store.save` isn't found, although there is a `Store`.
 pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Option<String>> {
     let Some(MemberName { holder, name, .. }) = split_member_name(asked) else {
@@ -53,6 +106,9 @@ pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Op
     };
     if has_rows(db, "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?", [name, holder])? {
         return Ok(None);
+    }
+    if let Some(answer) = enum_member(db, holder, name)? {
+        return Ok(Some(answer));
     }
     let holders = rows(db, HOLDERS, [name, holder], |row| {
         Ok(Holder {

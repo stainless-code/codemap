@@ -53,6 +53,9 @@ export const recipeGroups: Group[] = [
         question: "Which exported functions does nobody call?",
       },
       "unreached-files": { question: "Which files does nothing use?" },
+      "unread-enum-members": {
+        question: "Which enum members does nothing read?",
+      },
       "unused-imports": {
         question: "Which imported names does a file not use?",
       },

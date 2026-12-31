@@ -121,6 +121,7 @@ const ROW_IDENTITIES = {
   "type-ancestors": "ancestor_file_path ancestor_name relation",
   "type-descendants": "descendant_file_path descendant_name relation",
   "unimported-exports": "file_path name kind re_export_source",
+  "unread-enum-members": "file_path name",
   "unreached-files": "file_path",
   "unused-imports": "file_path source unused_names",
   "visibility-tags": "file_path name kind visibility",

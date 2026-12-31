@@ -561,6 +561,11 @@
       "recipe": "files-by-coverage"
     },
     {
+      "id": "unread-enum-members",
+      "prompt": "Enum members that no code reads by name",
+      "recipe": "unread-enum-members"
+    },
+    {
       "id": "files-by-untested-churn",
       "prompt": "Files that change often, are complex and have little coverage",
       "recipe": "files-by-untested-churn",

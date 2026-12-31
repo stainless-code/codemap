@@ -255,6 +255,7 @@
       "goldenScenarios": [
         "framework-entry-files",
         "unimported-exports",
+        "unread-enum-members",
         "unreached-files"
       ]
     },
