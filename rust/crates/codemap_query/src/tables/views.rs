@@ -287,6 +287,6 @@ mod tests {
         read(&db, "SELECT nonsense FROM files LEFT JOIN calls", &[], None).unwrap_err();
         read(&db, "SELECT nonsense FROM calls", &[], None).unwrap_err();
         assert_eq!(read(&db, count, &[], None).unwrap().rows.len(), MANY);
-        assert!(!super::super::is_there(&db, "calls").unwrap());
+        assert!(!codemap_db::has_query_table(&db, "calls").unwrap());
     }
 }
