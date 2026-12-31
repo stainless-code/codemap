@@ -1600,7 +1600,7 @@ describe("the rest of the project", () => {
         "app/top.ts": "start(2);\n",
         "app/a.test.ts": 'test("a", () => 2);\n',
         "app/guide.md": "# Two\n",
-        "app/node_modules.py": "pass\n",
+        "app/node_modules.rb": "pass\n",
         "app/dist/built.js": "export const built = 1;\n",
         "outside.ts": "export const a = 2;\n",
       },
@@ -1616,7 +1616,7 @@ describe("the rest of the project", () => {
       settings: null,
       without_code: [
         { extension: ".md", files: 1 },
-        { extension: ".py", files: 1 },
+        { extension: ".rb", files: 1 },
       ],
       not_indexed: ["dist/built.js"],
       not_parsed: ["broken.ts"],
