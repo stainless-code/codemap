@@ -1,6 +1,7 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
 mod enum_member;
+mod go;
 pub(crate) mod groups;
 pub(crate) mod notes;
 mod package;
@@ -246,6 +247,7 @@ fn answer(
             gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
         }
         gaps.extend(python::calls_by_itself(db, &target_ids)?);
+        gaps.extend(go::called_from_outside(db, &target_ids)?);
         if !rows.is_empty() {
             gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
         }

@@ -308,6 +308,9 @@ pub struct Reference<'a> {
     pub is_qualifier: bool,
     /// `send` for the `api` in `patch.object(api, "send")`.
     pub taken: Option<&'a str>,
+    /// For a member that nobody calls there, `h.list` in `handle("/", h.list)`: what is
+    /// known about its object, as in [`Call::receiver`].
+    pub receiver: Option<String>,
 }
 
 #[derive(Debug)]

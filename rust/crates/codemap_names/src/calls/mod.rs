@@ -16,6 +16,7 @@ use rusqlite::{Connection, Row, Statement};
 use rustc_hash::FxHashSet;
 
 use self::go::GoCall;
+pub(crate) use self::go::method_as_value;
 use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};

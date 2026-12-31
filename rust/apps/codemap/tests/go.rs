@@ -2,7 +2,6 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
-#[expect(dead_code, reason = "one promise needs the links between files")]
 mod mixed;
 #[expect(dead_code, reason = "other tests use the rest")]
 mod project;
@@ -59,25 +58,21 @@ fn a_function_is_shown_and_found_around_a_hit() {
     assert!(hit.contains("  put  7-9"), "{hit}");
 }
 
+#[test]
+fn a_question_for_scripts_says_so() {
+    GO.assert_that_recipes_for_scripts_say_so();
+}
+
 /// An empty list would look like good news.
 #[test]
-fn what_needs_links_says_that_nobody_follows_them() {
+fn a_list_that_leaves_out_go_says_so() {
     let (_folder, root) = GO.project(true);
-    for question in [
-        "impact save --in app/save.go",
-        "affected app/save.go",
-        "query --recipe importers-of-file --params target=app/save.go",
-    ] {
-        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
-        let said = format!("{}{}", answer.out, answer.err);
-        assert!(said.contains("doesn't follow"), "{question}: {said}");
-    }
-    // Neither do the lists of unused things, whatever they are asked for.
-    for recipe in ["exported-functions-without-callers", "unimported-exports", "unreached-files"] {
+    for recipe in ["unimported-exports", "unreached-files"] {
         let params = ["--params", "include_uncertain=1"];
         let question = [&["query", "--json", "--recipe", recipe][..], &params].concat();
         let answer = codemap(&root, &question);
         assert!(!answer.out.contains(".go"), "{recipe}: {}", answer.out);
+        assert!(answer.err.contains("This list leaves out 4 Go files"), "{recipe}: {}", answer.err);
     }
 }
 

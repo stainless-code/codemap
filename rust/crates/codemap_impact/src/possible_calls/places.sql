@@ -33,6 +33,7 @@ candidates(step, call_id, file_path, object) AS MATERIALIZED (
   CROSS JOIN steps s ON s.name = named.key
   CROSS JOIN json_each(named.value) call
   CROSS JOIN calls c ON c.id = call.value
+    AND (c.callee_resolution_kind IS NOT 'library' OR c.file_path NOT GLOB '*.go')
     AND (c.callee_symbol_id IS NULL OR s.may_replace_others
       OR instr(c.callee_name, '.') = 0)
 ),
@@ -119,6 +120,7 @@ possible(step, call_id) AS (
   CROSS JOIN calls c ON c.file_path = r.file_path
     AND c.line_start = r.line_start AND c.column_start = r.column_start
     AND c.callee_symbol_id IS NULL
+    AND (c.callee_resolution_kind IS NOT 'library' OR c.file_path NOT GLOB '*.go')
   WHERE NOT s.is_listed
   UNION
   -- `import { save as store }` from a package that can't be followed.

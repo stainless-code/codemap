@@ -193,6 +193,7 @@ fn add_names(rows: &mut Rows, path: Cell, file: &FileRows) {
             &reference.unindexed_scope_local_id,
             &reference.is_qualifier,
             &reference.taken_members,
+            &None::<&str>,
         ]);
     });
 }

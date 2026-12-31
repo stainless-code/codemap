@@ -56,7 +56,7 @@ tables! {
         owner_symbol_name";
     References = "references", "file, name, line_start, column_start, column_end, kind, \
         scope_local_id, is_write, is_optional_member, is_shorthand, unindexed_scope_local_id, \
-        is_qualifier, taken_members";
+        is_qualifier, taken_members, receiver_type";
     FileMetrics = "file_metrics", "file_path, total_lines, code_lines, blank_lines, \
         comment_lines, let_count, const_count, var_count, function_count, arrow_count, \
         class_count, interface_count, export_count";

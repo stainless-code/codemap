@@ -154,6 +154,7 @@ fn add_names(rows: &mut Rows, path: Cell, facts: &Facts) {
             &NULL,
             &reference.is_qualifier,
             &reference.taken.map(|name| serde_json::json!([name]).to_string()),
+            &reference.receiver,
         ]);
     });
 }

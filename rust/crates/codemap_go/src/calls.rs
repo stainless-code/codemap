@@ -47,6 +47,7 @@ impl<'a> Walk<'a> {
         self.mark_call(call);
         self.push_call(call);
         // `func() { … }()` runs at once, so it is no level of its own.
+        self.goes_on = true;
         self.expression(&call.func);
         let is_part_of_test = self.open_subtest(call);
         self.expressions(&call.args);

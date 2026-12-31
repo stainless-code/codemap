@@ -72,6 +72,8 @@ pub(crate) struct Walk<'a> {
     pub(crate) is_type: bool,
     /// Left of a `=`
     pub(crate) is_write: bool,
+    /// Something of the next expression is taken or called.
+    pub(crate) goes_on: bool,
     /// Go runs tests only in these.
     pub(crate) is_test_file: bool,
 }
@@ -101,6 +103,7 @@ impl<'a> Walk<'a> {
             project,
             is_type: false,
             is_write: false,
+            goes_on: false,
             is_test_file: path.ends_with("_test.go"),
         };
         walk.push("module", None, None, (1, lines.count()));
@@ -469,6 +472,7 @@ impl<'a> Walk<'a> {
             }
             Expression::Selector(selector) => {
                 let first = self.facts.references.len();
+                self.goes_on = true;
                 self.expression(target);
                 // Behind all that stands in front of it.
                 if let Some(last) = self.facts.references[first..].last_mut() {
@@ -500,13 +504,14 @@ impl<'a> Walk<'a> {
 
     /// Types are expressions too.
     pub(crate) fn expression(&mut self, expression: &Expression) {
+        let goes_on = std::mem::take(&mut self.goes_on);
         match expression {
             Expression::Ident(name) => self.name(name),
             Expression::BasicLit(_) => {}
             Expression::Call(call) => self.call(call),
             Expression::FuncLit(function) => self.unnamed_literal(function),
             Expression::Operation(operation) => self.operation(operation, false),
-            Expression::Selector(selector) => self.selector(selector),
+            Expression::Selector(selector) => self.selector(selector, goes_on),
             Expression::Index(index) => {
                 self.expression(&index.left);
                 self.expression(&index.index);
@@ -534,7 +539,10 @@ impl<'a> Walk<'a> {
             Expression::Ellipsis(dots) => self.expressions(dots.elt.as_deref()),
             Expression::Range(range) => self.expression(&range.right),
             Expression::Star(star) => self.expression(&star.right),
-            Expression::Paren(inner) => self.expression(&inner.expr),
+            Expression::Paren(inner) => {
+                self.goes_on = goes_on;
+                self.expression(&inner.expr);
+            }
             Expression::List(list) => self.expressions(list),
             Expression::TypeMap(map) => {
                 self.typ(&map.key);
