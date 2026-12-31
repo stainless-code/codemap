@@ -432,6 +432,17 @@ fn a_barrel_still_has_every_name() {
         project(&files).refuses(&["src/a.ts#one", "src/new.ts"]),
         "src/index.ts exports everything of src/new.ts and src/third.ts, and src/third.ts has a one too."
     );
+    // The own name hides the other one, but not any more after the move.
+    let files = [
+        ("src/a.ts", "export * from \"./third\";\nexport const one = 1;\n"),
+        ("src/third.ts", "export const one = 3;\n"),
+    ];
+    let hides = project(&files);
+    assert_eq!(
+        hides.refuses(&["src/a.ts#one", "src/new.ts"]),
+        "src/a.ts exports everything of src/third.ts, and src/third.ts has a one too."
+    );
+    hides.check_symbol(&["src/a.ts#one", "src/new.ts", "--keep-export"]);
 }
 
 #[test]

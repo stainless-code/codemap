@@ -139,8 +139,8 @@ impl Users<'_> {
         let mut changed = Vec::new();
         if let Some(target) = target {
             self.check_target(arena, target, &mut stuck, left_alone);
-            self.check_barrels()?;
         }
+        self.check_barrels()?;
         for path in files_to_read(ask, root, self.plan, &self.exported) {
             let Ok(bytes) = fs::read(root.join(&path)) else { continue };
             let Ok(text) = String::from_utf8(bytes) else {
@@ -328,39 +328,43 @@ impl Users<'_> {
         self.names.ask.has(sql, [file, name])
     }
 
-    /// A file that hands on everything of two modules leaves out what both have.
+    /// A file that hands on everything of two modules leaves out what both have, and
+    /// a name of its own hides theirs.
     fn check_barrels(&self) -> Result<(), Problem> {
         let Names { ask, .. } = *self.names;
         let (old, new) = (&self.plan.from, &self.plan.to);
         for it in &self.exported {
-            let both: Vec<(String, String)> = ask.list(
-                "SELECT DISTINCT n.file_path, o.re_export_resolved_path
-                 FROM exports n JOIN exports o ON o.file_path = n.file_path AND o.name = '*'
-                 WHERE n.name = '*' AND n.re_export_resolved_path = ?1
-                   AND o.re_export_resolved_path NOT IN (?1, ?2)
+            let name = &it.name;
+            let others: Vec<(String, String, bool)> = ask.list(
+                "SELECT DISTINCT o.file_path, o.re_export_resolved_path, EXISTS (
+                   SELECT 1 FROM exports n
+                   WHERE n.file_path = o.file_path AND n.name = '*' AND n.re_export_resolved_path = ?1
+                 )
+                 FROM exports o
+                 WHERE o.name = '*' AND o.re_export_resolved_path NOT IN (?1, ?2)
+                   AND (o.file_path = ?2 OR o.file_path IN (
+                     SELECT file_path FROM exports WHERE name = '*' AND re_export_resolved_path = ?1
+                   ))
                    AND EXISTS (
                      SELECT 1 FROM exports e
                      WHERE e.file_path = o.re_export_resolved_path AND e.name = ?3
                      UNION ALL SELECT 1 FROM re_export_chains c
                      WHERE c.from_file = o.re_export_resolved_path AND c.from_name = ?3
+                       AND c.to_file <> ?2
                    )
                  ORDER BY 1, 2",
-                [new, old, &it.name],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                [new, old, name],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             );
-            for (barrel, other) in both {
-                // Through this file it can be the very same one.
-                let is_same = ask.has(
-                    "SELECT 1 FROM re_export_chains
-                     WHERE from_file = ?1 AND from_name = ?2 AND to_file = ?3",
-                    [&other, &it.name, old],
-                );
-                if !is_same && !self.exports_itself(&barrel, &it.name) {
-                    return refuse(format!(
-                        "{barrel} exports everything of {new} and {other}, and {other} has a {} too.",
-                        it.name
-                    ));
+            for (barrel, other, has_both) in others {
+                let is_old = barrel == *old;
+                if is_old && self.keeps_export || !is_old && self.exports_itself(&barrel, name) {
+                    continue;
                 }
+                let both = if has_both { format!("{new} and {other}") } else { other.clone() };
+                return refuse(format!(
+                    "{barrel} exports everything of {both}, and {other} has a {name} too."
+                ));
             }
         }
         Ok(())

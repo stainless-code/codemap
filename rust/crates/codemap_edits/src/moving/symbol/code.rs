@@ -344,7 +344,11 @@ fn uses_in<'a>(semantic: &Semantic<'a>, statements: &[Span]) -> Vec<Use<'a>> {
     for node in nodes.iter() {
         let AstKind::IdentifierReference(name) = node.kind() else { continue };
         let reference = scoping.get_reference(name.reference_id());
-        let symbol = reference.symbol_id();
+        let symbol = reference.symbol_id().or_else(|| {
+            // `import type { a }` and then `a()`, which doesn't compile.
+            let own = scoping.get_root_binding(name.name)?;
+            scoping.symbol_flags(own).contains(SymbolFlags::TypeImport).then_some(own)
+        });
         if symbol.is_some_and(|symbol| scoping.symbol_scope_id(symbol) != root) {
             continue;
         }
