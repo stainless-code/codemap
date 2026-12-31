@@ -702,5 +702,26 @@
         "is": ["src/Shown.jsx no"]
       }
     ]
+  },
+  {
+    "name": "a constant whose text is no JSON doesn't break the list, also if many files have its name",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"private\": true, \"main\": \"index.js\"}",
+      "index.js": "import \"./a.js\";\nimport \"./b.js\";\nimport \"./c.js\";\n",
+      "a.js": "const version = \"19.0.0\";\nexport const shared = version;\nshared.a;\n",
+      "b.js": "const version = \"19.0.0\";\nexport const shared = version;\nshared.a;\n",
+      "c.js": "const version = \"19.0.0\";\nexport const shared = version;\nshared.a;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used"],
+        "is": [
+          "a.js shared in_own_file",
+          "b.js shared in_own_file",
+          "c.js shared in_own_file"
+        ]
+      }
+    ]
   }
 ]
