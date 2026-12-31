@@ -342,6 +342,22 @@ fn what_changes_after_a_run_counts() {
     }
 }
 
+/// An index that is never up to date has each question start a run.
+#[test]
+fn an_import_with_a_strange_query_keeps_nothing_busy() {
+    let mut world = World::new(&TWO);
+    world.write("app/src/a.ts", "import './b.ts?one\u{2028}two!./other';\n");
+    world.commit();
+    let starts = world.count_git();
+    let mut server = world.serve();
+    for _ in 0..4 {
+        server.files();
+        thread::sleep(Duration::from_millis(30));
+    }
+    assert_eq!(looks_during(&starts, || drop(server.files())), 0);
+    assert!(server.files().contains("src/b.ts\"}"), "it leads to the file");
+}
+
 /// Its folder stays the same.
 #[test]
 fn a_file_that_has_just_come_is_edited() {
