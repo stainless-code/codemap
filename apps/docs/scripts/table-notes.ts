@@ -202,7 +202,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         holds:
           "What a file loads without an import, such as a worker, a mock or the setup file of a test runner.",
         columns: {
-          kind: "`path`, `program-path`, `word`, `mock`, `setup`, `alias`, `condition` or `unknown`",
+          kind: '`path`, `program-path`, `word`, `mock`, `module` (a name in a text in Python, such as `"app.tasks:Send"`), `setup`, `alias`, `condition` or `unknown`',
           name: "What stands for the file: an alias, a name in `exports`, or a setting",
           target: "The path or name as the file has it",
           condition:
