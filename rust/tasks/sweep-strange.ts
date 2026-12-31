@@ -93,7 +93,7 @@ export const STRANGE: Record<string, (folder: string) => void> = {
       "utf16.ts": utf16("export const wide = 1;\n"),
       "bom.ts": "\ufeffexport const marked = 1;\n",
       "latin1.js": new Uint8Array(
-        Buffer.from("export const caf\u00e9 = '\u00fc';\n", "latin1"),
+        Buffer.from("export const \u00fcber = '\u00fc';\n", "latin1"),
       ),
       "binary.ts": new Uint8Array(4000).map((_, at) => (at * 7919) % 256),
       "zeros.js": new Uint8Array(4000),
