@@ -6,9 +6,9 @@ mod hits;
 mod uncertain;
 
 use codemap_answers::{errors, sql};
-use codemap_db::rusqlite::{self, Connection, OptionalExtension};
-use codemap_db::{FILE_MENTIONS, MODULE_OBJECT_USES};
-use codemap_impact::all_module_object_uses;
+use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{FILE_MENTIONS, has_query_table, while_writable};
+use codemap_impact::add_module_object_uses;
 use codemap_mentions::{Problem, find_mentions};
 use codemap_project::{Config, Refusal};
 
@@ -34,14 +34,6 @@ fn message(problem: Problem) -> String {
     }
 }
 
-/// Makes `module_object_uses`, unless this connection has it already.
-pub(crate) fn add_module_object_uses(db: &Connection) -> rusqlite::Result<()> {
-    if is_there(db, "module_object_uses")? {
-        return Ok(());
-    }
-    while_writable(db, || fill_module_object_uses(db))
-}
-
 /// Those that say the same for every query to this index.
 fn add_slow(
     db: &Connection,
@@ -52,32 +44,14 @@ fn add_slow(
     if sql::reads(sql, "module_object_uses") {
         add_module_object_uses(db)?;
     }
-    if sql::reads(sql, "uncertain_uses") && config.python && !is_there(db, "uncertain_uses")? {
+    if sql::reads(sql, "uncertain_uses") && config.python && !has_query_table(db, "uncertain_uses")?
+    {
         while_writable(db, || uncertain::fill(db, config, files))?;
     }
-    if sql::reads(sql, "file_mentions") && !is_there(db, "file_mentions")? {
+    if sql::reads(sql, "file_mentions") && !has_query_table(db, "file_mentions")? {
         while_writable(db, || fill_file_mentions(db, config, files))?;
     }
     Ok(())
-}
-
-/// Also for tables that only this connection sees.
-fn while_writable<T, E: From<rusqlite::Error>>(
-    db: &Connection,
-    change: impl FnOnce() -> Result<T, E>,
-) -> Result<T, E> {
-    let before: bool = db.pragma_query_value(None, "query_only", |row| row.get(0))?;
-    db.pragma_update(None, "query_only", false)?;
-    let changed = change();
-    db.pragma_update(None, "query_only", before)?;
-    changed
-}
-
-pub(crate) fn is_there(db: &Connection, table: &str) -> rusqlite::Result<bool> {
-    let found = db
-        .query_row("SELECT 1 FROM temp.sqlite_schema WHERE name = ?", [table], |_| Ok(()))
-        .optional()?;
-    Ok(found.is_some())
 }
 
 fn fill_file_mentions(
@@ -110,21 +84,6 @@ fn fill_file_mentions(
              SELECT path, named_in, line_start, is_note FROM temp.name_mentions
              WHERE path GLOB '*.py*' AND path IN (SELECT path FROM temp.unlinked_files)",
         )?;
-    }
-    Ok(())
-}
-
-fn fill_module_object_uses(db: &Connection) -> rusqlite::Result<()> {
-    let uses = all_module_object_uses(db)?;
-    db.execute_batch(MODULE_OBJECT_USES)?;
-    let mut insert = db.prepare("INSERT INTO temp.module_object_uses VALUES (?, ?, ?, ?)")?;
-    for found in uses {
-        insert.execute((
-            found.module,
-            found.name,
-            found.place.file_path,
-            found.place.line_start,
-        ))?;
     }
     Ok(())
 }

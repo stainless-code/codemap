@@ -12,6 +12,7 @@ mod standard_library;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
+use codemap_disk::{Kind, is_dir};
 use rustc_hash::FxHashMap;
 
 use crate::memo::SharedMemo;
@@ -288,8 +289,13 @@ impl PythonModules {
 
     fn names_in(&self, folder: &str) -> Arc<Names> {
         self.folders.get(folder, || {
-            let entries = codemap_disk::entries(&self.root.join(folder));
-            Arc::new(entries.into_iter().collect())
+            let place = self.root.join(folder);
+            let entries = codemap_disk::entries(&place).into_iter().map(|(name, kind)| {
+                let is_link = kind == Kind::Link;
+                let is_folder = kind == Kind::Folder || is_link && is_dir(&place.join(&name));
+                (name, is_folder)
+            });
+            Arc::new(entries.collect())
         })
     }
 

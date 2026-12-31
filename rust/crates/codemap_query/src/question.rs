@@ -1,7 +1,7 @@
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
-use codemap_edits::{FILLED_RECIPES, For, fill_rows};
+use codemap_edits::{For, fill_rows, is_filled};
 use codemap_project::Config;
 use codemap_recipes::Recipe;
 use codemap_search::text::{Bounds, Request};
@@ -114,10 +114,10 @@ impl<'a> Prepared<'a> {
             rows.rows.retain(|row| is_touched(row));
         }
         let id = question.bundled_id();
-        if !FILLED_RECIPES.contains(&id) {
+        if !is_filled(id, question.values) {
             return Ok(Found::Rows(rows));
         }
-        fill_rows(db, config, id, rows.to_objects(), For::Reading)
+        fill_rows(db, config, id, question.values, rows.to_objects(), For::Reading)
             .map(Found::Edits)
             .map_err(|problem| self.explain(problem))
     }

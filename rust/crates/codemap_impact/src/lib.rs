@@ -49,8 +49,8 @@ pub use class_members::{ClassMembers, Member, Replaced};
 pub use explore::{Exploration, ExploreQuestion, Neighbour, Truncation, explore};
 pub use left_out::left_out_note;
 pub use module_objects::{
-    ModuleObjectUse, ModuleObjectUses, NamedUse, Use, all_module_object_uses,
-    find_module_object_uses,
+    ModuleObjectUse, ModuleObjectUses, NamedUse, Use, add_module_object_uses,
+    all_module_object_uses, find_module_object_uses,
 };
 pub use place::Place;
 pub use possible_calls::{NotChecked, OutsideCaller, PossibleCallPlace, PossibleCalls};

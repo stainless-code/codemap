@@ -31,6 +31,7 @@ Short names of recipes, with the options of query:
 
 Change code:
   codemap rename <old> <new>          rename a symbol. Look first with --dry-run
+  codemap move <path> <new path>      move a file and correct its imports
   codemap apply <recipe-id>           make the edits of a recipe, or with --rows yours
 
 Load coverage:

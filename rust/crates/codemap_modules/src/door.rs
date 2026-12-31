@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use codemap_disk::{Kind, kind, own_kind, unwritten_path};
+use codemap_disk::{Kind, is_planned, kind, own_kind, unwritten_path};
 use oxc_resolver::{FileMetadata, FileSystem, FileSystemOs, ResolveError};
 
 pub(crate) type Resolver = oxc_resolver::ResolverGeneric<Door>;
@@ -36,12 +36,18 @@ impl FileSystem for Door {
     }
 
     fn read_link(&self, path: &Path) -> Result<PathBuf, ResolveError> {
+        if is_planned() {
+            return codemap_disk::read_link(path).map_err(ResolveError::from);
+        }
         // It knows which links of Windows nobody can follow.
         drop(own_kind(path));
         FileSystemOs::read_link(path)
     }
 
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        if is_planned() {
+            return codemap_disk::canonicalize(path);
+        }
         if let Some(real) = unwritten_path(path) {
             return Ok(real);
         }

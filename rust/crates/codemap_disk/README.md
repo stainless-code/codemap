@@ -14,7 +14,16 @@ Without `noting`, the functions are those of `std::fs`.
 
 ## What is there
 
-`kind` says what is at a path, `names` which names a folder has, and `entries` which of them are folders. Everybody asks these, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Another thread that helps has to be told: `map` and `both` do that, any other takes `unwritten_here` along. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
+`kind` says what is at a path, `names` which names a folder has, and `entries` the kind of each. Everybody asks these, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Another thread that helps has to be told: `map` and `both` do that, any other takes `unwritten_here` along. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
+
+## What will be there
+
+`Planned` is the disk as it will be after a move that nobody has made yet. Inside `planned.look(|| …)`, all of these functions answer for it, on this thread and those of `map` and `both`: a moved file is at its new place and no longer at the old one, a new folder has its names, an emptied one is gone, and a link into an emptied folder leads nowhere. So the resolver can say where an import will lead before a file is written. `read_dir` is the exception, because it gives a type of `std`: whoever should know about a move asks `entries`. A look is for one of the two, `Planned` or `Unwritten`, never for both at once.
+
+```rust
+let planned = Arc::new(Planned::new(&[(old_path, new_path)], &emptied_folders));
+planned.look(|| is_file(&new_path)); // true, and the disk is as before
+```
 
 ## What it compares
 

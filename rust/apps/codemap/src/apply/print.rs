@@ -1,4 +1,5 @@
 use codemap_edits::Answer;
+use codemap_text::js;
 
 /// `name` is the recipe, or `--rows`.
 pub(super) fn describe(answer: &Answer, name: &str, is_dry_run: bool) -> String {
@@ -78,8 +79,14 @@ fn skipped_uses(answer: &Answer, name: &str) -> Vec<String> {
         return Vec::new();
     }
     let noun = if skipped.len() == 1 { "use" } else { "uses" };
-    let change = if name == "rename-preview" { "renamed" } else { "changed" };
-    let first = format!("apply: {} possible {noun} not {change} — check by hand:", skipped.len());
+    let count = skipped.len();
+    let first = match name {
+        "remove-export-keyword" => {
+            format!("apply: left alone {}, each with its reason:", js::counted(count, "export"))
+        }
+        "rename-preview" => format!("apply: {count} possible {noun} not renamed — check by hand:"),
+        _ => format!("apply: {count} possible {noun} not changed — check by hand:"),
+    };
     let places = skipped.iter().map(|place| {
         let reason = place.reason.as_ref().map_or_else(String::new, |it| format!(" ({it})"));
         format!("  - {}:{}{reason}", place.file_path, place.line_start)
