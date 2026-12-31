@@ -1,6 +1,6 @@
 {
   "kind": "implementers",
-  "question": "Which structs and enums of the project implement the trait `AppError` (src/util/errors.rs)?",
+  "question": "Which types implement the trait `AppError` (src/util/errors.rs)?",
   "project": "crates.io",
   "ask": {
     "codemap": [
@@ -15,10 +15,14 @@
   "unit": "functions",
   "with_tests": true,
   "answer": [
+    "src/util/errors.rs#BoxedAppError",
     "src/util/errors.rs#InternalAppError",
     "src/util/errors/json.rs#CustomApiError",
     "src/util/errors/json.rs#InsecurelyGeneratedTokenRevoked",
     "src/util/errors/json.rs#TooManyRequests"
   ],
-  "found": "syn 3.0.14 (each `impl … for`), read by hand"
+  "found": "syn 3.0.14 (each `impl … for`), read by hand",
+  "changed": [
+    "2026-12-31, after codemap had answered: the question left out names for other types, and `BoxedAppError` is one."
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "kind": "structure",
-  "question": "Which public functions of crates/crates_io_tarball/src/ and crates/crates_io_worker/src/ have no doc comment?",
+  "question": "Which public functions of crates/crates_io_tarball/src/ and crates/crates_io_worker/src/ have no doc comment? A function of a public trait is public.",
   "project": "crates.io",
   "ask": {
     "codemap": [
@@ -24,9 +24,13 @@
     "crates/crates_io_tarball/src/manifest.rs#validate_manifest",
     "crates/crates_io_tarball/src/manifest.rs#validate_package",
     "crates/crates_io_tarball/src/vcs_info.rs#CargoVcsInfo.from_contents",
+    "crates/crates_io_worker/src/background_job.rs#BackgroundJob.enqueue",
     "crates/crates_io_worker/src/job_registry.rs#JobRegistry.get",
     "crates/crates_io_worker/src/job_registry.rs#JobRegistry.register",
     "crates/crates_io_worker/src/runner.rs#Runner.new"
   ],
-  "found": "syn 3.0.14"
+  "found": "syn 3.0.14",
+  "changed": [
+    "2026-12-31, after codemap had answered: `syn` only gave those with the word `pub`, and the functions of a public trait need none."
+  ]
 }

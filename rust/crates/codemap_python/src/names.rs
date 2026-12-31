@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use crate::bound::How;
 use crate::offers::{listed_names, offers_of};
 use crate::walk::{Around, AroundKind, Walk};
-use codemap_facts::{Export, INTERNAL, ImportedName, Reference, Symbol};
+use codemap_facts::{Export, INTERNAL, ImportKind, ImportedName, Reference, Symbol};
 
 /// What the search for a name finds in the function around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -301,7 +301,7 @@ impl<'a> Walk<'a> {
     fn add_loaded_modules(&self, exports: &mut Vec<Export<'a>>) {
         for import in &self.facts.imports {
             let Cow::Borrowed(source) = import.source else { continue };
-            if import.is_lazy || import.is_type_only {
+            if import.kind == ImportKind::Lazy || import.is_type_only {
                 continue;
             }
             let Some(module) = in_own_package(self.path, source) else { continue };

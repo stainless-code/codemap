@@ -20,7 +20,10 @@
     "crates/codemap_impact/src/affected/by_path.rs#URL",
     "crates/codemap_impact/src/affected/configs.rs#settings_in.TOKEN",
     "crates/codemap_impact/src/affected/named.rs#LOADS",
-    "crates/codemap_impact/src/affected/setups.rs#Text.VALUE",
+    [
+      "crates/codemap_impact/src/affected/setups.rs#Text.VALUE",
+      "crates/codemap_impact/src/affected/setups.rs#open_end.VALUE"
+    ],
     "crates/codemap_impact/src/aliases.rs#PACKAGE_NAME",
     "crates/codemap_impact/src/member_name.rs#MEMBER_NAME",
     "crates/codemap_impact/src/module_objects/queries.rs#LOCALS",
@@ -48,5 +51,8 @@
     "crates/codemap_impact/src/walk/definitions.rs#IS_ONE_FROM_OBJECT",
     "crates/codemap_impact/src/walk/definitions.rs#IS_UNKNOWN_VALUE"
   ],
-  "found": "syn 3.0.14"
+  "found": "syn 3.0.14",
+  "changed": [
+    "2026-12-31, after codemap had answered: `VALUE` stands in the function `open_end` of `Text`, so either name is right."
+  ]
 }

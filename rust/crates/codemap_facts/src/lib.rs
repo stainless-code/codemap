@@ -1,5 +1,5 @@
 //! What one file holds, before it becomes rows: for languages whose crate goes
-//! through the code itself, so for Python and Go. References between facts are
+//! through the code itself, so for Python, Go and Rust. References between facts are
 //! places in the lists.
 
 mod copied;
@@ -49,6 +49,7 @@ pub struct Facts<'a> {
     pub params: Vec<Param<'a>>,
     pub decorators: Vec<Decorator<'a>>,
     pub bases: Vec<Base<'a>>,
+    pub implementations: Vec<Implementation<'a>>,
     pub calls: Vec<Call<'a>>,
     pub awaits: Vec<Await<'a>>,
     pub tries: Vec<Try<'a>>,
@@ -182,6 +183,24 @@ pub struct Base<'a> {
     pub type_args: Option<&'a str>,
 }
 
+/// `impl Display for Store` of Rust. It stands apart from its type, which may be one
+/// of another file.
+#[derive(Debug)]
+pub struct Implementation<'a> {
+    /// `Store`
+    pub name: &'a str,
+    /// The type, if it is one of the file.
+    pub symbol: Option<usize>,
+    pub line: u32,
+    /// The scope that it stands in, and that of its body.
+    pub scope: u32,
+    pub class_scope: u32,
+    /// `Display` of `fmt::Display`
+    pub base: &'a str,
+    pub qualified: Option<&'a str>,
+    pub type_args: Option<&'a str>,
+}
+
 #[derive(Debug)]
 pub struct Call<'a> {
     pub caller: Option<usize>,
@@ -240,6 +259,17 @@ pub struct RuntimeMarker<'a> {
     pub scope: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportKind {
+    /// It loads its file at once.
+    Import,
+    /// In a function, so it loads its file only when that runs.
+    Lazy,
+    /// `mod lines;` in Rust: the file is a part of the crate, which says nothing about
+    /// who uses it.
+    Mod,
+}
+
 #[derive(Debug)]
 pub struct Import<'a> {
     /// As it is written, `..models`, or with the module that a name turned out to
@@ -247,8 +277,7 @@ pub struct Import<'a> {
     pub source: Cow<'a, str>,
     /// JSON
     pub names: String,
-    /// In a function, so it loads its file only when that runs.
-    pub is_lazy: bool,
+    pub kind: ImportKind,
     /// Below `if TYPE_CHECKING:`
     pub is_type_only: bool,
     pub line_start: u32,

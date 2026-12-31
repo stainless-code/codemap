@@ -1,0 +1,110 @@
+//! Rust beside TypeScript: a preview behind the setting `rust`.
+
+#![expect(clippy::unwrap_used, reason = "a failure ends the test")]
+
+#[expect(dead_code, reason = "one promise needs the links between files")]
+mod mixed;
+#[expect(dead_code, reason = "other tests use the rest")]
+mod project;
+
+use std::fs;
+
+use mixed::Mixed;
+use project::codemap;
+
+const RUST: Mixed = Mixed {
+    setting: "rust",
+    name: "Rust",
+    ending: ".rs",
+    files: &[
+        ("Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        ("app/lib.rs", "pub mod save;\npub mod store;\n"),
+        (
+            "app/save.rs",
+            "pub fn save(x: u8) -> u8 {\n    load(x)\n}\n\nfn load(x: u8) -> u8 {\n    x\n}\n\n/// Lonely has no callers.\n#[deprecated]\npub fn lonely() {}\n\npub fn only_rust() {}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn saves() {\n        assert_eq!(save(1), 1);\n    }\n}\n",
+        ),
+        (
+            "app/store.rs",
+            "use crate::save::{only_rust, save};\n\npub trait Base {}\n\npub struct Store;\n\nimpl Base for Store {}\n\nimpl Store {\n    pub fn put(&self, x: u8) -> u8 {\n        save(x)\n    }\n}\n",
+        ),
+        ("app/broken.rs", "pub fn save( {\n"),
+        ("target/debug/build.rs", "pub fn built() {}\n"),
+    ],
+};
+
+#[test]
+fn answers_about_typescript_stay_as_they_are() {
+    RUST.assert_that_answers_about_typescript_stay();
+}
+
+/// Without the setting, a file of Rust is only text. What Cargo builds is never read.
+#[test]
+fn the_setting_brings_the_symbols() {
+    for (is_on, expected) in [(false, "0"), (true, "10")] {
+        let (_folder, root) = RUST.project(is_on);
+        let sql = "SELECT count(*) AS n FROM symbols WHERE file_path LIKE '%.rs'";
+        let answer = codemap(&root, &["query", "--json", sql]);
+        assert_eq!(answer.out, format!("[{{\"n\":{expected}}}]\n"));
+    }
+}
+
+#[test]
+fn a_function_is_shown_and_found_around_a_hit() {
+    let (_folder, root) = RUST.project(true);
+    let shown = codemap(&root, &["show", "only_rust"]).out;
+    assert!(shown.contains("app/save.rs:13"), "{shown}");
+    let hit = codemap(&root, &["search", "save(x)", "--in", "app/store.rs"]).out;
+    assert!(hit.contains("  put  10-12"), "{hit}");
+    // The index holds an older state, so the file is read again.
+    let changed = fs::read_to_string(root.join("app/store.rs")).unwrap();
+    fs::write(root.join("app/store.rs"), format!("// new\n{changed}")).unwrap();
+    let hit = codemap(&root, &["search", "save(x)", "--in", "app/store.rs"]).out;
+    assert!(hit.contains("  put  11-13"), "{hit}");
+}
+
+/// An empty list would look like good news.
+#[test]
+fn what_needs_links_says_that_nobody_follows_them() {
+    let (_folder, root) = RUST.project(true);
+    for question in [
+        "impact save --in app/save.rs",
+        "affected app/save.rs",
+        "query --recipe importers-of-file --params target=app/save.rs",
+    ] {
+        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
+        let said = format!("{}{}", answer.out, answer.err);
+        assert!(said.contains("doesn't follow"), "{question}: {said}");
+    }
+    // Neither do the lists of unused things, whatever they are asked for.
+    for recipe in [
+        "exported-functions-without-callers",
+        "unimported-exports",
+        "unreached-files",
+        "unused-imports",
+    ] {
+        let params = ["--params", "include_uncertain=1"];
+        let question = [&["query", "--json", "--recipe", recipe][..], &params].concat();
+        let answer = codemap(&root, &question);
+        assert!(!answer.out.contains(".rs"), "{recipe}: {}", answer.out);
+    }
+}
+
+#[test]
+fn a_call_is_found_by_the_last_part_of_its_path() {
+    let (_folder, root) = RUST.project(true);
+    fs::write(root.join("app/far.rs"), "fn far() {\n    crate::save::save(1);\n}\n").unwrap();
+    let question = ["query", "--json", "--recipe", "find-call-sites", "--params", "callee=save"];
+    let answer = codemap(&root, &question).out;
+    assert!(answer.contains("\"callee_name\":\"crate::save::save\""), "{answer}");
+}
+
+#[test]
+fn files_of_rust_are_not_edited() {
+    let (_folder, root) = RUST.project(true);
+    let before = fs::read_to_string(root.join("app/save.rs")).unwrap();
+    let answer = codemap(&root, &["rename", "only_rust", "x", "--yes"]);
+    assert_eq!(answer.code, Some(1), "{}", answer.out);
+    let said = format!("{}{}", answer.out, answer.err);
+    assert!(said.contains("codemap doesn't edit Rust files yet"), "{said}");
+    assert_eq!(fs::read_to_string(root.join("app/save.rs")).unwrap(), before);
+}
