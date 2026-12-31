@@ -872,7 +872,8 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*.test-d.*'
       OR '/' || f.path GLOB '*.spec.*'
       OR '/' || f.path GLOB '*.e2e.*'
-      OR '/' || f.path GLOB '*_test.[jt]s' OR '/' || f.path GLOB '*_test.[jt]sx'
+      OR '/' || f.path GLOB '*_test.[jt]s'
+      OR '/' || f.path GLOB '*_test.[jt]sx'
       OR '/' || f.path GLOB '*_test.m[jt]s'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
 

@@ -31,8 +31,8 @@ Codemap reads `deno.json` and `deno.jsonc` like a `package.json`. So an import o
 
 Two things are missing:
 
-- `links` isn't read, so an import of a linked package leads nowhere.
-- `codemap changes` lists the packages that a `package.json` gained or lost, not those of a `deno.json` or `deno.jsonc`.
+- A package outside of the project isn't in the index, also when `links` names it. An import of it leads nowhere.
+- `deno.lock` isn't read. When it changes, `codemap affected` says that tests may be missing.
 
 ## What it can't tell you
 

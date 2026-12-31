@@ -106,7 +106,7 @@ pub(crate) fn dependency_in<'a>(fields: &'a Object, name: &str) -> Option<&'a Va
 }
 
 /// Below a link that leads out of the project.
-fn is_outside(root: &Path, file: &str) -> bool {
+pub(crate) fn is_outside(root: &Path, file: &str) -> bool {
     let path = paths::resolve(root, file);
     !path.starts_with(root)
         || paths::existing_real_path(&path).is_some_and(|real| !real.starts_with(root))

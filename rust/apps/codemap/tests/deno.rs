@@ -146,6 +146,25 @@ fn a_range_that_the_workspace_does_not_meet_leads_out_of_it() {
     assert_eq!(project.target("@own/core"), None);
 }
 
+/// Only the config at the top of a project can link.
+#[test]
+fn a_linked_package_goes_before_the_published_one() {
+    let project = Project::with(&[
+        (
+            "app/deno.json",
+            r#"{ "links": ["../packages/*", "../../outside", "!../packages/old"],
+                 "imports": { "@own/core": "jsr:@own/core@1", "@own/old": "jsr:@own/old@1" } }"#,
+        ),
+        ("packages/core/deno.json", r#"{ "name": "@own/core", "exports": "./mod.ts" }"#),
+        ("packages/core/mod.ts", "export const core = 2;\n"),
+        ("packages/old/deno.json", r#"{ "name": "@own/old", "exports": "./mod.ts" }"#),
+        ("packages/old/mod.ts", "export const old = 2;\n"),
+        ("app/main.ts", "import { core } from \"@own/core\";\nimport \"@own/old\";\ncore;\n"),
+    ]);
+    assert_eq!(project.target("@own/core").as_deref(), Some("packages/core/mod.ts"));
+    assert_eq!(project.target("@own/old"), None);
+}
+
 #[test]
 fn an_import_map_can_be_a_file_of_its_own() {
     let project = Project::with(&[

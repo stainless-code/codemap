@@ -38,6 +38,16 @@ pub const UNCERTAIN_USES: &str = include_str!("schema/query/uncertain_uses.sql")
 pub const MODULE_OBJECT_USES: &str = include_str!("schema/query/module_object_uses.sql");
 pub const SCHEMA_VERSION: &str = include_str!("schema/version.txt");
 
+/// Each `package.json`, `deno.json` and `deno.jsonc` that nobody could read. Deno
+/// takes no `.jsonc` beside a `.json`.
+pub const UNREAD_MANIFESTS: &str = "
+    SELECT path FROM files f
+    WHERE ('/' || path GLOB '*/package.json' OR '/' || path GLOB '*/deno.json'
+        OR '/' || path GLOB '*/deno.jsonc' AND NOT EXISTS (
+          SELECT 1 FROM files beside WHERE beside.path = substr(f.path, 1, length(f.path) - 1)))
+      AND path NOT IN (SELECT declared_in FROM package_entries)
+    ORDER BY path";
+
 const SETTINGS: &str = "
     PRAGMA foreign_keys = ON;
     PRAGMA case_sensitive_like = ON;

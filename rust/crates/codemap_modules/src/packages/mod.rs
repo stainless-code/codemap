@@ -196,8 +196,8 @@ fn is_beside_another_config(path: &str, files: &IndexSet<String>) -> bool {
         .is_some_and(|folder| files.contains(&format!("{folder}deno.json")))
 }
 
-/// Those that have rows here.
-pub(crate) fn is_manifest(path: &str) -> bool {
+/// Whether the file says what a package offers and asks for.
+pub fn is_manifest(path: &str) -> bool {
     let name = name_of(path);
     name == "package.json" || DENO_CONFIGS.contains(&name)
 }

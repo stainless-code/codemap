@@ -9,12 +9,13 @@ use serde_json::Value;
 
 use crate::disk_state::{hash, hash_of_file};
 use crate::json::{self, Object};
+use crate::manifest::is_outside;
 use crate::paths::{folder_of, is_in_folder, join};
 use crate::specifier::{is_relative, package_name};
 
 /// What decides where imports lead. A new field has to be added here.
-const FIELDS: [&str; 7] =
-    ["name", "version", "exports", "workspace", "imports", "scopes", "importMap"];
+const FIELDS: [&str; 8] =
+    ["name", "version", "exports", "workspace", "links", "imports", "scopes", "importMap"];
 
 /// The one that Deno would read in this folder, with its path.
 fn read(root: &Path, folder: &str) -> Option<(String, Object)> {
@@ -33,8 +34,14 @@ fn parse(text: &str) -> Option<Object> {
     json::parse_object(&json::without_comments_and_trailing_commas(text))
 }
 
-/// The fields of a `package.json` that say the same.
-fn as_manifest(root: &Path, folder: &str, config: &Object) -> Object {
+/// The one that `importMap` names.
+fn read_map(root: &Path, folder: &str, config: &Object) -> Option<Object> {
+    read_file(root, &path_of_map(folder, config)?)
+}
+
+/// The fields of a `package.json` that say the same. `map` stands for the
+/// `imports` of the config.
+fn as_manifest(config: &Object, map: Option<&Object>) -> Object {
     let mut fields = Object::new();
     for name in ["name", "version", "exports"] {
         if let Some(value) = config.get(name) {
@@ -44,8 +51,7 @@ fn as_manifest(root: &Path, folder: &str, config: &Object) -> Object {
     if config.get("publish") == Some(&Value::Bool(false)) {
         fields.insert("private".to_owned(), Value::Bool(true));
     }
-    let map = path_of_map(folder, config).and_then(|path| read_file(root, &path));
-    let imports = map.as_ref().unwrap_or(config).get("imports").and_then(Value::as_object);
+    let imports = map.unwrap_or(config).get("imports").and_then(Value::as_object);
     let mut dependencies = Object::new();
     for (name, target) in imports.into_iter().flatten() {
         let Some(target) = target.as_str() else { continue };
@@ -63,7 +69,7 @@ fn as_manifest(root: &Path, folder: &str, config: &Object) -> Object {
 /// With everything else in it, such as `tasks`, where a package can be named.
 pub(crate) fn fields_of(root: &Path, path: &str) -> Option<Object> {
     let config = read_file(root, path)?;
-    let mut fields = as_manifest(root, folder_of(path), &config);
+    let mut fields = as_manifest(&config, read_map(root, folder_of(path), &config).as_ref());
     let others = config.into_iter().filter(|(name, _)| !FIELDS.contains(&&**name));
     for (name, value) in others {
         fields.entry(name).or_insert(value);
@@ -71,11 +77,35 @@ pub(crate) fn fields_of(root: &Path, path: &str) -> Option<Object> {
     Some(fields)
 }
 
+/// What decides about the code, with the packages as `dependencies` and only the
+/// other targets as `imports`. For comparing two versions of a `deno.json`.
+pub fn compared_fields(text: &str) -> Option<Object> {
+    let mut config = parse(text)?;
+    for without_effect in ["fmt", "lint", "publish"] {
+        config.shift_remove(without_effect);
+    }
+    if let Some(Value::Object(dependencies)) =
+        as_manifest(&config, None).shift_remove("dependencies")
+    {
+        config.insert("dependencies".to_owned(), Value::Object(dependencies));
+    }
+    if let Some(Value::Object(imports)) = config.get_mut("imports") {
+        imports.retain(|_, target| target.as_str().and_then(Registry::of).is_none());
+        if imports.is_empty() {
+            config.shift_remove("imports");
+        }
+    }
+    Some(config)
+}
+
 /// What a `package.json` beside it says goes first.
 pub(crate) fn add_to_manifest(root: &Path, folder: &str, fields: Option<Object>) -> Option<Object> {
-    let Some((_, config)) = read(root, folder) else { return fields };
+    let Some((_, config)) = read(root, folder).filter(|(path, _)| !is_outside(root, path)) else {
+        return fields;
+    };
     let mut fields = fields.unwrap_or_default();
-    for (name, value) in as_manifest(root, folder, &config) {
+    let map = read_map(root, folder, &config);
+    for (name, value) in as_manifest(&config, map.as_ref()) {
         match (fields.get_mut(&name), value) {
             (Some(Value::Object(known)), Value::Object(more)) if name == "dependencies" => {
                 for (package, range) in more {
@@ -91,14 +121,16 @@ pub(crate) fn add_to_manifest(root: &Path, folder: &str, fields: Option<Object>)
     Some(fields)
 }
 
-/// `["./add", "packages/*", "!packages/old"]`
+/// `["./add", "packages/*", "!packages/old"]`, with the packages that `links` puts
+/// before those of a registry.
 pub(crate) fn workspace_patterns(root: &Path) -> Vec<String> {
     let Some((_, config)) = read(root, ".") else { return Vec::new() };
     let members = match config.get("workspace") {
         Some(Value::Object(workspace)) => workspace.get("members"),
         other => other,
     };
-    members.and_then(json::text_list).unwrap_or_default()
+    let lists = [members, config.get("links")].into_iter().flatten();
+    lists.filter_map(json::text_list).flatten().filter(|pattern| !pattern.contains(':')).collect()
 }
 
 /// The config and the file that `importMap` names, each with a hash of what
@@ -308,7 +340,7 @@ mod tests {
               }
             }"#,
         );
-        let fields = as_manifest(Path::new("."), "web", &config.unwrap());
+        let fields = as_manifest(&config.unwrap(), None);
         let expected = parse(
             r#"{
               "name": "@own/web", "exports": "./mod.ts", "private": true,
@@ -316,6 +348,19 @@ mod tests {
             }"#,
         );
         assert_eq!(fields, expected.unwrap());
+    }
+
+    #[test]
+    fn a_changed_import_of_a_registry_is_a_changed_package() {
+        let text = r#"{
+          "imports": { "@/": "./src/", "zod": "npm:zod@3" }, "fmt": { "lineWidth": 100 }
+        }"#;
+        let expected =
+            r#"{ "imports": { "@/": "./src/" }, "dependencies": { "zod": "npm:zod@3" } }"#;
+        assert_eq!(compared_fields(text), parse(expected));
+        let only_packages = r#"{ "imports": { "zod": "npm:zod@3" } }"#;
+        let expected = r#"{ "dependencies": { "zod": "npm:zod@3" } }"#;
+        assert_eq!(compared_fields(only_packages), parse(expected));
     }
 
     #[test]

@@ -4,8 +4,8 @@ use std::sync::LazyLock;
 
 use codemap_answers::sql;
 use codemap_coverage::OUTDATED_FILES;
-use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{UNREAD_MANIFESTS, meta};
 use codemap_project::config::is_default_include;
 use codemap_project::{Config, no_match_message, repositories_left_out};
 use codemap_text::js;
@@ -174,20 +174,11 @@ struct Manifests {
 
 impl Manifests {
     fn read(db: &Connection) -> rusqlite::Result<Self> {
-        let sql = "SELECT path, path IN (SELECT declared_in FROM package_entries) FROM files
-                   WHERE '/' || path GLOB '*/package.json'
-                     OR path IN (SELECT declared_in FROM package_entries) ORDER BY path";
-        let mut manifests = Self { readable: 0, broken: Vec::new() };
-        let mut statement = db.prepare(sql)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            if row.get(1)? {
-                manifests.readable += 1;
-            } else {
-                manifests.broken.push(row.get(0)?);
-            }
-        }
-        Ok(manifests)
+        let readable = "SELECT COUNT(DISTINCT declared_in) FROM package_entries";
+        let readable = db.query_row(readable, [], |row| row.get(0))?;
+        let mut broken = db.prepare(UNREAD_MANIFESTS)?;
+        let broken = broken.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        Ok(Self { readable, broken })
     }
 }
 

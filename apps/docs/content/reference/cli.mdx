@@ -343,7 +343,7 @@ codemap affected package-lock.json
 `package-lock.json` changes 1 package compared with 916bf6b^: `eventsource` 5.1.7 → 5.1.9. 5 test files import it, directly or through other files.
 ```
 
-- **Files:** `package-lock.json` and `npm-shrinkwrap.json` from npm 7 on, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. When only a `package.json` has changed, its ranges are compared.
+- **Files:** `package-lock.json` and `npm-shrinkwrap.json` from npm 7 on, `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. When only a `package.json` or `deno.json` has changed, its ranges are compared.
 - **A package that others need** counts for those that your `package.json` names. The answer says through which: "`express` through path-to-regexp 8.2.0 → 8.3.0".
 - **In a monorepo,** the nearest `package.json` that asks for the package decides which version a file gets.
 
@@ -351,8 +351,8 @@ codemap affected package-lock.json
 
 - A script or a config names the package, such as a build tool or a plugin.
 - Nothing imports or names it. It can still bring types, or belong to a plugin.
-- Something else in a `package.json` has changed, such as `scripts` or `engines`.
-- The lock file can't be read, for example `bun.lockb`, one of another language such as `uv.lock`, or one with the conflicts of a merge.
+- Something else in a `package.json` has changed, such as `scripts` or `engines`, or in a `deno.json`, such as `tasks`.
+- The lock file can't be read, for example `bun.lockb`, one that Codemap doesn't know such as `deno.lock` or `uv.lock`, or one with the conflicts of a merge.
 
 ### Packages that export a build
 
@@ -420,7 +420,7 @@ Beside the list, JSON has:
 | `removed_without_use_outside` | Declarations that are gone, and that nothing outside the change used |
 | `import_cycles` | New import cycles, by the same rule as [the gate](/reference/gates#one-cycle-is-one-finding). Imports that bring only types don't count |
 | `grown_cycles` | Old import cycles with more files: `files_before`, `files`, and `joined`, the files that were in no cycle before |
-| `declared_packages` | Packages that a `package.json` gained or lost |
+| `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
 | `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
@@ -433,7 +433,7 @@ Both sides are read with the settings of your working tree. So a changed `includ
 
 ### Packages that came or went
 
-Each package has one entry, however many `package.json` files change it. A changed version isn't listed.
+Each package has one entry, however many `package.json` files change it. A changed version isn't listed. A `deno.json` or `deno.jsonc` counts like a `package.json`.
 
 | JSON | Meaning |
 | --- | --- |

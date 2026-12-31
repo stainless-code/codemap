@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use codemap_lockfiles::{self as lockfiles, Manifests, Ranges, Unreadable, Update, Version};
-use codemap_modules::imported_name;
 use codemap_modules::paths::{folder_of, join, name_of};
+use codemap_modules::{compared_fields, imported_name, is_manifest};
 use codemap_project::git;
 use codemap_project::paths::is_below;
 use codemap_text::did_you_mean;
@@ -21,7 +21,6 @@ use crate::Problem;
 use crate::sql::{has_rows, is_zero, json, rows};
 use crate::words::{by_count, count};
 
-const MANIFEST: &str = "package.json";
 /// How many are named, in a sentence and in a list.
 const NAMED: usize = 3;
 const ASKED: [&str; 4] =
@@ -88,7 +87,7 @@ pub(super) fn asked_key(name: &str) -> String {
 /// Whether a change is also about packages. Then the answer needs the whole
 /// index, because the one of the imports alone lacks manifests and scripts.
 pub fn concerns_packages(changed: &[String]) -> bool {
-    changed.iter().any(|path| lockfiles::is_lockfile(path) || name_of(path) == MANIFEST)
+    changed.iter().any(|path| lockfiles::is_lockfile(path) || is_manifest(path))
 }
 
 pub(super) fn find(
@@ -102,7 +101,7 @@ pub(super) fn find(
     let mut counted = 0;
     for path in question.changed {
         let is_lockfile = is_lockfile(&path);
-        if !is_lockfile && name_of(path) != MANIFEST {
+        if !is_lockfile && !is_manifest(path) {
             continue;
         }
         counted += 1;
@@ -190,7 +189,7 @@ fn manifests(db: &Connection, folder: &str) -> rusqlite::Result<Manifests> {
         })?;
     let top = if folder == "." { "" } else { folder };
     for (path, package, range) in declared {
-        let place = path.strip_suffix(MANIFEST).unwrap_or(&path).trim_end_matches('/');
+        let place = path.rsplit_once('/').map_or("", |(folder, _)| folder);
         if is_below(top, place) {
             let below = place[top.len()..].trim_start_matches('/').to_owned();
             manifests.entry(below).or_default().insert(package, range);
@@ -202,8 +201,12 @@ fn manifests(db: &Connection, folder: &str) -> rusqlite::Result<Manifests> {
 type Fields = Map<String, Value>;
 
 impl Past {
-    fn fields(text: Option<&String>) -> Result<Fields, Unreadable> {
+    fn fields(path: &str, text: Option<&String>) -> Result<Fields, Unreadable> {
         let Some(text) = text else { return Ok(Fields::new()) };
+        if name_of(path) != "package.json" {
+            let fields = compared_fields(text);
+            return fields.ok_or_else(|| Unreadable("it isn't valid JSON".to_owned()));
+        }
         serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .map_err(|error| Unreadable(format!("it isn't valid JSON ({error})")))
     }
@@ -212,7 +215,7 @@ impl Past {
 /// Without a lock file in the change, other ranges are all that is known.
 fn compare_manifests(path: &str, past: &Past) -> Result<Vec<Update>, Unreadable> {
     let ranges = |text| {
-        let fields = Past::fields(text)?;
+        let fields = Past::fields(path, text)?;
         let asked = ASKED.iter().filter_map(|kind| fields.get(*kind)?.as_object());
         let range = |range: &Value| range.as_str().unwrap_or_default().to_owned();
         Ok(asked.flatten().map(|(name, value)| (name.clone(), range(value))).collect::<Ranges>())
@@ -231,10 +234,12 @@ fn compare_manifests(path: &str, past: &Past) -> Result<Vec<Update>, Unreadable>
     Ok(changed.map(update).collect())
 }
 
-/// What else is different in a `package.json`, and can have any effect.
+/// What else is different in a manifest, and can have any effect.
 fn other_fields(path: &str, past: &Past) -> Option<String> {
-    let (before, now) =
-        (Past::fields(past.before.as_ref()).ok()?, Past::fields(past.now.as_ref()).ok()?);
+    let (before, now) = (
+        Past::fields(path, past.before.as_ref()).ok()?,
+        Past::fields(path, past.now.as_ref()).ok()?,
+    );
     let names: IndexSet<&String> = before.keys().chain(now.keys()).collect();
     let is_followed = |name: &str| ASKED.contains(&name) || WITHOUT_EFFECT.contains(&name);
     let changed: Vec<String> = names

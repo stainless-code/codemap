@@ -137,10 +137,9 @@ A project of Deno needs no `package.json` and no `tsconfig.json`. These fields o
 | `name`, `version`, `exports` | What a package is called, and which file each of its names leads to |
 | `imports`, `scopes` | Where a name leads: `"@/": "./src/"` to your files, `jsr:` and `npm:` to a package |
 | `importMap` | Another file with `imports` and `scopes` |
+| `links` | Folders with packages that go before the published ones, if they are in the project |
 
 `jsr:@acme/core@^1.0.0` leads to your own package when its version is in that range, or when it has no version. Otherwise it's the published one. What starts with `https:` is outside of the project. A package of a workspace also has the `imports` of the config at the top.
-
-`links` isn't read.
 
 ## Files that something loads without an import
 
