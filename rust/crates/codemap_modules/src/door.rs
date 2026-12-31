@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use codemap_disk::{Kind, is_planned, kind, own_kind};
+use codemap_disk::{Kind, is_planned, kind, own_kind, unwritten_path};
 use oxc_resolver::{FileMetadata, FileSystem, FileSystemOs, ResolveError};
 
 pub(crate) type Resolver = oxc_resolver::ResolverGeneric<Door>;
@@ -47,6 +47,9 @@ impl FileSystem for Door {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         if is_planned() {
             return codemap_disk::canonicalize(path);
+        }
+        if let Some(real) = unwritten_path(path) {
+            return Ok(real);
         }
         drop(kind(path));
         FileSystemOs::canonicalize(path)

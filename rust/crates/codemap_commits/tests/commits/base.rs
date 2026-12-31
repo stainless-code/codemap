@@ -324,6 +324,7 @@ fn files_are_as_they_were_committed() {
     let repository = Repository::new(&files);
     let commit = repository.git(&["rev-parse", "HEAD"]);
     repository.git(&["config", "filter.lfs.smudge", "echo downloaded"]);
+    repository.git(&["config", "filter.lfs.clean", "cat"]);
     repository.git(&["config", "filter.lfs.required", "true"]);
     repository.git(&["sparse-checkout", "set", "keep"]);
     assert!(!repository.top.join("drop/d.ts").exists());

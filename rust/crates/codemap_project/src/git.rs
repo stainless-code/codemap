@@ -2,7 +2,7 @@
 //! its version and its settings count.
 
 use std::env;
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -401,6 +401,13 @@ fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<Vec<String>> {
     let output = output.ok()?.stdout;
     let paths = output.split(|byte| *byte == 0).filter(|path| !path.is_empty());
     Some(paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect())
+}
+
+/// What a file below `folder` holds in a commit, as Git has stored it.
+pub fn read_at(folder: &Path, commit: &str, path: &str) -> io::Result<Vec<u8>> {
+    let output =
+        command(folder).args(["cat-file", "blob"]).arg(format!("{commit}:./{path}")).output()?;
+    if output.status.success() { Ok(output.stdout) } else { Err(ErrorKind::NotFound.into()) }
 }
 
 /// Tracked files, and new ones that Git doesn't ignore. Of the new ones, those

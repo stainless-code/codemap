@@ -12,6 +12,7 @@ mod standard_library;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
+use codemap_disk::{Kind, is_dir};
 use rustc_hash::FxHashMap;
 
 use crate::memo::SharedMemo;
@@ -287,7 +288,15 @@ impl PythonModules {
     }
 
     fn names_in(&self, folder: &str) -> Arc<Names> {
-        self.folders.get(folder, || Arc::new(read_names(&self.root.join(folder))))
+        self.folders.get(folder, || {
+            let place = self.root.join(folder);
+            let entries = codemap_disk::entries(&place).into_iter().map(|(name, kind)| {
+                let is_link = kind == Kind::Link;
+                let is_folder = kind == Kind::Folder || is_link && is_dir(&place.join(&name));
+                (name, is_folder)
+            });
+            Arc::new(entries.collect())
+        })
     }
 
     fn is_package(&self, folder: &str) -> bool {
@@ -329,20 +338,6 @@ impl PythonModules {
         }
         starts
     }
-}
-
-fn read_names(folder: &Path) -> Names {
-    let Ok(entries) = codemap_disk::read_dir(folder) else { return Names::default() };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let kind = entry.file_type().ok()?;
-            let is_folder =
-                kind.is_dir() || kind.is_symlink() && codemap_disk::is_dir(&entry.path());
-            Some((name, is_folder))
-        })
-        .collect()
 }
 
 /// By its name: a script without an ending is Python here, because no file of

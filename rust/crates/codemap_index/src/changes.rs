@@ -216,26 +216,31 @@ pub(crate) fn find_among(
     Ok(changes)
 }
 
-/// How the files of a commit differ, which are `paths` and are all in
-/// `config.root`. The index is the one of the project.
+/// How the files of a commit differ. The index is the one of the project.
+/// `paths` are those in `config.root`. Others can be missing there if the index
+/// has the same.
 pub(crate) fn find_in_folder(
     db: &Connection,
     config: &Config,
-    paths: Vec<String>,
+    mut paths: Vec<String>,
+    has_same: impl Fn(&str) -> bool,
 ) -> rusqlite::Result<Changes> {
     let named: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
     let indexed: Vec<String> = db
         .prepare("SELECT path FROM files ORDER BY path")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let deleted = indexed.into_iter().filter(|path| !named.contains(path.as_str())).collect();
+    let (kept, deleted): (Vec<String>, Vec<String>) =
+        indexed.into_iter().partition(|path| named.contains(path.as_str()) || has_same(path));
+    let same: FxHashSet<String> = kept.into_iter().filter(|path| has_same(path)).collect();
+    paths.retain(|path| !same.contains(path));
     let mut changes = Changes {
         changed: Vec::new(),
         deleted,
         unreadable: Vec::new(),
         unchanged: 0,
         touched: Vec::new(),
-        import_folders: ImportFolders::look(db, &config.root, now())?,
+        import_folders: ImportFolders::default(),
     };
     changes.compare(db, config, paths, |_| None)?;
     changes.deleted.sort_unstable();

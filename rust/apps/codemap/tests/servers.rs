@@ -1056,3 +1056,34 @@ fn a_move_needs_consent_and_says_the_same_as_the_command() {
     );
     assert!(!root.join("a.ts").exists() && root.join("lib/a.ts").exists());
 }
+
+#[test]
+fn the_next_question_after_a_move_knows_it() {
+    for options in [&["mcp"][..], &["mcp", "--no-watch"]] {
+        let folder = project();
+        let root = folder.path();
+        fs::write(root.join("a.ts"), "export const a = 1;\n").unwrap();
+        fs::write(root.join("b.ts"), "import { a } from './a';\na;\n").unwrap();
+        fs::write(root.join(".gitignore"), ".codemap\n").unwrap();
+        git(root, &["init", "-q"]);
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "a"]);
+        fs::write(root.join("a.ts"), "export const a = 1;\nexport const c = 1;\n").unwrap();
+        let mut mcp = Mcp::start_with(root, options);
+        let mut ask = |tool: &str, arguments: Value| {
+            mcp.ask_tool(1, tool, &arguments);
+            mcp.receive_text(1)
+        };
+        let mut now = "a.ts".to_owned();
+        for new in ["lib/a.ts", "src/deep/a.ts", "a.ts"] {
+            // It compares with an index of the last commit.
+            assert!(ask("changes", json!({})).contains("`c`"));
+            let said = ask("move", json!({ "from": now, "to": new, "yes": true }));
+            assert!(said.contains(r#""applied":true"#), "{said}");
+            let rows =
+                ask("query", json!({ "sql": "SELECT file_path, resolved_path FROM imports" }));
+            assert!(rows.contains(&format!(r#""b.ts","resolved_path":"{new}""#)), "{rows}");
+            now = new.to_owned();
+        }
+    }
+}

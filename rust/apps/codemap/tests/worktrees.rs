@@ -255,9 +255,23 @@ fn move_writes_only_where_somebody_says_so() {
     let mut server = Server::start(&repository.at("main"));
     let is_there = |path: &str| repository.at(path).exists();
     let full = format!("{other}/src/a.ts");
-    let arguments = json!({ "from": full, "to": "src/b.ts", "yes": true });
+    let new = format!("{other}/src/b.ts");
+    let arguments = json!({ "from": full, "to": new, "yes": true });
     let said = server.ask("move", &arguments).unwrap_err();
     assert!(said.contains("`move` writes only there if you name it"), "{said}");
+    for (from, to, root) in [
+        ("src/a.ts", "../other/src/b.ts", None),
+        ("src/a.ts", &*format!("{other}/src/b.ts"), None),
+        (&*full, "src/b.ts", None),
+        (&*repository.text("main/src/a.ts"), "src/b.ts", Some(&*other)),
+    ] {
+        let mut arguments = json!({ "from": from, "to": to, "yes": true });
+        if let Some(root) = root {
+            arguments["root"] = root.into();
+        }
+        let said = server.ask("move", &arguments).unwrap_err();
+        assert!(said.contains("are in two worktrees"), "{from} {to}: {said}");
+    }
     assert!(is_there("other/src/a.ts") && is_there("main/src/a.ts"));
 
     let arguments = json!({ "from": "src/a.ts", "to": "src/b.ts", "yes": true, "root": other });
