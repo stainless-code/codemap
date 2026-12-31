@@ -48,6 +48,14 @@ fn only_the_first_command_looks() {
     let now = world.files_as_usual();
     assert_eq!(looks_during(&starts, || assert_eq!(world.files_as_usual(), now)), 0);
     assert_eq!(now, world.files());
+
+    // The look after this one goes by what was known, and reads only the new folder.
+    world.write("app/src/new/deep/c.ts", "export const c = 1;\n");
+    world.files_as_usual();
+    let now = world.files_as_usual();
+    assert_eq!(looks_during(&starts, || assert_eq!(world.files_as_usual(), now)), 0);
+    world.write("app/src/new/deep/d.ts", "");
+    assert!(world.files_as_usual().contains("new/deep/d.ts"));
 }
 
 /// A server keeps its variables, and commands don't.
@@ -82,6 +90,8 @@ fn the_rules_of_another_home_count() {
     let with_new = world.files_as_usual();
     let usual = world.variables.clone();
     for _ in 0..3 {
+        // It has written down what it saw. The other one only changes the index.
+        assert_eq!(world.files_as_usual(), with_new);
         world.variables.push(("HOME", world.at("other-home").to_str().unwrap().to_owned()));
         let without_new = world.files_as_usual();
         assert!(with_new.contains("new.ts") && !without_new.contains("new.ts"));
@@ -150,7 +160,8 @@ fn a_look_after_a_look_finds_what_is_new() {
         &|| world.git("app", &["config", "core.excludesFile", "../ignored"]),
         &|| world.write("ignored", "extra.ts\n"),
         &|| world.write("app/.gitignore", "made/\n"),
-        &|| world.write("app/made/text.txt", ""),
+        // Nobody looks into an ignored folder of a program.
+        &|| world.write("app/made/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55"),
         // From here on, Git lists what is in that folder.
         &|| world.write("app/.gitignore", "nothing\n"),
         &|| world.write("app/made/new.ts", ""),
