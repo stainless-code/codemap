@@ -12,6 +12,8 @@ use crate::Place;
 use crate::ask::Ask;
 use crate::sources::read_text;
 
+pub(super) const HAS_NAME: &str = "a text has the name";
+
 pub(crate) struct Mentions<'a> {
     pub(crate) ask: &'a Ask<'a>,
     pub(crate) root: &'a Path,
@@ -50,7 +52,7 @@ impl Mentions<'_> {
                 let text = &file.text[place.clone()];
                 if text == name {
                     if file.is_related {
-                        add(line_of(place.start), "a text has the name");
+                        add(line_of(place.start), HAS_NAME);
                     }
                 } else if let Some(module) = text.strip_suffix(name)
                     && self.is_holder(file.path, module)
@@ -89,7 +91,7 @@ impl Mentions<'_> {
 
     /// Whether the start of a text, `app.jobs.`, means a module that has the symbol. It
     /// can leave out the first packages.
-    fn is_holder(&self, file: &str, start: &str) -> bool {
+    pub(crate) fn is_holder(&self, file: &str, start: &str) -> bool {
         let module = start.trim_end_matches(['.', ':']);
         if module.is_empty() || module.len() == start.len() {
             return false;

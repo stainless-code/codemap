@@ -1,4 +1,4 @@
-/** What Pyright says about a copy of a project. */
+/** What Pyright and Python say about a copy of a project. */
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -80,4 +80,50 @@ export function findings(root: string): Finding[] {
     line: range.start.line + 1,
     text: `${rule} ${message}`,
   }));
+}
+
+/** Each module in a process of its own, because the first one loads others. */
+const LOADER = `
+import os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+root, *files = sys.argv[1:]
+def load(file):
+    folder = top = os.path.dirname(os.path.join(root, file))
+    while len(folder) > len(root):
+        folder, inner = os.path.dirname(folder), folder
+        if os.path.exists(os.path.join(inner, "__init__.py")):
+            top = folder
+    if file.startswith("src/"):
+        top = os.path.join(root, "src")
+    name = os.path.relpath(os.path.join(root, file), top)[:-3].replace(os.sep, ".")
+    name = name.removesuffix(".__init__")
+    first = "import django; django.setup(); " if "DJANGO_SETTINGS_MODULE" in os.environ else ""
+    done = subprocess.run([sys.executable, "-B", "-c", f"{first}import {name}"], cwd=top,
+                          capture_output=True, text=True, timeout=60)
+    return file, done.returncode, (done.stderr.strip().split("\\n") or [""])[-1]
+with ThreadPoolExecutor(6) as pool:
+    for file, code, error in pool.map(load, files):
+        print(file, "ok" if code == 0 else error, sep="\\t")
+`;
+/** What Python says when it loads each module, without tests. */
+export function loaded(root: string): Map<string, string> {
+  const files = run(root, "git", [
+    "ls-files",
+    "-co",
+    "--exclude-standard",
+    "*.py",
+  ])
+    .trim()
+    .split("\n")
+    .filter((path) => !/(^|\/)(tests?|docs|examples?|t)\//.test(path))
+    .filter((path) => !/setup\.py$|__main__\.py$/.test(path))
+    .filter((path) => existsSync(join(root, path)));
+  const python = process.env.PYTHON ?? "python3";
+  const out = run(root, python, ["-c", LOADER, root, ...files]);
+  return new Map(
+    out
+      .trim()
+      .split("\n")
+      .map((line) => line.split("\t") as [string, string]),
+  );
 }

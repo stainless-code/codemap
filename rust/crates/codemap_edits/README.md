@@ -51,7 +51,8 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 - **`moving/plan.rs`** decides which file goes where, and refuses. With a folder, every file that Git doesn't ignore goes, also one that isn't in the index. If the folder is there already, the files join those in it, unless one of them has no free place. A folder without a file left is deleted, and so are those in it that were empty before. If only its case changes, on a disk that ignores case, the folder gets its new name as a whole.
 - **`moving/names.rs`** asks two resolvers about each name of a module: one for the project as it is, one for the project after the move (`Modules::after_move`). A name that leads to the same file as before stays, every other one gets a new text from `name_like`, or is listed with a reason. So a name also changes if the moved file would stand in front of its target: `./lib` becomes `./lib/index` when `lib.ts` comes. A name in the wrong case, which only some disks follow, gets the right one if its file moves.
 - **`moving/read.rs`** and **`module_names.rs`** find the names in a file. The files are those that import a moved one, the moved ones themselves, and those with a text such as `vi.mock(` that may name one.
-- **`moving/python.rs`** does the same for Python, with the resolver of `codemap_modules::PythonModules`. An absolute name stays absolute and a relative one relative, as far as the outermost package reaches. `import tools` becomes `from lib import tools`, so the rest of the file stays right. A module that leaves an import with others gets one of its own in front of it. `import app.tools` without `as` is listed, because the file uses the whole name, and so are texts such as `patch("app.tools.run")`.
+- **`moving/python/`** does the same for Python, with the resolver of `codemap_modules::PythonModules`. An absolute name stays absolute and a relative one relative, as far as the outermost package reaches. `import tools` becomes `from lib import tools`, so the rest of the file stays right. A module that leaves an import with others gets one of its own in front of it. `import app.tools` without `as` is listed, because the file uses the whole name, and so are texts such as `patch("app.tools.run")`.
+- **`moving/python/loading.rs`** plays through how Python loads the files, if a move brings one of them into a circle of imports, also into one that is there already. It goes line by line, begins with the `__init__.py` of each package, and leaves out imports in functions and below `if TYPE_CHECKING:`. If a file would take a name that isn't there yet, the move is refused with the line, unless the same already happens today. This is for files and for symbols.
 - **`moving/mentions.rs`** names what isn't corrected, in every text file up to 1 MB that Git doesn't ignore: a path to the file from the folder of the text, from its package or from the project; outside of code also a name that imports had for it, such as `@app/lib/a`, or `@app/lib` for a folder. These names come from the index. If one also leads to another file, as `@/lib/a` does with two packages, the resolver has to lead there from the text. Then: `dist/a.js` for `src/a.ts` in a config; a pattern or a folder in a config that has the file today and not after the move; a text that an alias leads to the file; an import that is put together at run time and starts with the way to it; and in the moved file itself, ways to files beside it and `__dirname`. A word alone, such as `a`, is no path. Lockfiles and changelogs are left out.
 - **`commit_move`** commits the files of the move and nothing else. On a disk that ignores case, Git keeps the old spelling of a name in a commit with `--only`. So a name that only changes its case is committed with everything that is staged, and refused if that is more.
 - **The edits are rows for `apply`,** and the new places are one more kind of change in `replace.rs`: first all texts are replaced at the old places, then the files get the new ones. Nothing is ever replaced there. If one step fails, everything goes back, and a folder that was made for the move is taken away again.
@@ -72,6 +73,22 @@ Not kept: hard links, extended attributes and ACLs of a changed file.
 
 A helper that only the moved code uses, and that isn't exported, would have to become an export. So the move is refused, with the command that takes both.
 
+### A symbol of Python
+
+`moving/symbol/python/` does the same for `app/tools.py#save`. The new file can be there already.
+
+- **`leaving.rs`** says which statements move: with their decorators, the comments right above them, and `save.retries = 3`. It refuses a name that gets a new value while the program runs (`global count`), because whoever imports it would keep the old one, and code that reads a name before a later line changes it. It also refuses what is declared inside of `if` or `try`, and `pytest_configure`. `__name__` in the code is listed.
+- **`fixtures.rs`** lets a fixture of pytest move if every test that asks for it finds it at the new place, as from `test_a.py` up to `conftest.py`, and if no other test could get it instead of its own one.
+- **`arriving.rs`** writes the new place. The code goes above the first statement that uses it, above `if __name__ == "__main__":`, or at the end. Its imports come along, each one to its group: the standard library, installed packages, own modules. What stood below `if TYPE_CHECKING:` stands there again. If the other file has a name only for types, and the moved code needs it while the program runs, it gets a real import.
+- **`staying.rs`** takes away what nobody uses any more: imports, and the entry in `__all__`. If the old file still uses the name, it imports it.
+- **`users.rs`** corrects `from app.tools import save` everywhere, also in functions. `app.tools.save` and `import *` can't follow. With `--keep-export` the old file imports the name, with `# noqa: F401`, and they stay as they are.
+- **Whoever installs the project** gets no `tests/` and no `examples/`. So a file of the package never begins to import one of them.
+- **`ways.rs`** finds the name of a module. A relative import stays relative, as far as the outermost package reaches.
+- **`doubles.rs`** lists where tests put something else into the old file, as in `patch("app.tools.requests")` or `tools.requests = fake`, if the moved code reads that name. It has its own `requests` in the new file now.
+- **Each new text is read again.** A name that no scope of it knows, and that isn't one of Python, refuses the move.
+
+If only the moved code uses a helper, the move is refused with the command that takes both.
+
 ## A rename in Python
 
 `rename/python/` doesn't use the rows of `rename-preview`, which know only TypeScript. It reads every file that has the name, because a module can be used without an import of its own, as in `app.tools.save()`.
@@ -81,7 +98,18 @@ A helper that only the moved code uses, and that isn't exported, would have to b
 - **`mod.rs`** reads each changed file again. Every name has to belong to the same scope as before, or nothing is renamed. That finds a new name that is a word of Python, or a variable of a function that uses the old one.
 - **`mentions.rs`** lists what only a person can judge: `patch("app.jobs.clean")`, `patch.object(jobs, "clean")`, an entry in `pyproject.toml`, `globals()[name]`, examples in docstrings, and files that load the module with `import_module`.
 
-It refuses members of a class, fixtures of pytest, and names that Python or pytest look for, such as `pytest_configure`.
+- **`fixtures.rs`** follows a fixture of pytest by the index, which knows who gets it: the parameter of a test with its uses in the test, `usefixtures("db")` and `getfixturevalue("db")`. `parametrize("db", …)` and names that a test puts together are listed. If a second fixture of the name takes its place in some tests, the rename is refused. A plugin that isn't in the project can ask for a fixture by its name too, and codemap doesn't see that.
+
+It refuses members of a class, and names that Python or pytest look for, such as `pytest_configure`.
+
+**Checked on 31 December 2026** with random names. The judges were Pyright, Python, which had to compile or load each file, and the tests of poetry.
+
+| What                 | Projects                                           | Changed                      | Wrong                                                                                        |
+| -------------------- | -------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------- |
+| Rename               | flask, httpx, poetry, celery, healthchecks, Django | 511 names                    | 1: the text in `TypeVar("T")`. It has a test now                                             |
+| Rename of a fixture  | poetry                                             | 315 fixtures in 7,278 places | None: 1,292 tests with the same results                                                      |
+| Move of a symbol     | flask, httpx, poetry, celery, healthchecks         | 174 names                    | 1 kind: tests that put something else into the old file. codemap lists them now, with a test |
+| Move of a fixture up | poetry                                             | 91 fixtures                  | None: 1,292 tests with the same results                                                      |
 
 ## Exports that nobody imports
 
@@ -129,7 +157,9 @@ bun tasks/renames.ts <project> <own folder> <seed> <count>   # random renames wi
 bun tasks/renames-checked.ts <project> <own folder> <seed> <count>   # the same there and back, with `tsc` as the judge
 bun tasks/moves.ts <project> <own folder> <seed> <count>     # random moves in the same way
 bun tasks/renames-python.ts <project> <own folder> <seed> <count>   # names in Python
+bun tasks/moves-python.ts <project> <own folder> <seed> <count>     # files and folders in Python
 bun tasks/symbols.ts <project> <own folder> <seed> <count>   # random declarations to other files
+bun tasks/symbols-python.ts <project> <own folder> <seed> <count>   # the same in Python, with Pyright and Python as the judges
 just outside src/cli/cmd-apply.test.ts src/cli/cmd-rename.test.ts src/cli/cmd-rename-report.test.ts
 ```
 

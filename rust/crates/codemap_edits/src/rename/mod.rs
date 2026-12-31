@@ -30,7 +30,9 @@ use check::Check;
 use exports::Exports;
 use modules::Lookup;
 use private_member::{Member, Uses, declared_at};
-pub(crate) use python::{PythonRename, is_for_python};
+pub(crate) use python::{
+    Look, Mentions, PythonRename, has_tests, is_for_python, module_of_object, reaches,
+};
 use skipped::{Search, Unseen, broken_files, in_order};
 use taken_out::TakenOut;
 

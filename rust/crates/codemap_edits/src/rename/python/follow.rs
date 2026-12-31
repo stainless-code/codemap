@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use codemap_python::{Imported, MemberUse, NameUse, Places};
 use rustc_hash::FxHashSet;
 
+use super::fixtures::Asks;
 use super::{File, PythonRename, Symbol, module_of};
 
 /// By where they start: where they end, and the new text.
@@ -42,6 +43,7 @@ impl<'a> Follow<'a> {
         question: &'a PythonRename,
         files: &'a [File],
         symbol: &Symbol,
+        asks: &Asks,
     ) -> Result<Self, String> {
         let old_name = &*question.rename.old_name;
         let mut links = Vec::new();
@@ -73,7 +75,25 @@ impl<'a> Follow<'a> {
         } else {
             follow.scopes[own].insert(Some(symbol.scope));
         }
+        follow.take_asks(asks);
         Ok(follow)
+    }
+
+    /// The parameter of a test, with its uses in the test, or a text.
+    fn take_asks(&mut self, asks: &Asks) {
+        let (old_name, new_name) = self.names();
+        for (at, file) in self.files.iter().enumerate() {
+            let Some(places) = &file.places else { continue };
+            for start in asks.get(&file.path).into_iter().flatten() {
+                let parameter = places.names.iter().find(|name| name.place.start == *start);
+                if let Some(parameter) = parameter {
+                    self.scopes[at].insert(parameter.scope);
+                } else {
+                    let edit = (start + old_name.len(), new_name.to_owned());
+                    self.edits[at].insert(*start, edit);
+                }
+            }
+        }
     }
 
     pub(super) fn run(mut self) -> Result<Edited, String> {
