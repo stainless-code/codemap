@@ -2,15 +2,17 @@
 -- each place that names it. So the large ones are named once or twice only.
 -- The CROSS JOINs start at the few rows that the question is about. Otherwise
 -- SQLite can start at a big table and test each row.
-WITH params(symbol, replacement, in_file, require_deprecated) AS (
-  SELECT ?, ?, ?, ?
+WITH params(symbol, replacement, in_file, require_deprecated, replacement_from) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 -- `Date.now` is a path: it needs no import, so every use can take it. A plain
--- name replaces the import specifier too, and the uses behind that import.
+-- name replaces the import specifier too, and the uses behind that import. With
+-- `replacement_from`, every use can take a plain name too: the file gets an
+-- import of its own.
 wanted AS (
   SELECT
     *,
-    instr(replacement, '.') > 0 AS is_path,
+    instr(replacement, '.') > 0 OR replacement_from != '' AS is_path,
     CASE instr(replacement, '.')
       WHEN 0 THEN replacement
       ELSE substr(replacement, 1, instr(replacement, '.') - 1)
@@ -85,6 +87,8 @@ unfit AS MATERIALIZED (
       MAX(kind IN ('interface', 'type')) AS is_type
     FROM targets
   ) needed
+  -- `codemap_edits` looks at the module of `replacement_from`.
+  WHERE (SELECT replacement_from FROM params) = ''
   GROUP BY k.file_path
   HAVING MAX(k.kind NOT IN ('interface', 'type')) < needed.is_value
     OR MAX(k.kind IN ('interface', 'type', 'class', 'enum')) < needed.is_type
@@ -168,6 +172,7 @@ namespace_uses AS (
 ),
 -- Bare uses of the replacement would mean something else in these files.
 shadowed AS MATERIALIZED (
+  SELECT file_path FROM (
   SELECT s.file_path
   FROM symbols s
   JOIN wanted w ON s.name = w.root
@@ -200,17 +205,19 @@ shadowed AS MATERIALIZED (
     )
   UNION
   SELECT r.file_path
-  FROM "references" r
-  JOIN wanted w ON r.name = w.root
+  FROM wanted w
+  CROSS JOIN "references" r ON r.name = w.root
   WHERE r.unindexed_scope_local_id IS NOT NULL AND r.kind != 'member'
   UNION
   -- A lowercase JSX tag is an HTML element.
   SELECT r.file_path
-  FROM "references" r
-  JOIN wanted w ON r.name = w.symbol
+  FROM wanted w
+  CROSS JOIN "references" r ON r.name = w.symbol
   WHERE r.kind = 'jsx'
     AND w.is_path = 0
     AND substr(w.replacement, 1, 1) GLOB '[a-z]'
+  )
+  WHERE (SELECT replacement_from FROM params) = ''
 ),
 import_uses AS (
   SELECT
@@ -436,7 +443,8 @@ SELECT
   e.file_path,
   e.line_start,
   e.line_start AS line_end,
-  e.before_pattern,
+  -- Such a row is nothing without the import, and no file has this text.
+  CASE p.replacement_from WHEN '' THEN '' ELSE char(0) END || e.before_pattern AS before_pattern,
   e.after_pattern,
   e.location_kind,
   e.chain_depth,

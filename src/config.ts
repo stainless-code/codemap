@@ -33,6 +33,7 @@ export const DEFAULT_INCLUDE_PATTERNS = [
   "**/*.css",
   "**/*.{md,mdx,mdc}",
   "**/*.{json,yml,yaml,toml,prisma}",
+  "**/deno.jsonc",
   "**/*.sh",
   "**/.*rc",
   "**/Dockerfile*",

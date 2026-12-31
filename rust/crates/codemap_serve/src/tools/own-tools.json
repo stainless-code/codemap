@@ -1,0 +1,52 @@
+{
+  "tools": [
+    {
+      "name": "move",
+      "description": "Moves or renames a file or a folder and corrects every import that leads to it or is in it. The new ones are written like the old ones, by an alias or relative. All of it or nothing: look first with `dry_run`, then write with `yes`. `left_alone` names places that aren't imports, such as a path in package.json: change those yourself.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "The file or the folder.",
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "description": "Its new path. A folder with / at its end keeps the name of the file.",
+            "type": "string",
+            "minLength": 1
+          },
+          "dry_run": {
+            "description": "Shows what would change and writes nothing.",
+            "type": "boolean"
+          },
+          "yes": {
+            "description": "Moves it and writes the files.",
+            "type": "boolean"
+          },
+          "commit_message": {
+            "description": "Commits the files of the move with this message. Refused if one of them had other changes.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["from", "to"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ]
+}

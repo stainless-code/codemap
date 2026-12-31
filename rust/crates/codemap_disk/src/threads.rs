@@ -1,12 +1,14 @@
 //! Threads that look at the disk. Each notes for itself and hands that over, and each
-//! finds the unwritten files of whoever starts it. With other threads below a look, a
-//! server would keep an old answer, so `tests/door.rs` refuses them.
+//! finds the unwritten files and the planned move of whoever starts it. With other
+//! threads below a look, a server would keep an old answer, so `tests/door.rs`
+//! refuses them.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use crate::{Notes, Unwritten, add, beside, is_noting, noting, unwritten_here};
+use crate::planned::planned_here;
+use crate::{Notes, Planned, Unwritten, add, beside, is_noting, noting, unwritten_here};
 
 /// With fewer, starting the threads takes longer than the work.
 const WORTH_THREADS: usize = 64;
@@ -65,16 +67,21 @@ pub fn both<A: Send, B>(first: impl FnOnce() -> A + Send, second: impl FnOnce() 
 struct Here {
     is_noting: bool,
     unwritten: Option<Arc<Unwritten>>,
+    planned: Option<Arc<Planned>>,
 }
 
 impl Here {
     fn now() -> Self {
-        Self { is_noting: is_noting(), unwritten: unwritten_here() }
+        Self { is_noting: is_noting(), unwritten: unwritten_here(), planned: planned_here() }
     }
 
     fn look<T>(&self, look: impl FnOnce() -> T) -> (T, Notes) {
         let look = || match &self.unwritten {
             Some(files) => beside(Arc::clone(files), look),
+            None => look(),
+        };
+        let look = || match &self.planned {
+            Some(planned) => planned.look(look),
             None => look(),
         };
         if self.is_noting { noting(look) } else { (look(), Notes::default()) }
@@ -87,7 +94,7 @@ mod tests {
     use std::time::Duration;
     use std::{fs, thread};
 
-    use crate::{Clock, Remembered, Unwritten, beside, exists, noting};
+    use crate::{Clock, Planned, Remembered, Unwritten, beside, exists, noting};
 
     /// A server that misses one keeps an old answer.
     #[test]
@@ -126,6 +133,20 @@ mod tests {
         });
         assert_eq!(found, (true, vec![true; 100]));
         assert!(!exists(&file));
+    }
+
+    #[test]
+    fn each_thread_finds_the_planned_move() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let (old, new) = (root.join("a.ts"), root.join("lib/a.ts"));
+        fs::write(&old, "").unwrap();
+        let planned = Arc::new(Planned::new(&[(old.clone(), new.clone())], &[]));
+        let is_moved = || exists(&new) && !exists(&old);
+        let found =
+            planned.look(|| super::both(is_moved, || super::map(&[(); 100], |()| is_moved())));
+        assert_eq!(found, (true, vec![true; 100]));
+        assert!(exists(&old));
     }
 
     #[test]

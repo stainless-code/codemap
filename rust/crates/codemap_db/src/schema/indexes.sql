@@ -39,8 +39,8 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
 
     CREATE INDEX IF NOT EXISTS idx_scopes_kind ON scopes(kind, file_path);
 
-    CREATE INDEX IF NOT EXISTS idx_references_name ON "references"(name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_references_file ON "references"(file_path, line_start);
+    CREATE INDEX IF NOT EXISTS idx_references_name ON reference_rows(name, file);
+    CREATE INDEX IF NOT EXISTS idx_references_file ON reference_rows(file, line_start);
 
 
     CREATE INDEX IF NOT EXISTS idx_dynamic_imports_file ON dynamic_imports(file_path, line_start);
@@ -76,9 +76,9 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_file ON import_specifiers(file_path, line);
     CREATE INDEX IF NOT EXISTS idx_import_specifiers_import ON import_specifiers(import_id) WHERE import_id IS NOT NULL;
 
-    CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_name, file_path);
-    CREATE INDEX IF NOT EXISTS idx_calls_position ON calls(file_path, line_start);
+    CREATE INDEX IF NOT EXISTS idx_calls_caller ON call_rows(caller_name, file);
+    CREATE INDEX IF NOT EXISTS idx_calls_callee ON call_rows(callee_name, file);
+    CREATE INDEX IF NOT EXISTS idx_calls_position ON call_rows(file, line_start);
 
 
     CREATE INDEX IF NOT EXISTS idx_recipe_recency_last_run ON recipe_recency(last_run_at);

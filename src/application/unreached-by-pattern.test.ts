@@ -125,7 +125,7 @@ describe("import.meta.glob", () => {
   it("from an unreached file, with the place in named_in", () => {
     const rows = query(
       {
-        "old/a.ts": '\nimport.meta.glob(["./b/*.ts"]);\n',
+        "old/a.ts": '\nexport const all = import.meta.glob(["./b/*.ts"]);\n',
         "old/b/one.ts": "export {};\n",
       },
       "--recipe",

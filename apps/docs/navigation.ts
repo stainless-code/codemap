@@ -31,6 +31,7 @@ export const sidebar = [
       "/guides/import-cycles",
       "/guides/copied-code",
       "/guides/rename",
+      "/guides/move",
       "/guides/change-code",
       "/guides/search",
       "/guides/import-rules",

@@ -19,7 +19,7 @@ params:
     type: boolean
     required: false
     default: false
-    description: When true, also list files of which codemap can't know whether something loads them (`used` = `unknown`)
+    description: When true, also list files that something may load after all (`used` = `possibly` or `unknown`)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -33,11 +33,15 @@ A file is reached when a chain of imports or names leads to it from a file that 
 ## Reading the results
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
-- **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that `unimported-exports` explains. `unknown` are files of Python that code loads by a name that it puts together when it runs, such as `import_module(f"plugins.{name}")`, modules that others can import from an installed package, and what only these load. They are left out unless you pass `include_uncertain=1`, and the answer says how many.
+- **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that [`unimported-exports`](unimported-exports.md) explains. Only files with `used` = `no` are listed, unless you pass `include_uncertain=1`, and the answer says how many others there are. The others are:
+  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`.
+  - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
+  - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
+  - What only these files load.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
 - **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.
 
-Rows come in this order: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
+Rows come in this order, before the uncertain ones: files that nothing names and nothing imports, files that only unreached files import, files that something names. The biggest file is first in each group.
 
 If the list is cut at `row_limit`, a message names the total. When more than half of the rows are in one folder and most files there are listed, a message names the folder, unless you asked for one with `path_prefix`: something probably loads these files by their place. Other messages say that the list is unsafe when imports of the project's own packages, or through an alias such as `$lib/…`, `~/…` or `@/…`, can't be followed to their source, for example before an install, or when `include` in the Codemap config leaves out `.vue`, `.svelte`, `.astro` or `.mdx` files, or a sparse checkout lacks code files. The command line prints messages to stderr, MCP adds a block `@codemap/warning`, HTTP the header `X-Codemap-Warning`, and a gate has them in `warnings`.
 
@@ -56,7 +60,7 @@ codemap query --recipe unreached-files --params path_prefix=apps/web/,row_limit=
 
 ## Names in other files
 
-Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
+Every text file of the project is searched for names of the files that no import reaches: scripts in a `package.json`, workflows, Dockerfiles, configs and strings in code. `scripts/release.mjs`, `./worker`, `dist/main.js` for `src/main.ts`, `@site/src/components/Card` and `` `./locales/${name}.ts` `` all lead to files. When several files have the name, it counts only if exactly one of them is in the same package. A path in a string of code counts if the code loads it, as in `new URL("./worker.ts", import.meta.url)`, `fork(…)`, `require.resolve(…)` or a call with `load` or `import` in its name. In a config, every path does. Any other string makes the file `possibly` used. A use counts wherever it is: files that `include` or `excludeDirNames` leave out of the index are searched too. Only files that Git ignores aren't, and in a project without Git the usual folders of packages and builds, such as `node_modules` and `dist`.
 
 Code and commands that load files by a pattern or a folder count too:
 

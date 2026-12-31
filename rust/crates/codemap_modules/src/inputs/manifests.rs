@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use codemap_disk::Kind;
-use codemap_text::js;
+use codemap_text::{DENO_CONFIGS, js};
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
@@ -16,6 +16,12 @@ use crate::suffixes::REACT_NATIVE;
 /// What the resolver reads of a manifest. A new field has to be added here.
 const FIELDS: [&str; 8] =
     ["name", "main", "module", "types", "typings", "exports", "imports", "workspaces"];
+
+const NAMES: [&str; 4] = [MANIFEST, TSCONFIG, DENO_CONFIGS[0], DENO_CONFIGS[1]];
+
+fn is_manifest(name: &str) -> bool {
+    NAMES.contains(&name)
+}
 
 pub(super) struct ProjectManifest {
     pub(super) folder: String,
@@ -56,7 +62,7 @@ pub(super) fn read_manifest(path: &Path) -> (Option<String>, Option<Object>) {
     (Some(hash(&js::stringify(&counted.collect::<Value>()))), fields)
 }
 
-/// All manifests and tsconfigs, in no particular order.
+/// All manifests, configs of Deno and tsconfigs, in no particular order.
 pub(super) fn find_manifests(
     root: &Path,
     project: &Project,
@@ -90,15 +96,14 @@ pub(super) fn find_manifests(
                     open.push(path);
                 }
             } else if !kind.is_symlink()
-                && (matches!(name, MANIFEST | TSCONFIG)
-                    || project.python && codemap_text::is_python_manifest(name))
+                && (is_manifest(name) || project.python && codemap_text::is_python_manifest(name))
             {
                 paths.push(path);
             }
         }
     }
     let is_listed = |path: &&String| {
-        matches!(name_of(path), MANIFEST | TSCONFIG)
+        is_manifest(name_of(path))
             && caches.iter().any(|cache| path.starts_with(cache))
             && !has_part(path, project.exclude_dir_names)
             && !has_part(path, &["node_modules".to_owned()])
@@ -118,7 +123,7 @@ fn tracked_exceptions(
 ) -> Vec<String> {
     let is_exception = |path: &&String| {
         let lower = path.to_lowercase();
-        (lower.ends_with(MANIFEST) || lower.ends_with(TSCONFIG))
+        NAMES.iter().any(|name| lower.ends_with(name))
             && has_part(&lower, project.exclude_dir_names)
             && !has_part(path, project.exclude_tracked_dir_names)
     };
@@ -131,10 +136,7 @@ fn tracked_exceptions(
             *path = spelling.spell(path);
         }
     }
-    paths.retain(|path| {
-        let name = path.rsplit('/').next();
-        matches!(name, Some(MANIFEST | TSCONFIG)) && is_file_without_links(root, path)
-    });
+    paths.retain(|path| is_manifest(name_of(path)) && is_file_without_links(root, path));
     paths
 }
 
@@ -156,9 +158,7 @@ pub(super) fn beside_tracked_files(
             folder = folder_of(folder);
         }
     }
-    let paths = left_out
-        .iter()
-        .flat_map(|folder| [MANIFEST, TSCONFIG].map(|name| format!("{folder}/{name}")));
+    let paths = left_out.iter().flat_map(|folder| NAMES.map(|name| format!("{folder}/{name}")));
     paths.filter(|path| is_file_without_links(root, path)).collect()
 }
 

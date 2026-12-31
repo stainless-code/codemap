@@ -36,7 +36,7 @@ pub(crate) fn names(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
         }
         let paths = names.files_named(without_punctuation(path_before(text, end)), named_in);
         if !paths.is_empty() && !is_excluded(text, end) {
-            places.push(Place { at: start, paths });
+            places.push(Place::new(start, paths));
         }
     }
     places
@@ -105,7 +105,7 @@ pub(crate) fn names_with_variable(text: &str, named_in: &str, names: &Names) -> 
         }
         let paths = names.files_between(start, end, named_in);
         if !paths.is_empty() && !is_excluded(text, at) {
-            places.push(Place { at, paths });
+            places.push(Place::new(at, paths));
         }
     }
     places

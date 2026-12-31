@@ -30,10 +30,9 @@ not_leading_there(file_path, import_id) AS MATERIALIZED (
 ),
 imported(module, taken, file_path, line_start, local_name) AS MATERIALIZED (
   SELECT i.resolved_path, '*', s.file_path, s.line, s.local_name
-  FROM import_specifiers s
-  CROSS JOIN imports i ON i.id = s.import_id
-  WHERE s.kind = 'namespace' AND {is_any_imported_whole}
-    AND i.resolved_path IN (SELECT file_path FROM modules)
+  FROM modules m
+  CROSS JOIN imports i ON i.resolved_path = m.file_path
+  CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.kind = 'namespace'
   UNION
   SELECT i.resolved_path, s.imported_name, s.file_path, s.line, s.local_name
   FROM namespaces n
@@ -63,7 +62,7 @@ loads(module, file_path, line_start, column_start, scope_local_id, source, retur
          IIF(COUNT(r.id) = 1, MIN(r.column_start), NULL), MIN(r.scope_local_id), NULL, NULL
   FROM modules m
   CROSS JOIN imports i ON i.resolved_path = m.file_path AND i.kind = 'require'
-  LEFT JOIN "references" r ON r.file_path = i.file_path
+  LEFT JOIN reference_rows r ON r.file = (SELECT id FROM file_numbers WHERE path = i.file_path)
     AND r.line_start = i.line_number AND r.name = 'require'
   GROUP BY i.id
 ),
@@ -79,33 +78,48 @@ load_targets AS MATERIALIZED (
     AND (w.line_start, w.column_start) < (l.line_start, l.column_start)
   CROSS JOIN bindings b ON b.reference_id = w.id
   CROSS JOIN symbols t ON t.id = b.resolved_symbol_id AND t.kind IN ('const', 'let', 'var')
-  WHERE (NOT {is_plain} OR l.line_start <= t.line_end)
-    AND NOT EXISTS (
-      SELECT 1 FROM "references" r
-      LEFT JOIN bindings rb ON rb.reference_id = r.id
-      LEFT JOIN symbols t ON t.id = rb.resolved_symbol_id
-      WHERE r.file_path = l.file_path
-        AND r.line_start BETWEEN w.line_start AND l.line_start
-        AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
-        AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
-        AND (r.is_write = 0 OR {is_plain})
-        AND r.kind != 'type' AND r.name NOT IN ({test_load_names})
-        AND r.taken_members IS NOT '[]'
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM dynamic_imports d
-      WHERE d.file_path = l.file_path
-        AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
-        AND (d.line_start, d.column_start) < (l.line_start, l.column_start)
-    )
-    AND 'member' IS NOT (
-      SELECT r.kind FROM "references" r
-      WHERE r.file_path = l.file_path
-        AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
-        AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
-      ORDER BY r.line_start, r.column_start
-      LIMIT 1
-    )
+  WHERE CASE WHEN {is_part_of_load} THEN NOT EXISTS (
+        SELECT 1 FROM dynamic_imports d
+        WHERE d.file_path = l.file_path AND d.line_start < l.line_start
+          AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
+      )
+      -- A default value can be a require, too.
+      AND NOT EXISTS (
+        SELECT 1 FROM "references" r
+        WHERE r.file_path = l.file_path AND r.name = 'require'
+          AND r.line_start BETWEEN w.line_start AND l.line_start
+          AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
+          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
+          AND (r.line_start < l.line_start OR t.value_type NOT GLOB {is_unclear})
+      )
+    ELSE (NOT {is_plain} OR l.line_start <= t.line_end)
+      AND NOT EXISTS (
+        SELECT 1 FROM "references" r
+        LEFT JOIN bindings rb ON rb.reference_id = r.id
+        LEFT JOIN symbols t ON t.id = rb.resolved_symbol_id
+        WHERE r.file_path = l.file_path
+          AND r.line_start BETWEEN w.line_start AND l.line_start
+          AND (r.line_start, r.column_start) > (w.line_start, w.column_start)
+          AND (r.line_start, r.column_start) < (l.line_start, l.column_start)
+          AND (r.is_write = 0 OR {is_plain})
+          AND r.kind != 'type' AND r.name NOT IN ({test_load_names})
+          AND r.taken_members IS NOT '[]'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM dynamic_imports d
+        WHERE d.file_path = l.file_path
+          AND (d.line_start, d.column_start) > (w.line_start, w.column_start)
+          AND (d.line_start, d.column_start) < (l.line_start, l.column_start)
+      )
+      AND 'member' IS NOT (
+        SELECT r.kind FROM "references" r
+        WHERE r.file_path = l.file_path
+          AND r.line_start BETWEEN l.line_start AND max(l.line_start, t.line_end)
+          AND (r.line_start, r.column_start) > (l.line_start, l.column_start)
+        ORDER BY r.line_start, r.column_start
+        LIMIT 1
+      )
+    END
   UNION
   SELECT l.*, t.id, t.name, {taken_by_load}
   FROM loads l

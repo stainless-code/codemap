@@ -8,6 +8,9 @@
     "link_only_names": "[]",
     "location_kind": "import_specifier",
     "chain_depth": 0,
+    "used": "no",
+    "why": "no_use_found",
+    "seen_at": null,
     "before_pattern": "import { keepMe, dropMe } from \"./stale-multi-helpers\";",
     "after_pattern": "import { keepMe } from \"./stale-multi-helpers\";"
   }

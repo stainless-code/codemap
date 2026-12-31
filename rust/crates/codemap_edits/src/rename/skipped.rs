@@ -264,8 +264,10 @@ impl Search<'_, '_> {
              FROM import_specifiers s JOIN imports i ON i.id = s.import_id
              WHERE s.kind = 'namespace'
              UNION SELECT file_path, source_text, resolved_path
-             FROM dynamic_imports WHERE source_kind = 'literal'",
-            [],
+             FROM dynamic_imports WHERE source_kind = 'literal'
+               OR source_kind = 'type'
+                 AND (type_taken = '*' OR substr(type_taken || '.', 1, length(?1) + 1) = ?1 || '.')",
+            [self.old_name],
         ));
         let mut names: Vec<&str> = namespaces.iter().map(String::as_str).collect();
         names.sort_unstable();

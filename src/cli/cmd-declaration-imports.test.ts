@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 
 import { createRenameProject } from "../test-helpers/rename-project";
 
+const IN_RUST = process.env["CODEMAP_IN_RUST"] !== undefined;
+
 let project: ReturnType<typeof createRenameProject>;
 
 beforeEach(() => {
@@ -45,6 +47,9 @@ const targetOf = async (file: string) =>
   )[0].resolved_path;
 
 const TYPES = "export interface X { a: string }\n";
+const TYPES_AS_IN_TSC: Record<string, string> = IN_RUST
+  ? { "x.js": "x.d.ts", "x/index.ts": "x.d.ts", "x.mjs": "x.d.mts" }
+  : {};
 const use = (specifier: string) =>
   `import type { X } from "${specifier}";\nexport type Y = X;\n`;
 
@@ -105,7 +110,8 @@ describe("an import that only a declaration file answers", () => {
         "x.d.cts": TYPES,
         "use.ts": use(specifier),
       });
-      expect(await targetOf("use.ts")).toBe(source);
+      const declaration = TYPES_AS_IN_TSC[source];
+      expect(await targetOf("use.ts")).toBe(declaration ?? source);
     });
   }
 
@@ -146,7 +152,7 @@ describe("an import that only a declaration file answers", () => {
     }
   });
 
-  it("doesn't take over an import that leads to an npm package", async () => {
+  it("goes by the mapping or by the npm package, also after an update", async () => {
     await project.index({
       "tsconfig.json":
         '{ "compilerOptions": { "paths": { "foo/*": ["./types/foo/*"] } } }',
@@ -157,8 +163,9 @@ describe("an import that only a declaration file answers", () => {
     write({ "types/foo/bar.d.ts": TYPES });
     const updated = await targetOf("use.ts");
     await project.run(["--full"]);
-    expect(await targetOf("use.ts")).toBe("node_modules/foo/bar.js");
-    expect(updated).toBe("node_modules/foo/bar.js");
+    const target = IN_RUST ? "types/foo/bar.d.ts" : "node_modules/foo/bar.js";
+    expect(await targetOf("use.ts")).toBe(target);
+    expect(updated).toBe(target);
   });
 
   it("is updated when a manifest names another declaration", async () => {

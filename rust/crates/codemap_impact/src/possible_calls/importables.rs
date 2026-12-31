@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use indexmap::IndexMap;
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use super::{StepUse, WalkStep};
@@ -84,15 +84,17 @@ static IMPORTS_TO_NO_FILE: LazyLock<String> =
     LazyLock::new(|| format!(include_str!("imports_to_no_file.sql"), wanted = WANTED));
 
 /// Imports of the target's name that lead nowhere, but may mean its file.
+/// Those of a type can't lead to a call.
 pub(crate) fn find_imports_to_no_file(
     db: &Connection,
     importables: &[Importable],
+    with_types: bool,
 ) -> rusqlite::Result<Vec<StepUse>> {
     let targets: Vec<_> = importables.iter().filter(|one| one.is_target).collect();
     let mut unfollowed = UnfollowedImports::new(db);
     let mut found = Vec::new();
     let mut statement = db.prepare_cached(&IMPORTS_TO_NO_FILE)?;
-    let mut rows = statement.query([json(&targets)])?;
+    let mut rows = statement.query(params![json(&targets), with_types])?;
     while let Some(row) = rows.next()? {
         let name = row.get_ref(1)?.as_str()?;
         let source = row.get_ref(4)?.as_str()?;

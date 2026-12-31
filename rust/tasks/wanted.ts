@@ -38,6 +38,7 @@ export const inOrderOfRules = (tables: Iterable<string>): string[] => {
     "imports",
     "scopes",
     "function_params",
+    "parse_errors",
   ];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
@@ -71,7 +72,9 @@ const isCompleteType: Column = (before, after) => {
   return (
     added.some((token) => WAS_LOST.test(token)) ||
     (added.some((token) => /^[:<]$/.test(token)) &&
-      HAD_NO_PART.test(String(after)))
+      HAD_NO_PART.test(String(after))) ||
+    // `[A, ...T]`
+    (added.includes(".") && /[[,] ?\.\.\.[\w$]+/.test(String(after)))
   );
 };
 
@@ -175,10 +178,9 @@ const leadsToMovedName: Column = (_, __, { reference_id }) => {
 
 const sourcesOfCalls = new Set<string>();
 
-/** `rule.save()`, where another `rule` stands in a block of the file. */
+/** `rule.save()` or `rules[0]()`, where another `rule` stands in a block of the file. */
 const callsMovedName: Column = (_, after, row) => {
-  const [first] = String(row["callee_name"]).split(".");
-  if (!movedNames.has(inFileOf(row, first))) return false;
+  if (!movedNames.has(usedName(row))) return false;
   sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
   return true;
 };
@@ -189,6 +191,24 @@ const requiredNames = new Set<string>();
 const namespaceNames = new Set<string>();
 /** What stands in a function, a class or a block. */
 const innerNames = new Set<string>();
+
+/** By the file with the call, where `import { all } from "./barrel"` leads. */
+const filesOfCalledModules = new Set<string>();
+
+/** `all.save()`, which led nowhere before. */
+const callsExportedModule: Column = (_, __, row, old) => {
+  const isWanted =
+    old["callee_symbol_id"] === null &&
+    row["callee_symbol_id"] !== null &&
+    row["callee_resolution_kind"] === "imported" &&
+    row["receiver_symbol_id"] === null &&
+    /^[\w$]+\.[\w$]+$/.test(String(row["callee_name"]));
+  if (isWanted) {
+    const [source] = String(row["callee_symbol_id"]).split(" ");
+    filesOfCalledModules.add(inFileOf(row, source));
+  }
+  return isWanted;
+};
 
 const noteImports = (imports: readonly Row[]) => {
   for (const row of imports.filter(({ kind }) => kind === "require")) {
@@ -206,12 +226,22 @@ const noteSpecifiers = (specifiers: readonly Row[]) => {
   }
 };
 
+/** What `declare global` of the project has. */
+const globalNames = new Set<unknown>();
+
+/** `it()`, if the project declares it for everybody, as Jest's own does. */
+const isOwnTestName: Column = (before, after, { callee_name }) =>
+  before === "library" &&
+  after === "unresolved" &&
+  globalNames.has(callee_name);
+
 /** Files with `declare namespace name` behind `export = name`. */
 const filesWithNamespace = new Set<unknown>();
 
 const notePlaces = (symbols: readonly Row[]) => {
   for (const row of symbols) {
-    const { file_path, kind, name, body_line_count } = row;
+    const { file_path, kind, name, body_line_count, signature } = row;
+    if (String(signature).startsWith("global ")) globalNames.add(name);
     if (!/^(?:module|0$)/.test(String(row["scope_local_id"]))) {
       innerNames.add(inFileOf(row, name));
     } else if (kind === "namespace" && row["is_default_export"]) {
@@ -261,6 +291,26 @@ const leadsIntoNamespace: Column = (_, __, row, old) => {
   return isWanted;
 };
 
+/** `app.get("/", …).post(…)`: the type that `get` returns was cut before. */
+const isOnReturnedType: Column = (before, after, { callee_name }) =>
+  before === null &&
+  after !== null &&
+  /\)\??\.#?\w+$/.test(String(callee_name));
+
+/** What one version doesn't read, because the code is nested too deeply. */
+const tooDeepBefore = new Set<unknown>();
+
+const noteParseErrors = (errors: readonly Row[]) => {
+  for (const { file_path, message } of errors) {
+    if (
+      /^(?:nested too deeply|parser threw: Maximum call)/.test(String(message))
+    )
+      tooDeepBefore.add(file_path);
+  }
+};
+
+const isReadNow = (row: Row): boolean => tooDeepBefore.has(fileOf(row));
+
 /** Imports that lead to another file, or no longer to one. */
 const linksBefore = new Set<string>();
 const linksNow = new Set<string>();
@@ -276,6 +326,16 @@ const leadsToWrittenTypes: Column = (before, after, row) => {
   }
   return isWanted;
 };
+
+/** `import("own-package").Name` in a type. */
+const leadsToTypes: Column = (before, after, { source_kind }) =>
+  source_kind === "type" &&
+  before !== null &&
+  /\.d\.[cm]?ts$/.test(String(after));
+
+/** A name of such an import, which now has the declaration of that file. */
+const isInWrittenTypes: Column = (_, after, row) =>
+  linksNow.has(inFileOf(row, String(after).split(" ")[0]));
 
 /**
  * Without what it didn't know, colors as JSON or `rgb()`, `10%` as 0.1. This
@@ -368,13 +428,11 @@ const usesQuotedModule: Column = (_, __, row, old) => {
   );
 };
 
-const callsQuotedModule: Column = (_, __, row, old) => {
-  const callee = row["callee_symbol_id"];
-  if (old["callee_symbol_id"] !== null || !declaredInModules.has(callee)) {
-    return false;
-  }
-  return true;
-};
+/** A function that such a module declares, or a member of a type in it. */
+const callsQuotedModule: Column = (_, __, row, old) =>
+  old["callee_symbol_id"] === null &&
+  (declaredInModules.has(row["callee_symbol_id"]) ||
+    declaredInModules.has(row["receiver_symbol_id"]));
 
 const typeLinks: [from: unknown, to: unknown][] = [];
 const filesInTypeCycles = new Set<unknown>();
@@ -400,8 +458,14 @@ const noteTypeCycles = (cycles: readonly Row[]) => {
       })
       .map(([from]) => rowOf.get(from)!["cycle_size"]),
   );
-  for (const { file_path, cycle_size } of byType) {
-    if (sizes.has(cycle_size)) filesInTypeCycles.add(file_path);
+  const isBehindType = (path: unknown) =>
+    typeLinks.some(([from, to]) =>
+      String(path).includes(`${String(from)} -type-> ${String(to)}`),
+    );
+  for (const { file_path, cycle_size, path } of byType) {
+    if (sizes.has(cycle_size) || isBehindType(path)) {
+      filesInTypeCycles.add(file_path);
+    }
   }
 };
 
@@ -619,6 +683,7 @@ export const WANTED: readonly Wanted[] = [
       "bindings.resolved_symbol_id": usesQuotedModule,
       "calls.callee_resolution_kind": callsQuotedModule,
       "calls.callee_symbol_id": callsQuotedModule,
+      "calls.receiver_symbol_id": callsQuotedModule,
       "symbols.is_default_export": isDefaultOfModule,
       "symbols.is_exported": isDefaultOfModule,
       "type_heritage.base_file_path": usesQuotedModule,
@@ -636,7 +701,11 @@ export const WANTED: readonly Wanted[] = [
       dependencies: ({ from_path, to_path }) =>
         linksBefore.has(`${from_path} ${to_path}`),
     },
-    columns: { "imports.resolved_path": leadsToWrittenTypes },
+    columns: {
+      "bindings.resolved_symbol_id": isInWrittenTypes,
+      "dynamic_imports.resolved_path": leadsToTypes,
+      "imports.resolved_path": leadsToWrittenTypes,
+    },
   },
   {
     name: "With `export = name`, what the namespace `name` has is exported",
@@ -658,6 +727,51 @@ export const WANTED: readonly Wanted[] = [
     },
   },
   {
+    name: "The texts in a constant object are known",
+    columns: {
+      "symbols.members": (before, after, { kind }) =>
+        kind === "const" &&
+        before === null &&
+        String(after).startsWith('[{"name":'),
+    },
+  },
+  {
+    name: "A file with an unknown path is known as one",
+    columns: Object.fromEntries(
+      ["symbols.value_type", "calls.receiver_type"].map((column) => [
+        column,
+        (before: unknown, after: unknown) =>
+          before === null && String(after).includes('{"import":null}'),
+      ]),
+    ),
+  },
+  {
+    name: "What a default value may replace is known",
+    columns: {
+      "symbols.value_type": (before, after) =>
+        before === null &&
+        /^\[(?:"require",\[|\{"import":).*,"or"[\],]/.test(String(after)),
+    },
+  },
+  {
+    name: "`typeof name` in a type is marked",
+    columns: {
+      "references.is_qualifier": (before, after, { kind }) =>
+        kind === "value" && Number(before) === 0 && Number(after) === 1,
+    },
+  },
+  {
+    name: "`export * as name` can be followed",
+    added: {
+      call_sources: (row) =>
+        filesOfCalledModules.has(inFileOf(row, row["source_path"])),
+    },
+    columns: {
+      "calls.callee_resolution_kind": callsExportedModule,
+      "calls.callee_symbol_id": callsExportedModule,
+    },
+  },
+  {
     name: "A signature says `declare`",
     columns: {
       "symbols.signature": (before, after, row, old) => {
@@ -669,6 +783,44 @@ export const WANTED: readonly Wanted[] = [
           (rest === before || isCompleteType(before, rest, row, old))
         );
       },
+    },
+  },
+  {
+    name: "A test name that the project declares is of no library",
+    columns: { "calls.callee_resolution_kind": isOwnTestName },
+  },
+  {
+    name: "With React Native, an import reaches the files of all platforms",
+    added: {
+      dependencies: ({ to_path }) =>
+        /\.(?:native|ios|android|web|windows|macos)\.\w+$/.test(
+          String(to_path),
+        ),
+    },
+  },
+  {
+    name: "A call on what a method returns has its target",
+    columns: {
+      "calls.callee_resolution_kind": isOnReturnedType,
+      "calls.callee_symbol_id": isOnReturnedType,
+      "calls.receiver_symbol_id": isOnReturnedType,
+      "calls.receiver_type": isOnReturnedType,
+    },
+  },
+  {
+    name: "Code that is nested deeply is read",
+    gone: { parse_errors: isReadNow },
+    added: {
+      bindings: isReadNow,
+      exports: isReadNow,
+      file_metrics: isReadNow,
+      references: isReadNow,
+      scopes: isReadNow,
+      symbols: isReadNow,
+    },
+    columns: {
+      "file_metrics.const_count": (_, __, row) => isReadNow(row),
+      "file_metrics.export_count": (_, __, row) => isReadNow(row),
     },
   },
   {
@@ -687,7 +839,6 @@ export const WANTED: readonly Wanted[] = [
   },
   {
     name: "A member can be called `0`",
-    onlyInCases: true,
     added: { type_members: ({ name }) => String(name) === "0" },
   },
   {
@@ -866,6 +1017,7 @@ export class Findings {
     before: readonly Row[],
     after: readonly Row[],
   ): Difference[] {
+    if (table === "parse_errors") noteParseErrors(before);
     if (table === "imports") noteImports(after);
     if (table === "import_specifiers") noteSpecifiers(after);
     if (table === "symbols") {

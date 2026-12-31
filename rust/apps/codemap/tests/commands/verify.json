@@ -593,7 +593,7 @@
             ],
             "is": {
               "code": 0,
-              "out": "[{\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":1,\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"before_pattern\":\"import { used, unused } from \\\"./b\\\";\",\"after_pattern\":\"import { used } from \\\"./b\\\";\"}]\n",
+              "out": "[{\"file_path\":\"src/a.ts\",\"line_start\":1,\"line_end\":1,\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\",\"link_only_names\":\"[]\",\"location_kind\":\"import_specifier\",\"chain_depth\":0,\"used\":\"no\",\"why\":\"no_use_found\",\"seen_at\":null,\"before_pattern\":\"import { used, unused } from \\\"./b\\\";\",\"after_pattern\":\"import { used } from \\\"./b\\\";\"}]\n",
               "err": "Wrote decision surface imports.json (1 row(s), surface version 1).\n@codemap/actions [{\"type\":\"remove-unused-import\",\"auto_fixable\":false,\"description\":\"Remove the unused names of an import statement, or all of it when none are used.\",\"command\":\"codemap apply unused-imports --params include_type_only=0 --dry-run --force\"}]\n"
             }
           }
@@ -633,11 +633,11 @@
               "--surface",
               "imports.json",
               "--cite",
-              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+              "sig_d0af932e6e13e5d1aa6732c1458d6b27"
             ],
             "is": {
               "code": 0,
-              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nvalid   sig_d0af932e6e13e5d1aa6732c1458d6b27  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"}\n\n1 citation(s): 1 valid, 0 stale, 0 unknown.\n",
               "err": ""
             }
           }
@@ -682,11 +682,11 @@
               "--surface",
               "imports.json",
               "--cite",
-              "sig_0c9dfdfead679f6135c4d2ea3ae02d9e"
+              "sig_d0af932e6e13e5d1aa6732c1458d6b27"
             ],
             "is": {
               "code": 1,
-              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_0c9dfdfead679f6135c4d2ea3ae02d9e  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"} - evidence changed\n\n1 citation(s): 0 valid, 1 stale, 0 unknown.\n",
+              "out": "Decision surface: imports.json (version 1)\n\nSTATUS  SIGNAL ID                             DETAIL\nstale   sig_d0af932e6e13e5d1aa6732c1458d6b27  unused-imports {\"file_path\":\"src/a.ts\",\"source\":\"./b\",\"unused_names\":\"[\\\"unused\\\"]\"} - evidence changed\n\n1 citation(s): 0 valid, 1 stale, 0 unknown.\n",
               "err": ""
             }
           }

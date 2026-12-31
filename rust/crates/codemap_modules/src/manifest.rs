@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::deno;
 use crate::json::{self, Object};
 use crate::paths;
 
@@ -16,6 +17,10 @@ pub(crate) const DEPENDENCY_FIELDS: [&str; 4] =
 pub(crate) struct Manifest {
     pub(crate) folder: String,
     pub(crate) fields: Object,
+    /// Otherwise it is a `deno.json` alone.
+    pub(crate) has_package_json: bool,
+    /// Deno has no conditions: an entry in `exports` is the file itself.
+    pub(crate) has_exports_of_deno: bool,
 }
 
 #[derive(Clone)]
@@ -26,34 +31,55 @@ pub(crate) enum Found {
     Manifest(Rc<Manifest>),
 }
 
+enum Read {
+    Nothing,
+    Unreadable,
+    Fields(Object),
+}
+
 impl Manifest {
     pub(crate) fn read(root: &Path, folder: &str) -> Found {
+        let fields = match Self::read_package_json(root, folder) {
+            Read::Unreadable => return Found::Unreadable,
+            Read::Fields(fields) => Some(fields),
+            Read::Nothing => None,
+        };
+        let has_package_json = fields.is_some();
+        let has_exports = fields.as_ref().is_some_and(|fields| fields.contains_key("exports"));
+        let fields = deno::add_to_manifest(root, folder, fields);
+        fields.map_or(Found::Nothing, |fields| {
+            let has_exports_of_deno = !has_exports && fields.contains_key("exports");
+            let folder = folder.to_owned();
+            Found::Manifest(Rc::new(Self { folder, fields, has_package_json, has_exports_of_deno }))
+        })
+    }
+
+    fn read_package_json(root: &Path, folder: &str) -> Read {
         let file = paths::join(folder, "package.json");
         let path = root.join(&file);
         match codemap_disk::metadata(&path) {
-            Ok(meta) if !meta.is_file() => return Found::Nothing,
+            Ok(meta) if !meta.is_file() => return Read::Nothing,
             Ok(_) => {}
             Err(error) => {
                 return match error.kind() {
-                    ErrorKind::NotFound | ErrorKind::NotADirectory => Found::Nothing,
-                    _ => Found::Unreadable,
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => Read::Nothing,
+                    _ => Read::Unreadable,
                 };
             }
         }
         if is_outside(root, &file) {
-            return Found::Nothing;
+            return Read::Nothing;
         }
         let bytes = codemap_disk::read(&path).ok();
         let Some(value) = bytes.and_then(|bytes| json::parse(&String::from_utf8_lossy(&bytes)))
         else {
-            return Found::Unreadable;
+            return Read::Unreadable;
         };
-        let fields = match value {
-            Value::Object(fields) => fields,
-            Value::Array(_) => Object::new(),
-            _ => return Found::Nothing,
-        };
-        Found::Manifest(Rc::new(Self { folder: folder.to_owned(), fields }))
+        match value {
+            Value::Object(fields) => Read::Fields(fields),
+            Value::Array(_) => Read::Fields(Object::new()),
+            _ => Read::Nothing,
+        }
     }
 
     pub(crate) fn name(&self) -> Option<&str> {
@@ -80,7 +106,7 @@ pub(crate) fn dependency_in<'a>(fields: &'a Object, name: &str) -> Option<&'a Va
 }
 
 /// Below a link that leads out of the project.
-fn is_outside(root: &Path, file: &str) -> bool {
+pub(crate) fn is_outside(root: &Path, file: &str) -> bool {
     let path = paths::resolve(root, file);
     !path.starts_with(root)
         || paths::existing_real_path(&path).is_some_and(|real| !real.starts_with(root))

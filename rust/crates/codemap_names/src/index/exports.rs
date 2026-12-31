@@ -45,6 +45,8 @@ pub(crate) struct Exports {
     in_namespace: FxHashSet<Place>,
     /// The files that publish a name themselves.
     publishers: FxHashMap<Name, Vec<File>>,
+    /// The `helper.d.ts` beside a `helper.js`.
+    declared_in: FxHashMap<File, File>,
     /// Of files with many `export *`, the targets that have one, too.
     deeper: RefCell<FxHashMap<File, Rc<[File]>>>,
     origins: RefCell<FxHashMap<(Place, Modules), Option<Place>>>,
@@ -65,22 +67,48 @@ const IN_NAMESPACE: &str = r#"
       AND r.kind = 'value'
     WHERE n.kind = 'namespace' AND n.is_default_export = 1 AND n.scope_local_id = 0"#;
 
+const DECLARATIONS: &str = "SELECT path FROM files WHERE path GLOB '*.d.*ts'";
+
 /// The kind of what a module in Python has, but doesn't offer.
 const INTERNAL: &str = "internal";
 
+/// The files whose types a `.d.ts` has.
+pub(crate) fn scripts_beside(path: &str) -> Vec<String> {
+    let scripts: [(&str, &[&str]); 3] =
+        [(".d.ts", &[".js", ".jsx"]), (".d.mts", &[".mjs"]), (".d.cts", &[".cjs"])];
+    let beside = scripts.iter().find_map(|(end, scripts)| Some((path.strip_suffix(end)?, scripts)));
+    beside.map_or_else(Vec::new, |(stem, scripts)| {
+        scripts.iter().map(|script| format!("{stem}{script}")).collect()
+    })
+}
+
 impl Exports {
-    pub(super) fn new(loaded: &Rc<Loaded>) -> Self {
-        Self {
+    pub(super) fn new(
+        db: &Connection,
+        texts: &mut Texts,
+        loaded: &Rc<Loaded>,
+    ) -> rusqlite::Result<Self> {
+        let mut declared_in = FxHashMap::default();
+        let mut statement = db.prepare_cached(DECLARATIONS)?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let path = row.text(0)?;
+            for script in scripts_beside(path) {
+                declared_in.insert(texts.file(&script), texts.file(path));
+            }
+        }
+        Ok(Self {
             local: FxHashMap::default(),
             named: FxHashMap::default(),
             stars: FxHashMap::default(),
             star_links: FxHashSet::default(),
             in_namespace: FxHashSet::default(),
             publishers: FxHashMap::default(),
+            declared_in,
             deeper: RefCell::default(),
             origins: RefCell::default(),
             loaded: Rc::clone(loaded),
-        }
+        })
     }
 
     pub(super) fn read(
@@ -210,6 +238,9 @@ impl Exports {
                     .filter(|&publisher| self.star_links.contains(&(file, publisher)))
                     .for_each(&mut push);
                 self.deeper_targets(file, targets).iter().copied().for_each(push);
+            } else if let Some(&declarations) = self.declared_in.get(&file) {
+                // A `.js` has no types.
+                queue.push(((declarations, name), depth + 1));
             }
         }
         origin

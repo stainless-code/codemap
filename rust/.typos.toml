@@ -11,5 +11,7 @@ extend-exclude = [
 IIF = "IIF"
 # An option of `tasklist`
 FO = "FO"
+# "café" in another encoding
+caf = "caf"
 # A name of Jest.
 xdescribe = "xdescribe"

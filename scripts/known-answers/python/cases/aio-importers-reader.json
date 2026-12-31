@@ -16,6 +16,7 @@
   "with_tests": true,
   "answer": [
     "aiohttp/_websocket/_wrbase.py",
+    "aiohttp/_websocket/__init__.py",
     "aiohttp/client.py",
     "aiohttp/client_proto.py",
     "aiohttp/client_ws.py",
@@ -26,5 +27,8 @@
     "tests/test_websocket_parser.py",
     "tests/test_websocket_writer.py"
   ],
-  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep"
+  "found": "Python's own finders (importlib.machinery, nothing is run) over each import in Python's ast; compared with git grep",
+  "changed": [
+    "2026-12-31, after codemap had answered: `aiohttp/_websocket/__init__.py` was missing in the answer. It loads the file with `spec_from_file_location`, which the judge doesn't look at."
+  ]
 }

@@ -232,6 +232,7 @@
         "packages/kit/src/clock.test.ts"
       ],
       "goldenScenarios": [
+        "unimported-exports-uncertain",
         "unimported-exports-public-api",
         "unimported-exports-stories",
         "unimported-exports-export-star-as",

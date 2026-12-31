@@ -1,9 +1,9 @@
-//! `describe`, `it` and `test`, with what is skipped.
+//! `describe`, `it`, `test` and `Deno.test`, with what is skipped.
 
 use std::sync::LazyLock;
 
 use codemap_text::{count, js};
-use oxc::ast::ast::{CallExpression, Expression};
+use oxc::ast::ast::{CallExpression, Expression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
 use regex::Regex;
 
@@ -86,27 +86,71 @@ impl Tests {
     }
 
     pub(crate) fn enter_call<'a>(&mut self, cx: &mut Context<'a>, call: &'a CallExpression<'a>) {
+        if let Some(flags) = flags_of_deno_test(&call.callee) {
+            self.add_deno_test(cx, call, flags);
+            return;
+        }
         let Some(test) = test_callee(&call.callee) else { return };
         if test.last.is_some_and(|last| RETURN_THE_TEST_FUNCTION.contains(&last)) {
             return;
         }
         let Some(name) = self.title(cx, call, &test) else { return };
         let index = count(cx.rows.test_suites.len());
+        self.add(cx, call, name, test.kind, test.flags, self.framework);
+        if matches!(test.kind, TestKind::Describe | TestKind::Suite | TestKind::Context) {
+            self.open.push((call.span, index));
+        }
+    }
+
+    fn add<'a>(
+        &self,
+        cx: &mut Context<'a>,
+        call: &CallExpression<'a>,
+        name: &'a str,
+        kind: TestKind,
+        flags: Flags,
+        framework: Framework,
+    ) {
         let (line_start, line_end) = cx.line_range(call.span);
         cx.rows.test_suites.push(TestSuiteRow {
             name,
-            kind: test.kind,
+            kind,
             line_start,
             line_end,
             parent_index: self.open.last().map(|(_, index)| *index),
-            is_skipped: test.flags.skip,
-            is_only: test.flags.only,
-            is_todo: test.flags.todo,
-            is_conditional: test.flags.conditional,
-            framework: self.framework,
+            is_skipped: flags.skip,
+            is_only: flags.only,
+            is_todo: flags.todo,
+            is_conditional: flags.conditional,
+            framework,
         });
-        if matches!(test.kind, TestKind::Describe | TestKind::Suite | TestKind::Context) {
-            self.open.push((call.span, index));
+    }
+
+    /// The name is a text, an option, or that of the function:
+    /// <https://docs.deno.com/api/deno/~/Deno.test>
+    fn add_deno_test<'a>(
+        &self,
+        cx: &mut Context<'a>,
+        call: &'a CallExpression<'a>,
+        mut flags: Flags,
+    ) {
+        let mut name = None;
+        for argument in call.arguments.iter().filter_map(|argument| argument.as_expression()) {
+            let found = match argument {
+                Expression::ObjectExpression(options) => {
+                    flags.skip |= is_on(options, "ignore");
+                    flags.only |= is_on(options, "only");
+                    option_of(options, "name").and_then(|name| text_of(cx, name))
+                }
+                Expression::FunctionExpression(function) => {
+                    function.id.as_ref().map(|id| id.name.as_str())
+                }
+                _ => text_of(cx, argument),
+            };
+            name = name.or(found);
+        }
+        if let Some(name) = name {
+            self.add(cx, call, name, TestKind::Test, flags, Framework::Deno);
         }
     }
 
@@ -123,20 +167,11 @@ impl Tests {
         test: &TestCallee<'a>,
     ) -> Option<&'a str> {
         let title = first_argument(&call.arguments)?;
-        match title {
-            Expression::StringLiteral(title) => return Some(cx.string(title.value)),
-            Expression::TemplateLiteral(title) => {
-                let mut text = String::new();
-                for (at, part) in title.quasis.iter().enumerate() {
-                    text.push_str(part.value.cooked.map_or("", |cooked| cx.string(cooked)));
-                    if at < title.expressions.len() {
-                        text.push_str("${…}");
-                    }
-                }
-                return Some(cx.keep(&text));
-            }
-            _ if !self.is_test_file => return None,
-            _ => {}
+        if let Some(text) = text_of(cx, title) {
+            return Some(text);
+        }
+        if !self.is_test_file {
+            return None;
         }
         let rest = &call.arguments[1..];
         let is_function =
@@ -155,6 +190,51 @@ impl Tests {
         }
         Some(on_one_line(cx, cx.text(title.span())))
     }
+}
+
+fn text_of<'a>(cx: &Context<'a>, title: &'a Expression<'a>) -> Option<&'a str> {
+    match title {
+        Expression::StringLiteral(title) => Some(cx.string(title.value)),
+        Expression::TemplateLiteral(title) => {
+            let mut text = String::new();
+            for (at, part) in title.quasis.iter().enumerate() {
+                text.push_str(part.value.cooked.map_or("", |cooked| cx.string(cooked)));
+                if at < title.expressions.len() {
+                    text.push_str("${…}");
+                }
+            }
+            Some(cx.keep(&text))
+        }
+        _ => None,
+    }
+}
+
+/// `Deno.test`, `Deno.test.ignore`, `Deno.test.only`
+fn flags_of_deno_test(callee: &Expression<'_>) -> Option<Flags> {
+    let Expression::StaticMemberExpression(member) = callee else { return None };
+    let is_deno = |object: &Expression| matches!(object, Expression::Identifier(name) if name.name.as_str() == "Deno");
+    let flags = match member.property.name.as_str() {
+        "test" => return is_deno(&member.object).then(Flags::default),
+        "ignore" => Flags { skip: true, ..Flags::default() },
+        "only" => Flags { only: true, ..Flags::default() },
+        _ => return None,
+    };
+    let Expression::StaticMemberExpression(test) = &member.object else { return None };
+    (test.property.name.as_str() == "test" && is_deno(&test.object)).then_some(flags)
+}
+
+fn option_of<'a>(options: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expression<'a>> {
+    options.properties.iter().find_map(|property| match property {
+        ObjectPropertyKind::ObjectProperty(property) => {
+            (property.key.static_name()? == name).then_some(&property.value)
+        }
+        ObjectPropertyKind::SpreadProperty(_) => None,
+    })
+}
+
+/// Only `true` itself: `ignore: Deno.build.os === "windows"` isn't always on.
+fn is_on(options: &ObjectExpression<'_>, name: &str) -> bool {
+    matches!(option_of(options, name), Some(Expression::BooleanLiteral(value)) if value.value)
 }
 
 /// Each run of spaces becomes one.

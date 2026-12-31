@@ -8,9 +8,10 @@ An index of this project's code: symbols, calls, types, components, CSS, tests. 
 - Who calls, extends or implements X, what breaks if it changes: `impact`, also for a file, a property or `Enum.Member`.
 - Symbols with code, callers and callees: `explore`. How A reaches B: `trace`.
 - Tests to run for a changed file, or for a package that you update: `affected`.
+- Move or rename a file with all its imports: `move`. A symbol: `apply` with `rename-preview`.
 - Review or continue a change: `changes`. The project's limits: `gate`.
 - A message, setting or other text, and the function around it: `search`.
-- Unused or deprecated code, type hierarchy, coverage, complexity, copies, import cycles, packages, renames: `query_recipe`. All uses of a name: its recipe `find-symbol-references` with `name` and `file_path`.
+- Unused or deprecated code, type hierarchy, coverage, complexity, copies, import cycles, packages: `query_recipe`. All uses of a name: its recipe `find-symbol-references` with `name` and `file_path`.
 - No recipe fits: `query` with SQL.
 
 You work in another git worktree than this server? Give its full path as `root` in each call. Without it, you read about other files than yours.

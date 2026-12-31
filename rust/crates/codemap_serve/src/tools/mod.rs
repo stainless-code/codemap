@@ -8,6 +8,7 @@ mod coverage;
 mod elsewhere;
 mod gate;
 mod graph;
+mod moving;
 mod query;
 mod rows;
 mod search;
@@ -36,14 +37,20 @@ use crate::log;
 /// required are those of the TypeScript version, see `src/serve-cases.test.ts`.
 const TOOLS: &str = include_str!("tools.json");
 
+/// Those that the TypeScript version doesn't have.
+const OWN_TOOLS: &str = include_str!("own-tools.json");
+
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    let Ok(Value::Object(mut list)) = serde_json::from_str(TOOLS) else {
-        unreachable!("a test reads the list")
+    let read = |list| {
+        let Ok(Value::Object(mut list)) = serde_json::from_str(list) else {
+            unreachable!("a test reads the list")
+        };
+        let Some(Value::Array(tools)) = list.shift_remove("tools") else {
+            unreachable!("a test reads the list")
+        };
+        tools.into_iter().map(Tool)
     };
-    let Some(Value::Array(tools)) = list.shift_remove("tools") else {
-        unreachable!("a test reads the list")
-    };
-    tools.into_iter().map(Tool).collect()
+    read(TOOLS).chain(read(OWN_TOOLS)).collect()
 });
 
 /// A tool as MCP lists it.
@@ -144,6 +151,7 @@ pub(crate) fn answer(
         "impact" => graph::answer_impact(checkout, args, call),
         "ingest_coverage" => coverage::answer(checkout, args, call),
         "list_baselines" => rows::list(checkout, call),
+        "move" => moving::answer(checkout, args, call),
         "query" => query::one(checkout, args, call),
         "query_batch" => query::batch(checkout, args, call),
         "query_recipe" => query::recipe(checkout, args, call),
@@ -237,6 +245,6 @@ mod tests {
                 assert!(text.ends_with('.'), "{name}, {parameter}: {text}");
             }
         }
-        assert!(size < 26 * 1024, "{size}");
+        assert!(size < 27 * 1024, "{size}");
     }
 }

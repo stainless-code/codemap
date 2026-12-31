@@ -5,12 +5,13 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-use codemap_project::git;
+use codemap_project::{fold, git};
 use codemap_text::js;
 use rustc_hash::FxHashSet;
 
 use crate::Problem;
 use crate::answer::{Answer, Mode, StoppedBy};
+use crate::moving::{MoveAnswer, MovedFile};
 
 /// Commits what the run wrote. Nothing happens after a conflict, or if nothing
 /// was written.
@@ -28,11 +29,19 @@ pub fn commit(root: &Path, message: &str, answer: &Answer) -> Result<(), Problem
     if files.is_empty() {
         return Ok(());
     }
-    let paths = files.join("\0");
+    commit_files(root, message, &files, &[])
+}
+
+fn commit_files(
+    root: &Path,
+    message: &str,
+    files: &[&str],
+    respelled: &[&MovedFile],
+) -> Result<(), Problem> {
     let from_stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-    let run = |args: &[&str], state: &str| {
-        let args = [&["--literal-pathspecs"], args, &from_stdin].concat();
-        let reason = match in_own_language(root).args(&args).with_input(&paths) {
+    let run = |args: &[&str], input: &str, state: &str| {
+        let args = [&["--literal-pathspecs"], args].concat();
+        let reason = match in_own_language(root).args(&args).with_input(input) {
             Ok(output) if output.status.success() => return Ok(()),
             Ok(output) => why(&output),
             Err(error) => error.to_string(),
@@ -43,8 +52,44 @@ pub fn commit(root: &Path, message: &str, answer: &Answer) -> Result<(), Problem
             files.join(", ")
         )))
     };
-    run(&["add"], "The edits are on disk.")?;
-    run(&["commit", "--only", "-m", message], "The edits are on disk and staged.")
+    let paths = files.join("\0");
+    let written = "The edits are on disk.";
+    let staged = "The edits are on disk and staged.";
+    if respelled.is_empty() {
+        // Git may track one of them although a rule ignores it.
+        run(&[&["add", "--force"], &from_stdin[..]].concat(), &paths, written)?;
+        return run(
+            &[&["commit", "--only", "-m", message], &from_stdin[..]].concat(),
+            &paths,
+            staged,
+        );
+    }
+    // Where the disk ignores case, Git finds the file under its old name too, and
+    // keeps that. So the old name is taken away by itself.
+    let old: Vec<&str> = respelled.iter().map(|file| &*file.from).collect();
+    run(&["update-index", "-z", "--force-remove", "--stdin"], &old.join("\0"), written)?;
+    let left: Vec<&str> = files.iter().copied().filter(|path| !old.contains(path)).collect();
+    run(&[&["add", "--force"], &from_stdin[..]].concat(), &left.join("\0"), written)?;
+    run(&["commit", "-m", message], "", staged)
+}
+
+/// Commits a move: the files at their new places, those that have gone, and those
+/// with a changed import.
+pub fn commit_move(root: &Path, message: &str, answer: &MoveAnswer) -> Result<(), Problem> {
+    if !answer.applied || !answer.conflicts.is_empty() {
+        return Ok(());
+    }
+    // Git can't be told about a file that it never knew and that is gone.
+    let known = git::list_tracked_files(root)?.unwrap_or_default();
+    let mut files: Vec<&str> = answer.changed.iter().map(|name| &*name.file_path).collect();
+    files.extend(answer.moved.iter().map(|file| &*file.to));
+    files.extend(answer.moved.iter().map(|file| &*file.from).filter(|path| known.contains(*path)));
+    files.sort_unstable();
+    files.dedup();
+    let same_file = answer.moved.iter().filter(|file| fold(&file.from) == fold(&file.to));
+    let respelled: Vec<&MovedFile> = same_file.filter(|file| known.contains(&file.from)).collect();
+    commit_files(root, message, &files, &respelled)
+        .map_err(|problem| problem.of_command("codemap apply", "codemap move"))
 }
 
 /// Git as the person has it, because hooks and messages are theirs.
@@ -111,6 +156,18 @@ pub(crate) fn check_is_clean(
             "codemap apply: --commit stages whole files, so it cannot run while a file it edits has uncommitted changes. Commit or stash your changes in {changed} first, or omit --commit (leave out commit_message)."
         )
     }))
+}
+
+/// A name that only changes its case is committed with all that is staged, so
+/// nothing else may be.
+pub(crate) fn check_nothing_is_staged(root: &Path) -> Result<(), Problem> {
+    let staged = ask(root, &["diff", "--cached", "--name-only"], "a look at what is staged")?;
+    if staged.is_none_or(|staged| staged.is_empty()) {
+        return Ok(());
+    }
+    Err(Problem::Refused(
+        "codemap apply: --commit can't commit a name that only changes its case while other changes are staged. Commit them first, or omit --commit (leave out commit_message).".to_owned(),
+    ))
 }
 
 /// Tracked files with changes, staged or not. A new file may be committed
