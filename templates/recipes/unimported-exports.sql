@@ -1,6 +1,5 @@
--- Exports with no resolved importer, including consumers through barrels.
--- Incomplete or unconsumed barrel paths and unresolved named imports are
--- evidence for review. Default exports are skipped as possible entry points.
+-- Exports that no import takes, also not through barrels, with what may use them
+-- after all.
 WITH RECURSIVE params(path_prefix, row_limit, include_known_uses, count_test_imports, file_path, include_uncertain) AS (
   SELECT ?, ?, ?, ?, ?, ?
 ),
@@ -8,7 +7,7 @@ ignored_files AS MATERIALIZED (
   SELECT t.path FROM params p CROSS JOIN test_files t WHERE p.count_test_imports = 0
 ),
 entry_files AS MATERIALIZED (
-  SELECT path, rule FROM framework_entry_files
+  SELECT path FROM framework_entry_files
 ),
 platforms(ending) AS (
   VALUES ('.native.'), ('.ios.'), ('.android.'), ('.web.'), ('.windows.'), ('.macos.')
@@ -68,8 +67,9 @@ passed_on AS MATERIALIZED (
     )
 ),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
-reads(path, name, reader) AS (
-  SELECT i.resolved_path, s.imported_name, 'import'
+-- `place` is where nobody can tell which names are read.
+reads(path, name, reader, place) AS (
+  SELECT i.resolved_path, s.imported_name, 'import', NULL
   FROM imports i
   CROSS JOIN import_specifiers s ON s.import_id = i.id
   WHERE i.resolved_path IS NOT NULL
@@ -78,7 +78,7 @@ reads(path, name, reader) AS (
     AND i.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   -- `from tools import *` in Python: the names that the file then uses.
-  SELECT s.file_path, s.name, 'import'
+  SELECT s.file_path, s.name, 'import', NULL
   FROM (
     SELECT DISTINCT file_path FROM import_specifiers
     WHERE imported_name = '*' AND local_name = '*'
@@ -89,7 +89,7 @@ reads(path, name, reader) AS (
   WHERE f.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   -- `package.module.name` in Python, where something else has loaded the module.
-  SELECT f.path, '*', 'whole object'
+  SELECT f.path, '*', 'whole object', u.file_path || ':' || u.line_start
   FROM other_language_files p
   CROSS JOIN module_object_uses u ON u.module = p.path AND u.name <> '*'
   CROSS JOIN files f ON f.path IN (
@@ -101,19 +101,26 @@ reads(path, name, reader) AS (
     AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = p.path AND e.name = u.name)
   UNION
   -- A test of pytest gets a fixture by the name of a parameter.
-  SELECT s.file_path, s.name, 'import'
+  SELECT s.file_path, s.name, 'import', NULL
   FROM other_language_files f
   CROSS JOIN calls c ON c.file_path = f.path AND c.provenance = 'fixture'
   CROSS JOIN symbols s ON s.id = c.callee_symbol_id
   WHERE f.path NOT IN (SELECT path FROM ignored_files)
   UNION
-  -- An object that is handed on whole holds the values, not the types.
-  SELECT module, name,
-    iif(name = '*' AND file_path NOT IN (SELECT path FROM import_only_files), 'whole object', 'import')
+  SELECT module, name, 'import', NULL
   FROM module_object_uses
-  WHERE file_path NOT IN (SELECT path FROM ignored_files)
+  WHERE name != '*' AND file_path NOT IN (SELECT path FROM ignored_files)
   UNION
-  SELECT p.path, s.imported_name, 'import'
+  -- An object that is handed on whole holds the values, not the types.
+  SELECT module, '*', reader, MIN(file_path || ':' || line_start)
+  FROM (
+    SELECT *, iif(file_path IN (SELECT path FROM import_only_files), 'component', 'whole object') AS reader
+    FROM module_object_uses
+    WHERE name = '*' AND file_path NOT IN (SELECT path FROM ignored_files)
+  )
+  GROUP BY module, reader
+  UNION
+  SELECT p.path, s.imported_name, 'import', NULL
   FROM platform_files p
   CROSS JOIN imports i ON i.file_path = p.file_path
    AND substr(i.resolved_path, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
@@ -123,32 +130,37 @@ reads(path, name, reader) AS (
     AND p.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
   SELECT p.path, m.name,
-    iif(m.name = '*' AND m.file_path NOT IN (SELECT path FROM import_only_files), 'whole object', 'import')
+    CASE
+      WHEN m.name != '*' THEN 'import'
+      WHEN m.file_path IN (SELECT path FROM import_only_files) THEN 'component'
+      ELSE 'whole object'
+    END,
+    iif(m.name = '*', m.file_path || ':' || m.line_start, NULL)
   FROM platform_files p
   CROSS JOIN module_object_uses m ON m.file_path = p.file_path
    AND substr(m.module, 1, length(p.stem) + 1) IN (p.stem || '.', p.stem || '/')
   WHERE m.file_path NOT IN (SELECT path FROM ignored_files)
   UNION
-  SELECT file_path, '*', iif(is_private, 'private package', 'public package')
+  SELECT file_path, '*', iif(is_private, 'private package', 'public package'), NULL
   FROM package_entries
   WHERE kind = 'export' AND file_path IS NOT NULL
   UNION
   -- In Python, whoever starts a file reads none of its names.
-  SELECT path, '*', 'entry file' FROM entry_files
+  SELECT path, '*', 'entry file', NULL FROM entry_files
   WHERE path NOT IN (SELECT path FROM other_language_files)
   UNION
-  SELECT x.source_path, x.source_name, r.reader
+  SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r
   CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = r.name
    -- module_object_uses says what an import takes from `export * as x`.
    AND (r.reader != 'import' OR r.name = '*' OR x.source_name != '*')
   UNION
-  SELECT x.source_path, x.source_name, r.reader
+  SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r
   CROSS JOIN re_exports x ON x.file_path = r.path AND x.name != '*'
   WHERE r.name = '*'
   UNION
-  SELECT x.source_path, r.name, r.reader
+  SELECT x.source_path, r.name, r.reader, r.place
   FROM reads r
   CROSS JOIN re_exports x ON x.file_path = r.path AND x.name = '*'
   WHERE r.name != '*' AND EXISTS (
@@ -156,32 +168,24 @@ reads(path, name, reader) AS (
     WHERE o.name IN (r.name, '*') AND o.file_path = x.source_path
   )
 ),
-read_exports(id, reader) AS MATERIALIZED (
-  SELECT id, reader
+read_exports(id, reader, place) AS MATERIALIZED (
+  SELECT id, reader, place
   FROM (
-    SELECT e.id, e.is_type_only, r.reader
+    SELECT e.id, e.is_type_only, r.reader, r.place
     FROM reads r
     CROSS JOIN exports e ON e.file_path = r.path AND e.name = r.name
     UNION ALL
-    SELECT e.id, e.is_type_only, r.reader
+    SELECT e.id, e.is_type_only, r.reader, r.place
     FROM reads r
     CROSS JOIN exports e ON e.file_path = r.path
     WHERE r.name = '*'
     UNION ALL
-    SELECT e.id, e.is_type_only, r.reader
+    SELECT e.id, e.is_type_only, r.reader, r.place
     FROM reads r
     CROSS JOIN exports e ON e.file_path = r.path AND e.name = '*'
     WHERE NOT EXISTS (SELECT 1 FROM exports o WHERE o.file_path = r.path AND o.name = r.name)
   )
   WHERE reader != 'whole object' OR is_type_only = 0
-),
-unresolved_specifiers AS MATERIALIZED (
-  SELECT i.file_path, i.source, s.imported_name
-  FROM imports i
-  JOIN import_specifiers s ON s.import_id = i.id
-  WHERE i.resolved_path IS NULL
-    AND s.kind = 'named'
-    AND i.file_path NOT IN (SELECT path FROM other_language_files)
 ),
 unimported AS (
   -- File-scope suppressions only — `exports` has no line_number column.
@@ -200,8 +204,7 @@ unimported AS (
     ON s.file_path = e.file_path
    AND s.recipe_id = 'unimported-exports'
    AND s.line_number = 0
-  WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader IN ('import', 'whole object'))
-    AND e.is_default = 0
+  WHERE e.id NOT IN (SELECT id FROM read_exports WHERE reader = 'import')
     AND e.kind <> 'internal'
     AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_language_files))
     -- Declarations of Python for code in another file.
@@ -221,6 +224,19 @@ outside_readers AS MATERIALIZED (
   FROM read_exports
   WHERE reader IN ('public package', 'entry file', 'private package')
   GROUP BY id
+),
+-- With one MIN, SQLite takes the other column from the same row.
+unclear_readers AS MATERIALIZED (
+  SELECT id, reader, MIN((reader = 'whole object') || place), place
+  FROM read_exports
+  WHERE place IS NOT NULL
+  GROUP BY id
+),
+-- `import(`./pages/${name}.ts`)`
+computed_paths AS MATERIALIZED (
+  SELECT DISTINCT file_path || ':' || line_start AS place
+  FROM dynamic_imports
+  WHERE source_kind IN ('template', 'expression', 'pattern')
 ),
 marked AS (
   SELECT
@@ -249,182 +265,61 @@ marked AS (
         )
     ) AS own_use,
     o.exported_by,
-    ef.path IS NOT NULL AS is_entry_file,
-    ef.rule AS entry_rule,
     u.file_path IN (SELECT path FROM other_language_files) AS is_other_language,
+    h.reader AS unclear_reader,
+    h.place AS unclear_place,
     c.used AS uncertain,
     c.why AS uncertain_why,
     c.seen_at AS uncertain_at
   FROM unimported u
   LEFT JOIN outside_readers o ON o.id = u.id
-  LEFT JOIN entry_files ef ON ef.path = u.file_path
+  LEFT JOIN unclear_readers h ON h.id = u.id
   LEFT JOIN uncertain_uses c ON c.file_path = u.file_path AND c.name = u.name
-),
-ranked AS (
-  SELECT *,
-    own_use IS NOT NULL AS used_in_file,
-    CASE
-      WHEN is_other_language THEN iif(uncertain IS NOT NULL, 2, own_use IS NOT NULL)
-      WHEN is_entry_file THEN 3
-      WHEN exported_by IN ('public package', 'entry file') THEN 2
-      ELSE own_use IS NOT NULL
-    END AS known_use
-  FROM marked
-),
--- Cut the list before the costly evidence of each row.
-listed AS MATERIALIZED (
-  SELECT r.*
-  FROM ranked r
-  CROSS JOIN params p
-  WHERE (p.include_known_uses = 1 OR r.known_use = 0)
-    AND (p.include_uncertain = 1 OR r.uncertain IS NULL)
-  ORDER BY r.known_use, r.file_path, r.name, r.re_export_source
-  LIMIT (SELECT row_limit FROM params)
 ),
 judged AS (
   SELECT *,
     CASE
-      WHEN uncertain IS NOT NULL THEN uncertain
-      WHEN is_other_language THEN 'no'
-      WHEN known_use > 1 THEN 'unknown'
-      WHEN used_in_file THEN 'no'
-      WHEN is_passed_on OR is_asked_for THEN 'possibly'
-      ELSE 'no'
-    END AS used,
-    CASE
+      WHEN uncertain = 'unknown' THEN uncertain_why
+      WHEN NOT is_other_language AND exported_by IN ('public package', 'entry file')
+      THEN 'called_from_outside'
+      WHEN unclear_reader = 'component' THEN 'not_followed'
+      WHEN unclear_place IN (SELECT place FROM computed_paths) THEN 'loaded_by_computed_name'
+      WHEN unclear_place IS NOT NULL THEN 'handed_on'
       WHEN uncertain IS NOT NULL THEN uncertain_why
-      WHEN NOT is_other_language AND known_use > 1 THEN 'called_from_outside'
-      WHEN used_in_file THEN 'only_in_own_file'
-      WHEN is_other_language THEN 'no_use_found'
-      WHEN is_passed_on THEN 'passed_on'
-      WHEN is_asked_for THEN 'import_leads_nowhere'
+      WHEN is_default AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = file_path)
+      THEN 'default_export'
+      WHEN own_use THEN 'only_in_own_file'
       ELSE 'no_use_found'
-    END AS why,
-    COALESCE(uncertain_at, iif(used_in_file AND known_use = 1, file_path || ':' || own_use, NULL)) AS seen_at
-  FROM (
-    SELECT u.*,
-      EXISTS (
-        SELECT 1 FROM re_export_chains r WHERE r.to_file = u.file_path AND r.to_name = u.name
-      ) AS is_passed_on,
-      NOT u.is_other_language
-        AND u.name IN (SELECT imported_name FROM unresolved_specifiers) AS is_asked_for
-    FROM listed u
-  ) u
+    END AS why
+  FROM marked
+),
+ranked AS (
+  SELECT *,
+    CASE why
+      WHEN 'no_use_found' THEN 0
+      WHEN 'only_in_own_file' THEN 1
+      WHEN 'default_export' THEN 2
+      ELSE iif(uncertain_why = why AND uncertain = 'possibly', 2, 3)
+    END AS rank
+  FROM judged
 )
 SELECT
-  u.name,
-  u.kind,
-  u.file_path,
-  u.used,
-  u.why,
-  u.seen_at,
-  u.is_default,
-  u.re_export_source,
-  u.used_in_file,
-  u.exported_by,
-  u.is_entry_file,
-  u.entry_rule,
+  r.name,
+  r.kind,
+  r.file_path,
+  CASE r.rank WHEN 2 THEN 'possibly' WHEN 3 THEN 'unknown' ELSE 'no' END AS used,
+  r.why,
   CASE
-    WHEN u.is_passed_on
-    THEN 'reexport_chain_possible'
-    WHEN u.is_asked_for
-    THEN 'unresolved_import_blind_spot'
-    ELSE 'no_direct_import'
-  END AS reason,
-  CASE
-    WHEN u.is_passed_on
-    THEN COALESCE(
-      (
-        SELECT
-          CASE
-            WHEN chain_total > 3
-            THEN json_insert(chain_hops, '$[#]', json_object('truncated', json('true')))
-            ELSE chain_hops
-          END
-        FROM (
-          SELECT
-            (
-              SELECT COUNT(*)
-              FROM re_export_chains r
-              WHERE r.to_file = u.file_path
-                AND r.to_name = u.name
-            ) AS chain_total,
-            COALESCE(
-              (
-                SELECT json_group_array(
-                  json_object(
-                    'kind',
-                    'reexport',
-                    'from_file',
-                    from_file,
-                    'to_file',
-                    to_file,
-                    'hops',
-                    hops,
-                    'truncated',
-                    truncated
-                  )
-                )
-                FROM (
-                  SELECT r.from_file, r.to_file, r.hops, r.truncated
-                  FROM re_export_chains r
-                  WHERE r.to_file = u.file_path
-                    AND r.to_name = u.name
-                  ORDER BY r.from_file, r.hops
-                  LIMIT 3
-                )
-              ),
-              '[]'
-            ) AS chain_hops
-        )
-      ),
-      '[]'
-    )
-    WHEN u.is_asked_for
-    THEN COALESCE(
-      (
-        SELECT
-          CASE
-            WHEN hop_total > 3
-            THEN json_insert(unresolved_hops, '$[#]', json_object('truncated', json('true')))
-            ELSE unresolved_hops
-          END
-        FROM (
-          SELECT
-            (
-              SELECT COUNT(*)
-              FROM unresolved_specifiers
-              WHERE imported_name = u.name
-            ) AS hop_total,
-            COALESCE(
-              (
-                SELECT json_group_array(
-                  json_object(
-                    'kind',
-                    'unresolved_import',
-                    'file_path',
-                    file_path,
-                    'source',
-                    source,
-                    'specifier',
-                    specifier
-                  )
-                )
-                FROM (
-                  SELECT file_path, source, imported_name AS specifier
-                  FROM unresolved_specifiers
-                  WHERE imported_name = u.name
-                  ORDER BY file_path, source, specifier
-                  LIMIT 3
-                )
-              ),
-              '[]'
-            ) AS unresolved_hops
-        )
-      ),
-      '[]'
-    )
-    ELSE '[]'
-  END AS evidence_json
-FROM judged u
-ORDER BY u.known_use, u.file_path, u.name, u.re_export_source
+    WHEN r.why = r.uncertain_why THEN r.uncertain_at
+    WHEN r.why = 'only_in_own_file' THEN r.file_path || ':' || r.own_use
+    WHEN r.why IN ('handed_on', 'loaded_by_computed_name', 'not_followed') THEN r.unclear_place
+  END AS seen_at,
+  r.exported_by,
+  r.is_default,
+  r.re_export_source
+FROM ranked r
+CROSS JOIN params p
+WHERE (p.include_uncertain = 1 OR r.rank < 2)
+  AND (p.include_known_uses = 1 OR r.rank != 1)
+ORDER BY r.rank, r.file_path, r.name, r.re_export_source
+LIMIT (SELECT row_limit FROM params)

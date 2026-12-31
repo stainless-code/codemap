@@ -76,7 +76,7 @@ function fillFileMentions(
     const rows = mentions.slice(from, from + MENTIONS_PER_INSERT);
     db.run(
       `INSERT INTO temp.${TABLE}
-       SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3 FROM json_each(?)`,
+       SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, 0 FROM json_each(?)`,
       [JSON.stringify(rows)],
     );
   }

@@ -1,13 +1,13 @@
 //! What a list of unused things leaves out, because something may use it.
 
+use codemap_answers::Rows;
 use codemap_db::rusqlite::types::Value;
-use codemap_db::rusqlite::{self, Connection, params_from_iter};
+use codemap_db::rusqlite::{self, Connection};
 use codemap_text::js;
 use indexmap::IndexMap;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::has_rows;
 use crate::Question;
 use crate::tables::is_there;
 
@@ -28,16 +28,24 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 10] = [
+const REASONS: [(&str, &str); 12] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
-    ("called_on_unknown_object", "that an object may have of which nobody knows the class"),
+    (
+        "called_on_unknown_object",
+        "that a call names which leads nowhere, or an object of which nobody knows the class",
+    ),
+    ("default_export", "that are the default export of a file which nobody imports"),
+    ("handed_on", "whose whole module the code hands on"),
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
     ("named_in_text", "that a string or a config names"),
-    ("not_followed", "in a language whose names codemap doesn't follow"),
+    (
+        "not_followed",
+        "in a language, or behind a component file, whose names codemap doesn't follow",
+    ),
     ("passed_on", "that a file passes on to nobody"),
 ];
 
@@ -58,49 +66,95 @@ impl LeftOut {
     }
 }
 
-/// An import by a name that only the running program knows can load what a list
+/// A load of a name that only the running program knows can lead to what a list
 /// calls unused.
-pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Result<Option<String>> {
-    if question.value(SWITCH).is_none() || !is_there(db, "computed_names")? {
-        return Ok(None);
+pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Result<Vec<String>> {
+    const PYTHON: &str =
+        "SELECT file_path, line_start FROM temp.computed_names WHERE pattern IS NULL";
+    // Those that `module_object_uses` can follow are in it.
+    const SCRIPTS: &str = "
+        SELECT file_path, line_start FROM dynamic_imports
+        WHERE source_kind = 'expression' AND resolved_path IS NULL
+          AND file_path NOT IN (SELECT path FROM files WHERE language = 'python')
+          AND (file_path, line_start) NOT IN (
+            SELECT file_path, line_start FROM temp.module_object_uses
+          )";
+    let mut messages = Vec::new();
+    if question.value(SWITCH).is_none() {
+        return Ok(messages);
     }
-    let (count, first): (usize, Option<String>) = db.query_row(
-        "SELECT count(*), (
-           SELECT file_path || ':' || line_start FROM temp.computed_names
-           WHERE pattern IS NULL ORDER BY file_path, line_start LIMIT 1
-         ) FROM temp.computed_names WHERE pattern IS NULL",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(first.map(|first| {
-        let places = match count {
+    for (table, places, what) in [
+        ("computed_names", PYTHON, "a Python module by a name"),
+        ("module_object_uses", SCRIPTS, "a file by a path"),
+    ] {
+        if !is_there(db, table)? {
+            continue;
+        }
+        let sql = format!(
+            "SELECT file_path || ':' || line_start FROM ({places}) ORDER BY file_path, line_start"
+        );
+        let places = super::texts(db, &sql)?;
+        let Some(first) = places.first() else { continue };
+        let count = match places.len() {
             1 => "One place loads".to_owned(),
-            _ => format!("{} places load", js::with_commas(count)),
+            many => format!("{} places load", js::with_commas(many)),
         };
-        format!(
-            "{places} a Python module by a name that only the running program knows, the first one is {first}. What they load can be in this list."
-        )
-    }))
+        messages.push(format!(
+            "{count} {what} that only the running program knows, the first one is {first}. What they load can be in this list."
+        ));
+    }
+    Ok(messages)
 }
 
-pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<LeftOut>> {
+/// The rows of a list of unused things with all that is uncertain, unless
+/// somebody wants to see that.
+pub(crate) fn judged_rows(question: &Question, db: &Connection) -> rusqlite::Result<Option<Rows>> {
     let is_off = question.value(SWITCH) == Some(&Value::Integer(0));
-    if !is_off || !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
+    let Some(recipe) = question.recipe.filter(|recipe| is_off && !recipe.is_own) else {
+        return Ok(None);
+    };
+    if question.rows_sql.is_some() {
         return Ok(None);
     }
-    let params = question.recipe.map_or(&[][..], |recipe| recipe.params());
-    let all = params.iter().zip(question.values).map(|(param, value)| match &*param.name {
-        SWITCH => Value::Integer(1),
-        "row_limit" => Value::Integer(-1),
-        _ => value.clone(),
-    });
-    let sql = question.sql.trim_ascii_end().trim_end_matches(';');
-    let mut statement = db.prepare(&format!(
-        "SELECT why, count(*) FROM ({sql}) WHERE used <> 'no' GROUP BY why ORDER BY 2 DESC, 1"
-    ))?;
-    let why: IndexMap<String, usize> = statement
-        .query_map(params_from_iter(all), |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let count = why.values().sum();
-    Ok((count > 0).then_some(LeftOut { count, why, show_with: SHOW_WITH }))
+    let all =
+        recipe.params().iter().zip(question.values).map(|(param, value)| match &*param.name {
+            SWITCH => Value::Integer(1),
+            "row_limit" => Value::Integer(-1),
+            _ => value.clone(),
+        });
+    Rows::read(db, question.sql, &all.collect::<Vec<_>>()).map(Some)
+}
+
+fn column(rows: &Rows, name: &str) -> Option<usize> {
+    rows.columns.iter().position(|column| column == name)
+}
+
+pub(crate) fn is_certain(rows: &Rows) -> impl Fn(&Vec<Value>) -> bool + use<> {
+    let used = column(rows, "used");
+    move |row| used.is_none_or(|used| row[used] == Value::Text("no".to_owned()))
+}
+
+/// What the recipe gives without the uncertain ones.
+pub(crate) fn certain_rows(question: &Question, judged: &Rows) -> Rows {
+    let limit = match question.value("row_limit") {
+        Some(Value::Integer(limit)) => usize::try_from(*limit).unwrap_or(usize::MAX),
+        _ => usize::MAX,
+    };
+    let is_certain = is_certain(judged);
+    let rows = judged.rows.iter().filter(|row| is_certain(row)).take(limit).cloned().collect();
+    Rows { columns: judged.columns.clone(), rows }
+}
+
+pub(super) fn left_out(judged: &Rows) -> Option<LeftOut> {
+    let why = column(judged, "why")?;
+    let is_certain = is_certain(judged);
+    let mut counts: IndexMap<String, usize> = IndexMap::new();
+    for row in judged.rows.iter().filter(|row| !is_certain(row)) {
+        if let Value::Text(why) = &row[why] {
+            *counts.entry(why.clone()).or_default() += 1;
+        }
+    }
+    counts.sort_by(|a, count_a, b, count_b| count_b.cmp(count_a).then_with(|| a.cmp(b)));
+    let count = counts.values().sum();
+    (count > 0).then_some(LeftOut { count, why: counts, show_with: SHOW_WITH })
 }

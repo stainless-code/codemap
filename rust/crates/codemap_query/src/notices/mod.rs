@@ -5,8 +5,7 @@ mod copied_imports;
 mod cut;
 mod member_calls;
 mod missing;
-mod uncertain;
-mod unclear;
+pub(crate) mod uncertain;
 mod unfollowed;
 mod unread;
 mod unsafe_list;
@@ -80,12 +79,12 @@ impl Prepared<'_> {
     }
 
     fn find_notices(&self) -> Result<Notices, Problem> {
-        let Self { question, db, config, gaps } = self;
+        let Self { question, db, config, gaps, .. } = self;
         let missing = missing::find(question, db, config)?;
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
-            left_out: uncertain::left_out(question, db)?,
+            left_out: self.judged().map_err(Problem::Refused)?.and_then(uncertain::left_out),
             wrong_setting: None,
         };
         let is_empty = || Ok(self.rows()?.is_empty());
@@ -99,7 +98,6 @@ impl Prepared<'_> {
         let messages = &mut notices.messages;
         messages.extend(UnsafeLists::new(db, config).notices(question.recipe_id())?);
         messages.extend(unread::crowded_folder(question, db)?);
-        messages.extend(unclear::exports(question, db)?);
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);
         }
@@ -115,7 +113,7 @@ impl Prepared<'_> {
     /// How many rows the limits of the recipe left out. `rows` are those that
     /// were shown, if they are at hand.
     pub fn cut_notice(&self, rows: Option<&[Row]>) -> Option<String> {
-        cut::find(&self.question, self.db, rows)
+        cut::find(self, rows)
     }
 }
 
