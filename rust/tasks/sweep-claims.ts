@@ -180,7 +180,9 @@ export class Claims {
 
   #rows(recipe: string, param: string): Record<string, unknown>[] {
     const args = ["query", "--json", "--recipe", recipe, "--params", param];
-    return this.#ask(...args) as Record<string, unknown>[];
+    const rows = this.#ask(...args);
+    // The sweep itself reports a recipe that gives an error.
+    return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
   }
 
   #leadsNowhere(): string[] {

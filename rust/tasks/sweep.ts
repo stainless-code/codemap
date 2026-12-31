@@ -20,6 +20,9 @@ import {
 } from "./sweep-questions";
 import type { Question } from "./sweep-questions";
 import { STRANGE } from "./sweep-strange";
+import { TINY } from "./sweep-tiny";
+
+const MADE = { ...STRANGE, ...TINY };
 
 const USAGE = `usage: bun rust/tasks/sweep.ts <project>... [--out <folder>] [--seed <number>] [--without-typescript] [--only-twice]
 
@@ -27,13 +30,15 @@ Asks codemap hundreds of questions about projects that it doesn't know, one
 project after the other: every recipe, random names and files, from a folder
 inside, and all of it again after an edit. It reports each crash, each question
 over 2 s, more than 2 GB of memory, an updated index that differs from a new
-one, each "nobody uses it" that the text of the code contradicts, each question that
-updates the index although nothing changed since the one before, and each answer
-with another exit code or number of rows than in the TypeScript version.
+one, each "nobody uses it" that the text of the code contradicts, each question
+that updates the index although nothing changed since the one before, each recipe
+that gives an error, and each answer with another exit code or number of rows
+than in the TypeScript version.
 --only-twice asks one question twice, before and after an edit, and nothing else.
 
 A project is a folder, a repository on GitHub such as sindresorhus/ky, or one of
-the made ones: ${Object.keys(STRANGE).join(", ")}, or "made" for all of them. A
+the made ones: ${Object.keys(MADE).join(", ")}.
+"made" stands for all of them, "tiny" for those with up to five files. A
 repository is cloned and deleted afterwards. A folder is copied, and never
 changed. Nothing of a project is run, and its own settings of codemap are left
 out, because they can be code.
@@ -232,6 +237,11 @@ function problemsOf(call: Call): [kind: string, text: string][] {
   if (crashed) {
     found.push(["crash", `exit ${is.code}: ${is.err.slice(-600)}`]);
   }
+  // Each recipe is asked with what it needs, so it has no reason to refuse.
+  const isOfRecipe = call.args[0] === "apply" || call.args.includes("--recipe");
+  if (!crashed && isOfRecipe && is.out.startsWith('{"error"')) {
+    found.push(["a recipe fails", is.out.slice(0, 600)]);
+  }
   if (!isAfterChange && is.indexed !== undefined) {
     found.push(["indexes again", is.indexed]);
   }
@@ -269,7 +279,7 @@ function run(command: string, args: string[], cwd?: string) {
 
 /** Puts the project into the folder. Gives why, if that doesn't work. */
 function fetchProject(name: string, folder: string): string | undefined {
-  const make = STRANGE[name];
+  const make = MADE[name];
   if (make !== undefined) {
     mkdirSync(folder);
     make(folder);
@@ -364,7 +374,7 @@ async function sweep(
     const questions = onlyTwice
       ? [askAmount(), askAmount()]
       : questionsAbout(project, ours, seed);
-    if (name in STRANGE) {
+    if (name in MADE) {
       calls.push(...(await askAll("odd", oddQuestions(), ours, other)));
     }
     calls.push(...(await askAll("asked", questions, ours, other)));
@@ -452,7 +462,8 @@ while (args.length > 0) {
   else if (arg === "--seed") options.seed = Number(args.shift());
   else if (arg === "--without-typescript") options.old = false;
   else if (arg === "--only-twice") options.onlyTwice = true;
-  else if (arg === "made") names.push(...Object.keys(STRANGE));
+  else if (arg === "made") names.push(...Object.keys(MADE));
+  else if (arg === "tiny") names.push(...Object.keys(TINY));
   else names.push(arg);
 }
 if (names.length === 0 || names.some((name) => name.startsWith("-"))) {
