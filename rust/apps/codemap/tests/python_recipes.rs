@@ -56,7 +56,7 @@ const ANSWERS: &[(&str, &[&str], &[&str])] = &[
     ("public-api --params entry=shop/__init__.py", &["name", "file_path"], &["Item shop/models.py", "total shop/prices.py"]),
     ("rule-violations", &["file_path", "matched_via"], &["shop/models.py import"]),
     ("tests-by-file", &["file_path"], &["tests/test_shop.py"]),
-    ("type-ancestors --params symbol_name=Order", &["ancestor_name"], &["Item", "Base"]),
+    ("type-ancestors --params symbol_name=Order", &["ancestor_name"], &["Item", "Base", "Protocol"]),
     ("type-descendants --params symbol_name=Base", &["descendant_name"], &["Item", "Order"]),
 ];
 

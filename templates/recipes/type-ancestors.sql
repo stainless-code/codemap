@@ -106,6 +106,23 @@ direct_implements AS (
     ON rb.child_name = ss.name
     AND rb.child_file_path = ss.file_path
     AND rb.relation = 'implements'
+),
+-- A base from a library or of the language, where the way ends.
+outside AS (
+  SELECT DISTINCT
+    n.depth + 1 AS depth,
+    COALESCE(th.base_qualified_name, th.base_simple_name) AS ancestor_name,
+    th.relation
+  FROM (
+    SELECT 0 AS depth, name, file_path FROM start_symbols
+    UNION ALL
+    SELECT depth, ancestor_name, ancestor_file_path FROM ancestors
+  ) n
+  CROSS JOIN params p
+  JOIN type_heritage th ON th.child_file_path = n.file_path AND th.child_name = n.name
+  WHERE th.resolution_kind IN ('unresolved', 'qualified-unresolved')
+    AND th.base_qualified_name IS NOT '(expression)'
+    AND (n.depth = 0 OR th.relation = 'extends' AND n.depth < p.max_depth)
 )
 SELECT
   depth,
@@ -124,4 +141,7 @@ SELECT
   ancestor_line_start,
   relation
 FROM direct_implements
+UNION ALL
+SELECT depth, ancestor_name, NULL, NULL, NULL, relation
+FROM outside
 ORDER BY depth ASC, relation ASC, ancestor_name ASC, ancestor_file_path ASC;

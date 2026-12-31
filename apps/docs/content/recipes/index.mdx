@@ -97,9 +97,10 @@ codemap query --recipe find-import-sites --params imported_name=ProductCard
 ```
 
 ```json
-{ "file_path": "src/consumer.ts", "source": "~/components/shop", "line": 3,
- "column_start": 20, "column_end": 31, "imported_name": "ProductCard",
- "local_name": "ProductCard", "kind": "named", "is_type_only": 0 }
+{ "file_path": "src/consumer.ts", "source": "~/components/shop",
+ "line_start": 3, "column_start": 20, "column_end": 31,
+ "imported_name": "ProductCard", "local_name": "ProductCard",
+ "kind": "named", "is_type_only": 0 }
 ```
 
 | Parameter | Meaning |
@@ -410,8 +411,8 @@ codemap query --recipe rule-violations --params kind=boundary
 ```
 
 ```json
-{ "file_path": "src/components/shop/ApiBridge.tsx", "line": 1,
- "line_start": 1, "rule_name": "ui-no-api", "kind": "boundary",
+{ "file_path": "src/components/shop/ApiBridge.tsx", "line_start": 1,
+ "rule_name": "ui-no-api", "kind": "boundary",
  "matched_value": "src/api/client.ts", "matched_via": "import",
  "message": "src/components/** must not import src/api/**",
  "reason": "boundary_deny_match",
@@ -580,8 +581,8 @@ codemap query --recipe find-decorator-usage
 
 ```json
 { "file_path": "src/api/decorated.ts", "target_kind": "class",
- "name": "sealed", "line": 3, "column_start": 0, "target_name": "ApiCache",
- "args_text": null }
+ "name": "sealed", "line_start": 3, "column_start": 0,
+ "target_name": "ApiCache", "args_text": null }
 ```
 
 | Parameter | Meaning |

@@ -11,6 +11,7 @@ mod unmeasured;
 mod unread;
 mod unsafe_list;
 mod untied;
+mod wrong_names;
 mod wrong_paths;
 
 use codemap_answers::Row;
@@ -94,6 +95,15 @@ impl Prepared<'_> {
             if missing.is_blind && notices.not_measured.is_none() {
                 notices.not_measured = Some(missing.message.clone());
                 notices.wrong_setting = Some(setting);
+            }
+            notices.messages.push(missing.message);
+        }
+        if notices.wrong_setting.is_none()
+            && let Some(missing) = wrong_names::find(question, db, is_empty)?
+        {
+            if missing.is_blind && notices.not_measured.is_none() {
+                notices.not_measured = Some(missing.message.clone());
+                notices.wrong_setting = Some("params");
             }
             notices.messages.push(missing.message);
         }
