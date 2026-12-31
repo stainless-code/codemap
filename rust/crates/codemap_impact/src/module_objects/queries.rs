@@ -53,6 +53,11 @@ fn taken_by_step(step: u32) -> String {
     )
 }
 
+/// A line and a column in one number. A load without a column comes first in its line.
+fn place(row: &str, column: &str) -> String {
+    format!("(({row}.line_start << 32) + COALESCE({row}.{column}, 0))")
+}
+
 /// Under which paths the wanted symbols can be reached, from which modules.
 pub(super) static PATHS: LazyLock<String> = LazyLock::new(|| {
     let exported_as_namespace = format!(
@@ -101,6 +106,10 @@ fn locals(loads_read: &str) -> String {
         is_unclear = IS_UNCLEAR,
         test_load_names = TEST_LOAD_NAMES,
         loads_default = LOADS_DEFAULT,
+        place_of_import = place("d", "column_start"),
+        place_of_load = place("l", "column_start"),
+        place_of_param = place("p", "name_column_start"),
+        place_of_write = place("w", "column_start"),
     )
 }
 
