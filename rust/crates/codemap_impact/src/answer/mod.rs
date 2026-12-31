@@ -14,6 +14,7 @@ mod unfollowed;
 
 use std::cmp::Reverse;
 
+use codemap_mentions::note_about_builds;
 use codemap_modules::load_patterns::PatternLoads;
 use codemap_project::Config;
 use codemap_text::locale_compare;
@@ -284,7 +285,7 @@ fn answer(
     };
     let mut doubts = match &mut callers {
         Some(callers) => check_with_gaps(db, project, &walk, &rows, callers, found)?,
-        None => check_importers(db, project, &walk, is_indexed, found.gaps)?,
+        None => check_importers(db, project, &walk, &rows, is_indexed, found.gaps)?,
     };
 
     let mut uses = std::mem::take(&mut doubts.uses);
@@ -707,6 +708,7 @@ fn check_importers(
     db: &Connection,
     project: Option<&Config>,
     walk: &WalkedImpact,
+    rows: &[WalkedNode],
     is_indexed: bool,
     gaps: Vec<String>,
 ) -> rusqlite::Result<Doubts> {
@@ -720,6 +722,10 @@ fn check_importers(
         None => None,
     };
     let mut notes = gaps;
+    if let Some(project) = project.filter(|_| walk.target.kind == Kind::File && !rows.is_empty()) {
+        let linked = rows.iter().map(|row| &*row.file_path);
+        notes.extend(note_about_builds(project, std::iter::once(&*walk.target.name).chain(linked)));
+    }
     notes.extend(open.as_ref().map(ToString::to_string));
     if let Some(coverage) = coverage.filter(|coverage| coverage.unresolved > 0) {
         let imports = coverage.unresolved;
