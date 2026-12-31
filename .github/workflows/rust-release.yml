@@ -1,0 +1,20 @@
+# The button for a preview of the Rust version. GitHub shows it only for a workflow on
+# `main`, but runs the file of the branch that is chosen there. The real one is on
+# `feat/any-codebase` and replaces this one with the switch.
+name: Rust release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wrong-branch:
+    name: Choose the other branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say which one
+        run: |
+          echo "::error::Nothing was built or published. Under 'Use workflow from', choose feat/any-codebase."
+          exit 1

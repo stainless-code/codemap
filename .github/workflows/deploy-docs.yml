@@ -31,7 +31,7 @@ jobs:
     name: 🚀 Build & Deploy docs (FTP)
     if: >
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'release' ||
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
       (github.event_name == 'pull_request' &&
        github.event.pull_request.merged == true &&
        contains(github.event.pull_request.labels.*.name, 'docs')) ||
@@ -53,12 +53,13 @@ jobs:
 
       # Release runs on every main push; deploy only when its head shipped
       # a release (any tag present: every tag in these repos is a
-      # changesets release tag). Skips green, no red noise.
+      # changesets release tag, or that of a preview such as 0.19.0-next.0,
+      # which leaves the docs alone). Skips green, no red noise.
       - name: Require release tag on head
         id: gate
         if: github.event_name == 'workflow_run'
         run: |
-          if git tag --points-at HEAD | grep -q .; then
+          if git tag --points-at HEAD | grep -qv -- '-next\.'; then
             echo "release=true" >> "$GITHUB_OUTPUT"
           else
             echo "release=false" >> "$GITHUB_OUTPUT"
