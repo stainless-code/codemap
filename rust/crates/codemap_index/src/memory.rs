@@ -2,7 +2,7 @@
 //! compare times. See "A question to a server" in `README.md`.
 
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Problem;
 use crate::hand_over::HandOver;
+use crate::inspect::OfGit;
 use crate::on_disk;
 use crate::open::{Need, open};
 use crate::read::modified;
@@ -135,8 +136,7 @@ pub(crate) struct UpToDate {
     pub(crate) commit: String,
     /// Whether that includes the churn.
     pub(crate) churn: bool,
-    /// Folders in which Git lists nothing
-    pub(crate) closed: Vec<String>,
+    pub(crate) git: OfGit,
 }
 
 /// All settings, but not when somebody has read them.
@@ -226,13 +226,13 @@ impl Memory {
         }
         let before = Before::now(config);
         let (seen, notes) = noting(|| look(known.as_deref()));
-        let Some(Seen { db, commit, closed }) = seen? else {
+        let Some(Seen { db, commit, git }) = seen? else {
             last.found = found(need.churn, false);
             return Ok(None);
         };
         // A damaged index is for whoever reads it to notice.
         let moment = Index::of(&db).ok().and_then(|index| {
-            let seen = UpToDate { index, commit: commit.clone(), churn: need.churn, closed };
+            let seen = UpToDate { index, commit: commit.clone(), churn: need.churn, git };
             before.remember(notes, seen, config).map(Arc::new)
         });
         if let Some(moment) = &moment {
@@ -274,7 +274,7 @@ impl Memory {
 pub(crate) struct Seen {
     pub(crate) db: Connection,
     pub(crate) commit: String,
-    pub(crate) closed: Vec<String>,
+    pub(crate) git: OfGit,
 }
 
 impl Moment {
@@ -297,9 +297,14 @@ impl Moment {
     /// folders now, one that nobody has read may count.
     pub(crate) fn folders(&self, config: &Config, closed: &[String]) -> Option<Folders<'_>> {
         let is_usable = !self.places.has_left_out()
-            && self.seen.closed == closed
+            && self.seen.git.closed == closed
             && self.config == settings_text(config);
         is_usable.then(|| self.places.folders())
+    }
+
+    /// The files that Git would name for its settings now, too.
+    pub(crate) fn settings_of_git(&self) -> Option<&[PathBuf]> {
+        self.seen.git.settings.as_deref().filter(|files| self.places.are_same(files))
     }
 
     /// The index, if it is as it was. Whether the files are, `places` says.

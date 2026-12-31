@@ -9,7 +9,7 @@ use codemap_disk::{Notes, noting};
 use codemap_project::{Config, GitTree, look_at_folders};
 use serde::{Deserialize, Serialize};
 
-use crate::inspect::{State, closed_in, inspect_with};
+use crate::inspect::{OfGit, State, inspect_with};
 use crate::memory::{Before, Index, Moment, UpToDate, is_possible_here};
 use crate::{on_disk, settings};
 
@@ -63,7 +63,7 @@ struct Noted {
 #[derive(Debug)]
 enum Then {
     /// Nothing to do
-    Current { commit: String, closed: Vec<String> },
+    Current { commit: String, git: OfGit },
     /// Something to do. Another thread opens all folders once more meanwhile.
     Behind { tree: GitTree, folders: JoinHandle<Notes> },
     /// It needs a new index, Git hasn't said enough, or nobody wants to know.
@@ -88,49 +88,48 @@ impl Looks {
         self.purpose == Purpose::NextCommand
     }
 
-    /// `config` is the one of [`settings::with_stored`]. Gives also the folders in which
-    /// Git lists nothing.
+    /// `config` is the one of [`settings::with_stored`]. Gives also what a
+    /// later look can go by.
     pub(crate) fn inspect(
         &mut self,
         db: &Connection,
         config: &Config,
         needs_churn: bool,
-    ) -> rusqlite::Result<(State, Vec<String>)> {
+    ) -> rusqlite::Result<(State, OfGit)> {
         let earlier = self.earlier.as_ref();
         let look = || inspect_with(db, config, needs_churn, None, earlier);
-        let closed_in = |tree: &Option<GitTree>| closed_in(tree.as_ref()).map(<[_]>::to_vec);
         if self.purpose == Purpose::Nobody {
             let (state, tree) = look()?;
-            return Ok((state, closed_in(&tree).unwrap_or_default()));
+            return Ok((state, OfGit::from(tree.as_ref())));
         }
         let before = Before::now(config);
         let (seen, notes) = noting(look);
         let (state, tree) = seen?;
-        let closed = closed_in(&tree);
+        let git = OfGit::from(tree.as_ref());
         let then = match (&state, tree) {
             (State::Current { commit }, _) => {
-                Then::Current { commit: commit.clone(), closed: closed.clone().unwrap_or_default() }
+                Then::Current { commit: commit.clone(), git: git.clone() }
             }
             (State::Behind(_), Some(tree))
                 if self.purpose == Purpose::Server && tree.closed.is_some() =>
             {
-                let (config, closed) = (config.clone(), tree.closed.clone().unwrap_or_default());
+                let (config, closed) = (config.clone(), git.closed.clone());
                 let look = move || noting(|| look_at_folders(&config, &closed, None)).1;
                 Then::Behind { tree, folders: thread::spawn(look) }
             }
             _ => Then::Unknown,
         };
         self.last = Some(Noted { before, notes, then });
-        Ok((state, closed.unwrap_or_default()))
+        Ok((state, git))
     }
 
     /// Writes down what the last look depended on, if it found nothing to do. `db` is
     /// the index that it has seen.
     pub(crate) fn keep(self, db: &Connection, config: &Config, needs_churn: bool) {
-        if let Some(Noted { before, notes, then: Then::Current { commit, closed } }) = self.last
+        if let Some(Noted { before, notes, then: Then::Current { commit, git } }) = self.last
             && let Ok(index) = Index::of(db)
         {
-            let seen = UpToDate { index, commit, churn: needs_churn, closed };
+            let seen = UpToDate { index, commit, churn: needs_churn, git };
             if let Some(moment) = before.remember(notes, seen, config) {
                 on_disk::save(config, &moment);
             }
@@ -150,8 +149,8 @@ impl Looks {
         needs_churn: bool,
     ) -> Option<HandOver> {
         let Noted { before, mut notes, then } = self.last?;
-        let (commit, closed) = match then {
-            Then::Current { commit, closed } => (commit, closed),
+        let (commit, git) = match then {
+            Then::Current { commit, git } => (commit, git),
             Then::Behind { tree, folders } => {
                 let config = settings::with_stored(db, config);
                 let look = || inspect_with(db, &config, needs_churn, Some(tree), None);
@@ -159,11 +158,11 @@ impl Looks {
                 let (State::Current { commit }, tree) = seen.ok()? else { return None };
                 notes.add(later);
                 notes.add(folders.join().ok()?);
-                (commit, tree?.closed?)
+                (commit, OfGit::from(tree.as_ref()))
             }
             Then::Unknown => return None,
         };
-        let seen = UpToDate { index: Index::of(db).ok()?, commit, churn: needs_churn, closed };
+        let seen = UpToDate { index: Index::of(db).ok()?, commit, churn: needs_churn, git };
         Some(HandOver { version: VERSION.to_owned(), before, notes, seen })
     }
 }
@@ -187,7 +186,7 @@ mod tests {
             version: version.to_owned(),
             before: Before::now(&config),
             notes: Notes::default(),
-            seen: UpToDate { index, commit: String::new(), churn: true, closed: Vec::new() },
+            seen: UpToDate { index, commit: String::new(), churn: true, git: OfGit::default() },
         };
         serde_json::to_string(&handed).unwrap()
     }

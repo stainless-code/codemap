@@ -180,6 +180,7 @@ mod tests {
     use codemap_disk::{Clock, noting, symlink_metadata};
 
     use super::*;
+    use crate::inspect::OfGit;
     use crate::memory::Index;
 
     /// Of each length, and with each byte changed.
@@ -207,7 +208,7 @@ mod tests {
                 index: Index::of(&db).unwrap(),
                 commit: "c".to_owned(),
                 churn: true,
-                closed: vec!["dist/".to_owned()],
+                git: OfGit { closed: vec!["dist/".to_owned()], settings: None },
             },
             names_in_state_dir: Vec::new(),
         };

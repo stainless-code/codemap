@@ -13,7 +13,7 @@ use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::hand_over::{HandOver, Looks};
 use crate::imports_only::read_imports_until;
-use crate::inspect::{State, closed_in, inspect_with};
+use crate::inspect::{OfGit, State, inspect_with};
 use crate::memory::{self, Current, Memory, Moment};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
@@ -195,13 +195,13 @@ pub fn open_if_current(
     let look = |earlier: Option<&Moment>| {
         let seen = match Seen::look(config, |db, config| {
             let (state, tree) = inspect_with(db, config, need.churn, None, earlier)?;
-            Ok((state, closed_in(tree.as_ref()).unwrap_or_default().to_vec()))
+            Ok((state, OfGit::from(tree.as_ref())))
         }) {
             Err(error) if can_replace(config, &error) => None,
             seen => seen?,
         };
-        Ok(seen.and_then(|Seen { state, db, closed }| match state {
-            State::Current { commit } => Some(memory::Seen { db, commit, closed }),
+        Ok(seen.and_then(|Seen { state, db, git }| match state {
+            State::Current { commit } => Some(memory::Seen { db, commit, git }),
             State::Behind(_) | State::Unusable => None,
         }))
     };
@@ -233,7 +233,7 @@ pub fn count_files(database: &Path) -> usize {
 struct Seen {
     state: State,
     db: Connection,
-    closed: Vec<String>,
+    git: OfGit,
 }
 
 impl Seen {
@@ -244,7 +244,7 @@ impl Seen {
 
     fn look(
         config: &Config,
-        inspect: impl FnOnce(&Connection, &Config) -> rusqlite::Result<(State, Vec<String>)>,
+        inspect: impl FnOnce(&Connection, &Config) -> rusqlite::Result<(State, OfGit)>,
     ) -> rusqlite::Result<Option<Self>> {
         if !config.database.exists() {
             return Ok(None);
@@ -253,8 +253,8 @@ impl Seen {
         if !is_complete(&db)? {
             return Ok(None);
         }
-        let (state, closed) = inspect(&db, &settings::with_stored(&db, config))?;
-        Ok(Some(Self { state, db, closed }))
+        let (state, git) = inspect(&db, &settings::with_stored(&db, config))?;
+        Ok(Some(Self { state, db, git }))
     }
 
     /// Every run leaves its time in `meta`.

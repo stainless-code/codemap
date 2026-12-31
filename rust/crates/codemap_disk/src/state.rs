@@ -250,6 +250,18 @@ impl Remembered {
         places.filter(|(_, is_same)| !is_same).map(|((path, _), _)| &**path).collect()
     }
 
+    /// Whether these are as they were. Not if nobody has looked at one.
+    pub fn are_same(&self, paths: &[PathBuf]) -> bool {
+        paths.iter().all(|path| {
+            self.find(path).is_some_and(|place| Place::now(path, place.has_names) == *place)
+        })
+    }
+
+    fn find(&self, path: &Path) -> Option<&Place> {
+        let found = self.places.binary_search_by(|(other, _)| (**other).cmp(path));
+        found.ok().map(|at| &self.places[at].1)
+    }
+
     /// The folders whose names somebody has read, each with the folders in it that are
     /// here as well.
     pub fn folders(&self) -> Folders<'_> {
@@ -302,9 +314,7 @@ impl Folders<'_> {
 
     /// Whether something was there, if somebody has asked.
     pub fn has(&self, path: &Path) -> bool {
-        let places = &self.all.places;
-        let found = places.binary_search_by(|(other, _)| (**other).cmp(path));
-        found.is_ok_and(|at| places[at].1.own.is_some())
+        self.all.find(path).is_some_and(|place| place.own.is_some())
     }
 }
 
