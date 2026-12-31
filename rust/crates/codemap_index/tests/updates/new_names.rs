@@ -223,9 +223,9 @@ fn a_name_that_becomes_a_folder_of_the_project() {
         project.run(Way::Update);
         for is_there in [true, false, true] {
             if is_there {
-                project.write(decides, text)
+                project.write(decides, text);
             } else {
-                project.remove(decides)
+                project.remove(decides);
             }
             project.run(Way::Update);
             project.assert_is_like_new(&format!("{decides}: {is_there}"));

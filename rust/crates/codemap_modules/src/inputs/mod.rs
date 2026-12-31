@@ -146,7 +146,7 @@ impl ResolverInputs {
             let manifests: Vec<String> = paths.iter().filter(is_manifest).cloned().collect();
             for path in &manifests {
                 let text = codemap_disk::read(&root.join(path)).unwrap_or_default();
-                let counts = (language.what_counts)(name_of(path), &String::from_utf8_lossy(&text));
+                let counts = (language.what_counts)(path, &String::from_utf8_lossy(&text));
                 hashes.insert(path.clone(), Some(hash(&counts)));
             }
             manifests_of.insert(language.name, manifests);
@@ -217,11 +217,12 @@ pub fn find_manifests_of(project: &Project, language: &Language) -> Vec<String> 
 }
 
 /// Whether a file counts because of its name alone, whatever a project includes.
-pub fn is_read_by_name(name: &str) -> bool {
+pub fn is_read_by_name(path: &str) -> bool {
+    let name = name_of(path);
     [MANIFEST, TSCONFIG, "pnpm-workspace.yaml"].contains(&name)
         || LOCKFILES.contains(&name)
         || is_deno_config(name)
-        || LANGUAGES.iter().any(|language| (language.is_manifest)(name))
+        || LANGUAGES.iter().any(|language| (language.is_manifest)(path))
 }
 
 /// The versions of all packages, as an install found them.

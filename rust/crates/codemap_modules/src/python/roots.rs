@@ -30,8 +30,8 @@ struct Layout {
 }
 
 /// The part of a manifest that decides where imports lead, as a text to compare.
-pub(crate) fn layout_as_text(name: &str, text: &str) -> String {
-    format!("{:?}", layout_of(name, text))
+pub(crate) fn layout_as_text(path: &str, text: &str) -> String {
+    format!("{:?}", layout_of(name_of(path), text))
 }
 
 impl Roots {
