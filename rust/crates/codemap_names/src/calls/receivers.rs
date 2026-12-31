@@ -15,7 +15,12 @@ pub(super) struct Receivers<'a> {
     pub(super) members: ClassMembers<'a>,
     known_key: Statement<'a>,
     being_followed: FxHashSet<i64>,
+    /// How many properties of objects wait for the value of another one.
+    open_properties: u32,
 }
+
+/// `const api = { save: api.save }` leads to itself, and has to end.
+const MAX_OPEN_PROPERTIES: u32 = 64;
 
 /// A call `….name()` or `…[key]()`.
 pub(super) struct MemberCall<'a> {
@@ -138,6 +143,7 @@ impl<'a> Receivers<'a> {
             members: ClassMembers::new(db, index, texts)?,
             known_key: db.prepare(&format!("SELECT {KNOWN_KEY} FROM calls c WHERE c.id = ?"))?,
             being_followed: FxHashSet::default(),
+            open_properties: 0,
         })
     }
 
@@ -562,10 +568,15 @@ impl<'a> Receivers<'a> {
                 self.object_of(meaning)
             }
             ObjectKind::Literal { properties, place } => {
-                match self.members.value_types.property(*properties, name) {
-                    Some(id) => self.evaluate(id, place),
-                    None => Ok(None),
-                }
+                let property = self.members.value_types.property(*properties, name);
+                let Some(id) = property.filter(|_| self.open_properties < MAX_OPEN_PROPERTIES)
+                else {
+                    return Ok(None);
+                };
+                self.open_properties += 1;
+                let value = self.evaluate(id, place);
+                self.open_properties -= 1;
+                value
             }
             ObjectKind::Function { .. } | ObjectKind::Promise(_) => Ok(None),
         }

@@ -141,3 +141,122 @@ fn a_file_that_nobody_may_read_is_read_as_soon_as_one_may() {
     assert!(!run.contains("could not be read"), "{run}");
     assert_eq!(query(root, "SELECT name FROM symbols"), "[{\"name\":\"secret\"}]");
 }
+
+/// Hardly any of this runs, but each of it can stand there for a moment while
+/// somebody types. One circle without an end would be the end of the whole index.
+#[test]
+fn javascript_that_leads_to_itself_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let in_js = [
+        "const a = () => a; a()();",
+        "const a = b; const b = a; a.x();",
+        "const a = b.y(); const b = a.y(); a.x();",
+        "const a = a.a.a; a.x();",
+        "const { a } = a; a.x();",
+        "const a = [a][0]; a.x();",
+        "const a = await a; a.x();",
+        "var api = { save: api.save, load() { return this.load(); } }; api.save(); api.load();",
+        "const a = { x: b.x }; const b = { x: a.x }; a.x(); b.x.x();",
+        "const a = { get x() { return a.x; } }; a.x();",
+        "const a = { x: { y: a.x } }; a.x.y.y();",
+        "const a = { x: make(a.x) }; const make = (one) => one; a.x();",
+        "function make() { return make; } make()()();",
+        "function make() { return { make: make().make }; } make().make();",
+        "class A extends A { x = new A().x; } new A().x();",
+        "class A extends B {} class B extends A { x = this.x; } new A().x();",
+        "import * as own from './js16'; export * from './js16'; own.own.own.x();",
+        "module.exports = module.exports; module.exports.x();",
+    ];
+    let in_ts = [
+        "type T = T; let a: T; a.x();",
+        "type T = U; type U = T; let a: T; a.x();",
+        "type T = T['x']; let a: T; a.x();",
+        "type T = { x: T['x'] }; let a: T; a.x();",
+        "interface I extends I {} let a: I; a.x();",
+        "const a: T = a; type T = typeof a; a.x();",
+        "type T = Omit<T, 'x'>; let a: T; a.x();",
+    ];
+    for (number, code) in in_js.iter().enumerate() {
+        fs::write(root.join(format!("js{number}.js")), code).unwrap();
+    }
+    for (number, code) in in_ts.iter().enumerate() {
+        fs::write(root.join(format!("ts{number}.ts")), code).unwrap();
+    }
+    fs::write(
+        root.join("Own.vue"),
+        "<script setup>\nimport Own from './Own.vue';\nconst p = defineProps(p), a = { x: a.x };\n</script>\n<template><Own :a=\"a.x()\" /></template>\n",
+    )
+    .unwrap();
+    questions_end(root);
+}
+
+#[test]
+fn code_of_other_languages_that_leads_to_itself_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let in_python = [
+        "from py0 import *\nimport py0\npy0.py0.x()",
+        "class A(A): pass\nA().x()",
+        "class A(B): pass\nclass B(A):\n    def y(self): super().x(); self.x()",
+        "a = b\nb = a\na.x()",
+        "def f(a: f) -> f: return f(a).x\nf(f).x()",
+        "class A:\n    own = own\n    def __init__(self): self.a = self.a; self.a.x()",
+    ];
+    for (number, code) in in_python.iter().enumerate() {
+        fs::write(root.join(format!("py{number}.py")), code).unwrap();
+    }
+    let in_go = [
+        "type A A\nfunc f(a A) { a.x() }",
+        "type A = B\ntype B = A\nfunc f(a A) { a.x() }",
+        "type A struct { *A; B }\ntype B struct { A }\nfunc f(a A) { a.x() }",
+        "type A interface { A }\nfunc f(a A) { a.x() }",
+        "type A map[string]A\nfunc f(a A) { a[\"a\"][\"b\"].x() }",
+        "var a = a.y()\nfunc f() { a.x() }",
+        "var a = b\nvar b = a\nfunc f() { a.x() }",
+        "var a = b.y().z\nvar b = a.y().z\nfunc f() { a.x() }",
+        "func a() A { return a().a() }",
+    ];
+    fs::write(root.join("go.mod"), "module own\n").unwrap();
+    for (number, code) in in_go.iter().enumerate() {
+        fs::create_dir(root.join(format!("go{number}"))).unwrap();
+        let code = format!("package own\n{code}\n");
+        fs::write(root.join(format!("go{number}/own.go")), code).unwrap();
+    }
+    fs::write(root.join("Cargo.toml"), "[package]\nname = \"own\"\n[lib]\npath = \"lib.rs\"\n")
+        .unwrap();
+    fs::write(
+        root.join("lib.rs"),
+        "pub use self::A as A; type T = T; type U = V; type V = U; struct S(S); static X: T = X;
+        impl std::ops::Deref for S { type Target = S; fn deref(&self) -> &S { self } }
+        trait R: R { type O; fn own(&self) -> Self::O; }
+        fn f(s: S, t: T, u: U) { s.x(); t.x(); u.x(); X.x(); let a = a.y(); a.x(); f().x(); }
+        mod inside { pub use super::*; pub use super::inside; }
+        macro_rules! m { () => { m!() } } m!();",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Own.java"),
+        "class A extends B { A a = a.a; } class B extends A { void f() { x(); a.x(); var b = b.y(); b.x(); } }
+        interface I extends I { I own(); } class C<T extends T> { T t; void f() { t.x(); } }",
+    )
+    .unwrap();
+    let settings = r#"{ "python": true, "go": true, "rust": true, "moreLanguages": true }"#;
+    fs::create_dir(root.join(".codemap")).unwrap();
+    fs::write(root.join(".codemap/config.json"), settings).unwrap();
+    questions_end(root);
+    let of_go = query(root, "SELECT count(*) AS n FROM files WHERE path LIKE '%.go'");
+    assert_eq!(of_go, "[{\"n\":9}]");
+}
+
+/// A new index, and the questions that follow the same circles.
+fn questions_end(root: &Path) {
+    codemap(root, &["--full"]);
+    for name in ["a", "A", "x", "make"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_codemap"))
+            .args(["--root", root.to_str().unwrap(), "impact", name])
+            .output()
+            .unwrap();
+        assert!(output.status.code().is_some(), "{name}: {output:?}");
+    }
+}

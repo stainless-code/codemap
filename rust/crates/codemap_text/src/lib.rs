@@ -25,7 +25,7 @@ pub use near::{did_you_mean, near_pattern};
 pub use python::{OutsideBase, PLAIN_DECORATORS, PYTHON_BUILTINS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};
 pub use scripts::{
-    DENO_CONFIGS, has_go_ending, has_python_ending, is_deno_config, is_go_manifest,
+    DENO_CONFIGS, VITE_CONFIGS, has_go_ending, has_python_ending, is_deno_config, is_go_manifest,
     is_python_manifest, is_python_settings, runs_python,
 };
 

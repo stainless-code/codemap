@@ -25,6 +25,7 @@ use super::open_aliases::OpenAliases;
 use super::package_updates::{UnreadLockfile, find_package_updates};
 use super::packages::find_changed_packages;
 use super::positions::{Measure, Positions};
+use super::still_called::{StillCalled, find_still_called};
 use super::unread::Unread;
 use super::uses::{FoundUses, Used, find_uses};
 use super::{
@@ -44,6 +45,9 @@ pub struct ChangeFacts {
     pub changed_settings: Option<Vec<String>>,
     pub package_names: Vec<PackageNames>,
     pub removed_exports_in_use: Vec<RemovedExport>,
+    /// Only in Python.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub still_called: Vec<StillCalled>,
     pub import_cycles: Vec<ImportCycle>,
     pub grown_cycles: Vec<GrownCycle>,
     pub declared_packages: Vec<ChangedPackage>,
@@ -244,6 +248,7 @@ pub(super) fn describe_change(
         changed_settings: settings.changed,
         package_names: compare_package_names(before.db, now.db)?,
         removed_exports_in_use: removed_in_use,
+        still_called: find_still_called(&now, &changes)?,
         import_cycles,
         grown_cycles,
         lost_last_use: find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?,

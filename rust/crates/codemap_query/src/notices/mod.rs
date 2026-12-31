@@ -22,6 +22,7 @@ use codemap_answers::Row;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_edits::rename_refusal;
 use codemap_impact::Problem;
+use codemap_mentions::note_about_builds;
 
 use crate::Prepared;
 use crate::tables::views;
@@ -127,6 +128,13 @@ impl Prepared<'_> {
         messages.extend(in_components::find(question, db, config)?);
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(open_importers::find(question, db, config)?);
+        if question.bundled_id() == "type-descendants" {
+            let rows = self.rows().map_err(Problem::Refused)?.into_objects();
+            let listed = rows.iter().filter_map(|row| row.get("descendant_file_path")?.as_str());
+            let own = question.text("file_path");
+            let builds = note_about_builds(config, std::iter::once(own).chain(listed));
+            messages.extend(builds.filter(|_| !rows.is_empty()));
+        }
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
         if let Some(judged) = self.judged().map_err(Problem::Refused)? {

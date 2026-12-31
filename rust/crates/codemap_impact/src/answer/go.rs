@@ -1,14 +1,15 @@
 //! Methods of Go that code of others calls, because their type fits an interface there.
 
-use codemap_mentions::find_methods_by_name;
+use codemap_mentions::{find_methods_by_name, note_about_builds};
 use codemap_project::Config;
 use rusqlite::Connection;
 
+use super::groups::{Group, group_of};
 use crate::Problem;
 use crate::place::Place;
 use crate::sql::{json, rows};
 use crate::versions::versions;
-use crate::walk::CallerWalk;
+use crate::walk::{CallerWalk, WalkedImpact, WalkedNode};
 
 const TARGETS: &str = concat!(
     include_str!("go_interface_methods.sql"),
@@ -59,6 +60,18 @@ pub(super) fn with_other_versions(
     Ok(Some(format!(
         "`{name}` also stands in {file}{more}, for another system or build tag. codemap doesn't know which file a build takes, so callers of one count for all."
     )))
+}
+
+/// A type and an interface can fit although no build has both.
+pub(super) fn subtypes_of_builds(
+    project: &Config,
+    walk: &WalkedImpact,
+    rows: &[WalkedNode],
+) -> Option<String> {
+    let mut subtypes = rows.iter().filter(|row| group_of(row.edge) == Group::Subtypes).peekable();
+    subtypes.peek()?;
+    let own = walk.target.matched_in.iter().map(String::as_str);
+    note_about_builds(project, own.chain(subtypes.map(|row| &*row.file_path)))
 }
 
 const METHODS: &str = "

@@ -682,6 +682,13 @@
             "$ref": "#/$defs/RemovedExport"
           }
         },
+        "still_called": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StillCalled"
+          },
+          "description": "Only in Python."
+        },
         "import_cycles": {
           "type": "array",
           "items": {
@@ -886,6 +893,46 @@
       ],
       "description": "An export that is gone, although files that didn't change import it."
     },
+    "StillCalled": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Place"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "places"
+      ]
+    },
+    "Place": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ],
+      "description": "A line of a file, written `src/save.ts:3`."
+    },
     "ImportCycle": {
       "type": "object",
       "properties": {
@@ -1015,24 +1062,6 @@
         "kinds_before",
         "kinds_now"
       ]
-    },
-    "Place": {
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "type": "string"
-        },
-        "line_start": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "file_path",
-        "line_start"
-      ],
-      "description": "A line of a file, written `src/save.ts:3`."
     },
     "MentionPlace": {
       "type": "object",
