@@ -80,6 +80,12 @@ impl Crates {
         found.trait_itself().map(|item| item.id)
     }
 
+    /// Where a symbol stands: its file, and the scope that declares it.
+    pub fn place_of(&self, symbol: i64) -> Option<(&str, u32)> {
+        let (file, scope) = *self.sources.place_of.get(&symbol)?;
+        Some((&self.sources.files[file], scope))
+    }
+
     /// The type that the scope of a body belongs to: `Self` in an `impl`.
     pub fn type_of_body(&self, file: &str, scope: u32) -> Option<i64> {
         self.type_of(self.sources.file(file)?, scope).map(|own| own.id)
@@ -119,6 +125,18 @@ impl Crates {
     /// that a trait writes for all. Several, if only the types say which one it is.
     pub fn members(&self, of_type: i64, name: &str) -> Vec<Member<'_>> {
         self.all_members(of_type, name, false)
+    }
+
+    /// The method in the only `impl<T> Ext for T` beside the trait: what a call of the
+    /// trait's method runs for most types.
+    pub fn for_any(&self, of_trait: Member, name: &str) -> Option<Member<'_>> {
+        let file = self.sources.file(of_trait.file)?;
+        let name = self.sources.names.find(name);
+        let blocks = self.sources.blocks.iter().zip(&self.members.owners);
+        let of_any = blocks.filter(|(block, owner)| block.file == file && owner.is_none());
+        let bodies = of_any.map(|(block, _)| (block.file, block.scope));
+        let [only] = self.named(bodies, name, false)[..] else { return None };
+        Some(only)
     }
 
     /// The field with this name, which can also be the name of a function.

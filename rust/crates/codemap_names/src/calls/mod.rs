@@ -127,7 +127,12 @@ pub(crate) fn update(
     let is_in_chosen =
         format!("file IN (SELECT id FROM file_numbers WHERE {})", chosen.condition("path"));
     db.execute(&format!("{CREATED_MEMBERS} AND {is_in_chosen}"), chosen.params())?;
-    db.execute(&format!("DELETE FROM call_sources WHERE {is_chosen}"), chosen.params())?;
+    db.execute(
+        &format!(
+            "DELETE FROM call_sources WHERE {is_chosen} AND file_path NOT IN {FOLLOWED_ELSEWHERE}"
+        ),
+        chosen.params(),
+    )?;
     let mut calls = db.prepare(&format!("{CALLS} AND file_path = ? ORDER BY id"))?;
     let others: FxHashSet<String> = db
         .prepare(&format!("SELECT path FROM files WHERE path IN {FOLLOWED_ELSEWHERE}"))?
