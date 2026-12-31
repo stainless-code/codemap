@@ -68,7 +68,7 @@ const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
 /// Nobody imports its file, and it does nothing by itself.
 const UNREAD: &[&str] = &["possibly file_not_imported"];
 const DATA: &[&str] = &["possibly test_data"];
-const OWN: &[&str] = &["no only_in_own_file"];
+const OWN: &[&str] = &["in_own_file only_in_own_file"];
 
 #[rustfmt::skip]
 const CASES: &[Sure] = &[
@@ -181,7 +181,7 @@ const CASES: &[Sure] = &[
         ("app/__init__.py", ""), ("app/schema.py", "from enum import Enum\nfrom drf.extensions import Extension\nclass Scheme(Extension): pass\nclass Used(Extension): pass\nclass Plain: pass\nclass Color(Enum): pass\nUsed()\n"),
         ("app/use.py", "from .schema import *\n"),
     ], uses: &[
-        ("Scheme", &["possibly registered_by_base"]), ("Used", &["no only_in_own_file"]),
+        ("Scheme", &["possibly registered_by_base"]), ("Used", OWN),
         ("Plain", &["no no_use_found"]), ("Color", &["no no_use_found"]),
     ] },
     Sure { what: "names for whoever loads a file", files: &[
@@ -218,8 +218,12 @@ const CASES: &[Sure] = &[
         ("lib/both.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from points import Point\nelse:\n    Point = object\ndef move(p: Point): pass\n"), ("main.py", "import lib.both, lib._vendor.dirs.api\nlib.both.move(1)\n"),
     ], uses: &[
         (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
-        ("cache", &["unknown called_from_outside"]), ("Point", &["no only_in_own_file"]),
+        ("cache", &["unknown called_from_outside"]), ("Point", OWN),
     ] },
+    Sure { what: "a name in __all__ that only its own file uses", files: &[
+        ("shop/__init__.py", ""), ("shop/text.py", "__all__ = ['join', 'lost', 'taken']\ndef join(): pass\ndef lost(): pass\ndef taken(): pass\nSIZE = 1\nprint(join(), SIZE)\n"),
+        ("main.py", "from shop.text import taken\ntaken()\n"),
+    ], uses: &[("join", &["in_own_file only_in_all"]), ("lost", &["no no_use_found"]), ("taken", &[]), ("SIZE", OWN)] },
     Sure { what: "benchmarks that asv finds", files: &[
         ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
         ("perf/asv/speed.py", "class Suite:\n    def setup(self): pass\n    def time_it(self): pass\ndef track_size(): return 1\n"), ("perf/other.py", "def lost(): pass\nprint(1)\n"),
@@ -240,7 +244,7 @@ const CASES: &[Sure] = &[
         ("moves/0001.py", "from django.db import migrations\nclass Migration(migrations.Migration): pass\n"),
     ], uses: &[
         ("Backend", &["possibly named_in_text"]), ("Lost", &["no no_use_found"]),
-        ("logger", &["no only_in_own_file"]), ("Migration", &["unknown called_from_outside"]),
+        ("logger", OWN), ("Migration", &["unknown called_from_outside"]),
     ] },
     Sure { what: "a broken file", files: &[
         ("a.py", "def one(): pass\ndef two(:\n    pass\n"),

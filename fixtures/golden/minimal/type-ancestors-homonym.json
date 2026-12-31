@@ -5,7 +5,8 @@
     "ancestor_kind": "interface",
     "ancestor_file_path": "src/types/hierarchy.ts",
     "ancestor_line_start": 5,
-    "relation": "extends"
+    "relation": "extends",
+    "extended_in": "src/types/hierarchy.ts:17"
   },
   {
     "depth": 1,
@@ -13,7 +14,8 @@
     "ancestor_kind": "interface",
     "ancestor_file_path": "src/types/hierarchy.ts",
     "ancestor_line_start": 9,
-    "relation": "implements"
+    "relation": "implements",
+    "extended_in": "src/types/hierarchy.ts:17"
   },
   {
     "depth": 2,
@@ -21,6 +23,7 @@
     "ancestor_kind": "interface",
     "ancestor_file_path": "src/types/hierarchy.ts",
     "ancestor_line_start": 1,
-    "relation": "extends"
+    "relation": "extends",
+    "extended_in": "src/types/hierarchy.ts:5"
   }
 ]

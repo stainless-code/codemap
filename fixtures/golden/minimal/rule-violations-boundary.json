@@ -1,7 +1,6 @@
 [
   {
     "file_path": "src/components/shop/ApiBridge.tsx",
-    "line": 1,
     "line_start": 1,
     "rule_name": "ui-no-api",
     "kind": "boundary",

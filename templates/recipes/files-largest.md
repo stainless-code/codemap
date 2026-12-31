@@ -4,7 +4,7 @@ category: Code shape
 measure:
   column: line_count
   things: code files
-  path: path
+  path: file_path
 params:
   - name: row_limit
     type: number
@@ -19,7 +19,7 @@ actions:
 
 Code files by line count, longest first; top 20 by default.
 
-Code means TypeScript, JavaScript, CSS and shell files. Docs, JSON, YAML, text files and Yarn's `.yarn/` folder are left out.
+Code means TypeScript, JavaScript, Python, CSS and shell files. `size` is in bytes. Docs, JSON, YAML, text files and Yarn's `.yarn/` folder are left out.
 
 `--position` adds where `line_count` stands among all code files in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
 

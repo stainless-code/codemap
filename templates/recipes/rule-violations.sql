@@ -101,7 +101,6 @@ violations AS (
 )
 SELECT
   v.file_path,
-  v.line,
   v.line AS line_start,
   v.rule_name,
   v.kind,

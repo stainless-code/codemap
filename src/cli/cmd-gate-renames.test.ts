@@ -311,8 +311,8 @@ it.each(states)("`query --base` finds the old value, %s", (_, finish) => {
     ),
   ) as Row[];
   expect(
-    rows.map(({ path, line_count, base_value }) => [
-      path,
+    rows.map(({ file_path, line_count, base_value }) => [
+      file_path,
       line_count,
       base_value,
     ]),

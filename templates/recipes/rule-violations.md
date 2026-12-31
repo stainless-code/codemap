@@ -30,7 +30,7 @@ Each row is one place in the code that breaks one rule. `kind` says what sort of
 
 Rows are predicates, not verdicts: `kind` and `rule_name` tell a gate or agent which rule matched.
 
-Every row has **`line`** (also as **`line_start`** for the SARIF, annotation and Code Climate formats), **`message`** (for a boundary "`from_glob` must not import `to_glob`"; for the others the `message` of the rule, or `NULL`), **`reason`** (`boundary_deny_match` | `banned_import_match` | `banned_call_match`), and **`evidence_json`** (the rule that matched), so agents can cite why the row is there without reading the rule tables.
+Every row has **`line_start`**, **`message`** (for a boundary "`from_glob` must not import `to_glob`"; for the others the `message` of the rule, or `NULL`), **`reason`** (`boundary_deny_match` | `banned_import_match` | `banned_call_match`), and **`evidence_json`** (the rule that matched), so agents can cite why the row is there without reading the rule tables.
 
 `boundary` and `banned-import` read every import, and **`matched_via`** says which form it has:
 
@@ -41,7 +41,7 @@ Every row has **`line`** (also as **`line_start`** for the SARIF, annotation and
 
 Type-only imports count too. `banned-call` reads calls that are written in the code.
 
-`// codemap-ignore-next-line rule-violations` and `// codemap-ignore-file rule-violations` remove a match of every kind. For a re-export the comment goes above the `export` keyword and covers all names in the braces. For an `import()` over several lines, `line` is the line of the string, so the comment goes right above the string.
+`// codemap-ignore-next-line rule-violations` and `// codemap-ignore-file rule-violations` remove a match of every kind. For a re-export the comment goes above the `export` keyword and covers all names in the braces. For an `import()` over several lines, `line_start` is the line of the string, so the comment goes right above the string.
 
 ## Configure
 

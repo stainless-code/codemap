@@ -182,7 +182,17 @@ uncalled AS MATERIALIZED (
       )
       FROM taken_from_module t
       WHERE t.file_path = s.file_path
-        AND t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name))
+        AND iif(
+          s.parent_name IS NULL,
+          t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name)),
+          -- Whoever offers a namespace offers its functions. Whoever takes it may
+          -- use others.
+          t.why IS NOT NULL AND t.name IN (
+            SELECT n.name FROM symbols n
+            WHERE n.file_path = s.file_path AND n.parent_name IS NULL
+              AND s.line_start BETWEEN n.line_start AND n.line_end
+          )
+        )
     ) AS outside,
     iif(s.parent_name IS NULL, o.place, (
       -- `Shapes.draw()` for `namespace Shapes { export function draw() {} }`

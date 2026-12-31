@@ -21,7 +21,7 @@ actions:
     command: codemap apply migrate-import-source --params old_source={{old_source}},new_source={{new_source}} --yes
 ---
 
-Import source edit rows when moving consumers to a different module path.
+Edits that make every import of one module name another module.
 
 Changes the module name of each `import`, `export … from` and `require("…")` that matches exactly, at its exact column: `import react from "react"` keeps the name `react`. Statements over several lines and `@import` in CSS work too.
 

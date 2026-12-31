@@ -42,7 +42,7 @@ params:
     description: Only files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern)
 ---
 
-Files or functions by Git churn times cyclomatic complexity, highest first; top 20 by default.
+Files or functions that change often and branch a lot, highest score first; top 20 by default.
 
 Not the alias `codemap most-imported`, which counts importers (`fan-in`). Without Git history or a `churn.file` the list is empty and a message says so.
 

@@ -3,6 +3,7 @@
     "name": "frozen",
     "kind": "value",
     "file_path": "packages/kit/src/clock.ts",
+    "line_start": 2,
     "used": "no",
     "why": "no_use_found",
     "seen_at": null,

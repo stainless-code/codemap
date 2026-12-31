@@ -83,11 +83,11 @@ fn every_export_has_a_word_for_how_sure_it_is() {
     let certain = [
         "lib/offered.ts kept no no_use_found -",
         "own/index.ts mine no no_use_found -",
-        "src/app.ts page no only_in_own_file src/app.ts:9",
+        "src/app.ts page in_own_file only_in_own_file src/app.ts:9",
         "src/old.ts save no no_use_found -",
         "src/parts.ts default no no_use_found -",
         "src/parts.ts never no no_use_found -",
-        "src/parts.ts own no only_in_own_file src/parts.ts:2",
+        "src/parts.ts own in_own_file only_in_own_file src/parts.ts:2",
         "src/whole.ts Shape no no_use_found -",
     ];
     assert_eq!(list(&root, "unimported-exports", "", &WORDS), certain);
@@ -181,7 +181,7 @@ fn the_answer_says_what_it_left_out() {
     assert_eq!(found["left_out"]["count"], 10);
     assert_eq!(found["left_out"]["why"]["file_not_imported"], 3);
     let said = ask(&[]).err;
-    let first = "8 look unused. 10 more may be used in a way that codemap can't follow: ";
+    let first = "Nobody seems to import 8 exports. 2 of them are used in their own file: only their `export` can go. 10 more may be used in a way that codemap can't follow: ";
     assert!(said.starts_with(first), "{said}");
     assert!(said.contains("`include_uncertain=1` lists them."), "{said}");
 
@@ -405,6 +405,44 @@ fn a_function_that_nobody_calls_may_still_be_imported() {
             "b.ts idle no imported_not_called a.test.ts:2",
             "b.ts main no imported_not_called c.ts:1",
             "b.ts passed no imported_not_called c.ts:1",
+        ]
+    );
+}
+
+/// Whoever takes the namespace has its functions. And whoever takes a class to
+/// decorate it needs the class, but not its `export`.
+#[test]
+fn a_namespace_and_a_decorator_hold_what_is_in_them() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shapes","version":"1.0.0","exports":"./index.ts"}"#,
+        "index.ts": "export * from \"./external\";\nimport \"./resolvers\";\n",
+        "external.ts": "export * from \"./util\";\n",
+        "util.ts": "\
+export namespace util {
+  export const merge = (a: object, b: object) => ({ ...a, ...b });
+  export namespace deep { export function copy() {} }
+}
+",
+        "own.test.ts": "import { test } from \"vitest\";\nimport { inner } from \"./inner\";\ntest(inner.name, () => {});\n",
+        "inner.ts": "export namespace inner {\n  export const name = \"a\";\n  export function dead() {}\n}\n",
+        "resolvers.ts": "export * from \"./recipe\";\n",
+        "recipe.ts": "import { Controller } from \"lib\";\n@Controller()\nexport class Recipe {}\nexport class Plain {}\n",
+    }));
+    let functions =
+        list(&root, "exported-functions-without-callers", "include_uncertain=1", &WORDS);
+    assert_eq!(
+        functions,
+        [
+            "inner.ts dead no no_use_found -",
+            "util.ts copy unknown called_from_outside -",
+            "util.ts merge unknown called_from_outside -",
+        ]
+    );
+    assert_eq!(
+        list(&root, "unimported-exports", "file_path=recipe.ts", &WORDS),
+        [
+            "recipe.ts Plain no no_use_found -",
+            "recipe.ts Recipe in_own_file only_in_own_file recipe.ts:2"
         ]
     );
 }

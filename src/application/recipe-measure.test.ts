@@ -346,7 +346,7 @@ describe("base", () => {
       base: "main",
     });
     expect(row).toMatchObject({
-      path: "src/sizes.ts",
+      file_path: "src/sizes.ts",
       line_count: 475,
       base_value: 445,
     });

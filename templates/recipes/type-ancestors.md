@@ -30,13 +30,13 @@ actions:
     description: "Heritage rows — pair with `codemap show` on `ancestor_name` + `ancestor_file_path`."
 ---
 
-Base types and direct implemented interfaces when tracing a type's inheritance contracts.
+What a class or interface extends and implements, step by step.
 
-Transitive **`extends`** chain plus direct **`implements`** interfaces for a class or interface.
+It follows `extends` over several steps (`depth`), and `implements` for one.
 
-Heritage edges come from the indexed **`type_heritage`** table (AST extraction + import-aware resolve pass). Generic type arguments are stored in `type_args` but graph walks use `base_simple_name`. Rows with `resolution_kind` of `qualified-unresolved` or `unresolved` are omitted from walks (including non-simple expressions marked with `base_qualified_name = '(expression)'`).
+A base that isn't in the project ends the way. Its row has a name and no file: `React.Component`, `Error`. A base that an expression makes (`extends mixin(Base)`) has no row.
 
-**Gaps:** qualified namespace extends (`pkg.Type`) stay unresolved until a namespace map exists. Direct `implements` edges are depth 1 only (not transitive).
+The table behind it is `type_heritage`. It also has the type arguments, in `type_args`.
 
 ```bash
 codemap query --recipe type-ancestors --params symbol_name=Dog
@@ -44,4 +44,4 @@ codemap query --recipe type-ancestors --params symbol_name=Dog,kind=class,max_de
 codemap query --recipe type-ancestors --params symbol_name=Dog,file_path=src/types/hierarchy.ts
 ```
 
-Returns `depth`, `ancestor_name`, `ancestor_kind`, `ancestor_file_path`, `ancestor_line_start`, `relation` (`extends` | `implements`).
+Returns `depth`, `ancestor_name`, `ancestor_kind`, `ancestor_file_path`, `ancestor_line_start`, `relation` (`extends` | `implements`). `extended_in` is the type that names the base, as `file:line`. Outside the project a base has no kind, file and line.

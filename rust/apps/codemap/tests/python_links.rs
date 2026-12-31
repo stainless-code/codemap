@@ -349,7 +349,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     ]);
     let all = "path_prefix=app/tools.py,include_uncertain=1";
     let certain = [
-        "LIMIT no only_in_own_file app/tools.py:5",
+        "LIMIT in_own_file only_in_own_file app/tools.py:5",
         "alone no no_use_found -",
         "in_comment no no_use_found -",
         "slow no no_use_found -",
@@ -364,7 +364,14 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     ]);
     expected.sort_unstable();
     assert_eq!(unused(&root, "unimported-exports", all), expected);
-    assert_eq!(unused(&root, "unimported-exports", "path_prefix=app/tools.py"), certain);
+    // The first one is used, so by default it's only counted.
+    assert_eq!(unused(&root, "unimported-exports", "path_prefix=app/tools.py"), certain[1..]);
+    let list = ["query", "--recipe", "unimported-exports", "--params", "path_prefix=app/tools.py"];
+    let said = codemap(&root, &list).err;
+    let words =
+        "Nobody seems to import 3 exports. 5 more may be used in a way that codemap can't follow:";
+    let own = " 1 more is used, but only in its own file. `include_uncertain=1` lists them.";
+    assert!(said.contains(words) && said.contains(own), "{said}");
     let of =
         |file: &str| unused(&root, "unimported-exports", &format!("{file},include_uncertain=1"));
     assert_eq!(
@@ -609,7 +616,9 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     let unreached = ["shop/_old.py", "shop/api.py", "tools/once.py"];
     let place = "possibly loaded_by_computed_name tools/any.py:2";
     let all = unreached.map(|file| format!("{file} {place}"));
-    assert_eq!(list(" --params include_uncertain=1"), all);
+    let mut found = list(" --params include_uncertain=1");
+    found.retain(|row| row.ends_with(place));
+    assert_eq!(found, all);
     assert_eq!(list(""), [""; 0]);
     let said = codemap(&root, &["query", "--recipe", "unreached-files"]).err;
     let open = "One place loads a Python module by a name that only the running program knows, the first one is tools/any.py:2.";

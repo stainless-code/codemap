@@ -246,12 +246,13 @@ readers AS MATERIALIZED (
   GROUP BY e.id
 ),
 unimported AS (
-  -- File-scope suppressions only — `exports` has no line_number column.
+  -- Only comments for the whole file count.
   SELECT
     e.id,
     e.name,
     e.kind,
     e.file_path,
+    e.line_start,
     e.is_default,
     e.re_export_source,
     e.is_re_export,
@@ -311,7 +312,7 @@ asked_for AS MATERIALIZED (
 marked AS MATERIALIZED (
   SELECT
     u.*,
-    (
+    ifnull((
       SELECT MIN(r.line_start)
       FROM symbols s
       -- Few uses lead to one name, but a file has many references.
@@ -333,8 +334,20 @@ marked AS MATERIALIZED (
               OR (e.line_start = r.line_start AND e.column_start = r.column_start)
             )
         )
-    ) AS own_use,
+    ), (
+      -- The decorator of a class gets it.
+      SELECT MIN(d.line) FROM symbols s
+      CROSS JOIN decorators d ON d.target_symbol_id = s.id
+      WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind = 'class'
+        AND s.parent_name IS NULL AND u.is_re_export = 0
+    )) AS own_use,
     u.file_path IN (SELECT path FROM other_languages) AS is_other_language,
+    -- In Python, the line in `__all__` is what `export` is in TypeScript.
+    EXISTS (
+      SELECT 1 FROM symbols a
+      WHERE a.file_path = u.file_path AND a.name = '__all__' AND a.scope_local_id = 0
+        AND json_valid(a.value) AND u.name IN (SELECT value FROM json_each(a.value))
+    ) AS is_in_all,
     c.used AS uncertain,
     c.why AS uncertain_why,
     c.seen_at AS uncertain_at
@@ -355,6 +368,7 @@ judged AS MATERIALIZED (
       WHEN unclear_reader = 'passed on' THEN 'passed_on'
       WHEN (same_names > 2 AND open_load IS NOT NULL OR asked_at IS NOT NULL) AND is_re_export = 0 AND is_type_only = 0
       THEN 'loaded_by_computed_name'
+      WHEN own_use AND is_other_language AND is_in_all THEN 'only_in_all'
       WHEN own_use THEN 'only_in_own_file'
       ELSE 'no_use_found'
     END AS why
@@ -379,7 +393,9 @@ ranked AS MATERIALIZED (
   SELECT *,
     CASE
       WHEN why = 'no_use_found' THEN 0
-      WHEN why = 'only_in_own_file' THEN 1
+      WHEN why = 'only_in_all' THEN 1
+      -- Python has no word like `export` that could go.
+      WHEN why = 'only_in_own_file' THEN iif(is_other_language, 4, 1)
       WHEN why = uncertain_why THEN iif(uncertain = 'possibly', 2, 3)
       WHEN why IN ('file_not_imported', 'passed_on') THEN 2
       WHEN why = 'loaded_by_computed_name' AND unclear_reader IS NOT 'whole object' THEN 2
@@ -391,11 +407,12 @@ SELECT
   r.name,
   r.kind,
   r.file_path,
-  CASE r.rank WHEN 2 THEN 'possibly' WHEN 3 THEN 'unknown' ELSE 'no' END AS used,
+  r.line_start,
+  CASE r.rank WHEN 1 THEN 'in_own_file' WHEN 4 THEN 'in_own_file' WHEN 2 THEN 'possibly' WHEN 3 THEN 'unknown' ELSE 'no' END AS used,
   r.why,
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at
-    WHEN r.why = 'only_in_own_file' THEN r.file_path || ':' || r.own_use
+    WHEN r.why IN ('only_in_own_file', 'only_in_all') THEN r.file_path || ':' || r.own_use
     WHEN r.why = 'loaded_by_computed_name' AND r.rank = 2 THEN ifnull(r.asked_at, r.open_load)
     WHEN r.why IN ('handed_on', 'loaded_by_computed_name', 'not_followed', 'passed_on') THEN r.unclear_place
   END AS seen_at,
@@ -405,6 +422,6 @@ SELECT
 FROM ranked r
 CROSS JOIN params p
 WHERE (p.include_uncertain = 1 OR r.rank < 2)
-  AND (p.include_known_uses = 1 OR r.rank != 1)
+  AND (p.include_known_uses = 1 OR r.rank NOT IN (1, 4))
 ORDER BY r.rank, r.file_path, r.name, r.re_export_source
 LIMIT (SELECT row_limit FROM params)

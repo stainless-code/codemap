@@ -30,11 +30,9 @@ actions:
     description: "Heritage rows — pair with `codemap show` on `descendant_name` + `descendant_file_path`. A row with `unresolved_base` names a base of that name that could not be resolved, so check whether it is the one you meant."
 ---
 
-Resolved subclasses and implementers when assessing the impact of a type change.
+Every class and interface that extends or implements a type.
 
-Symbols that **`extends`** or **`implements`** the given type, with transitive **`extends`** descent scoped by resolved **`base_file_path`** / **`base_symbol_id`**.
-
-Heritage edges come from **`type_heritage`**. Recursive walks follow `(descendant_name, descendant_file_path)`.
+It follows `extends` over several steps (`depth`), and `implements` for one. The table behind it is `type_heritage`.
 
 **Unresolved bases:** a type that extends or implements something called `symbol_name` that could not be resolved (a package that is not indexed, a namespace member) is listed after the resolved rows, with `unresolved_base` set to the base as written. These rows are listed whatever `file_path` says, their own descendants are not followed, and they may or may not mean the type you asked about.
 

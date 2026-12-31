@@ -36,9 +36,9 @@ codemap query --print-sql files-largest
 ```
 
 ```sql
-SELECT path, line_count, size, language
+SELECT path AS file_path, line_count, size, language
 FROM files
-WHERE language IN ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'css', 'sh')
+WHERE language IN ('ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'css', 'sh', 'python')
   AND path NOT GLOB '.yarn/*'
   AND path NOT GLOB '*/.yarn/*'
 ORDER BY line_count DESC, path ASC
@@ -89,7 +89,7 @@ codemap query --ephemeral --recipe files-largest --params row_limit=1 --json
 ```
 
 ```json
-[{ "path": "src/application/heritage-resolver.test.ts", "line_count": 4200 }]
+[{ "file_path": "src/application/heritage-resolver.test.ts", "line_count": 4200 }]
 ```
 
 [Does my code leave my machine?](/start/your-code) lists what does use the network, for example the installation and the GitHub Action.

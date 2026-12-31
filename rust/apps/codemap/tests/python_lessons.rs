@@ -164,7 +164,7 @@ const LESSONS: &[Lesson] = &[
     Lesson { number: 27, files: &[
         ("a.py", "from dataclasses import dataclass\nfrom typing import Protocol\n@dataclass\nclass User:\n    name: str\nclass Log(Protocol):\n    def log(self, level: int, msg: str) -> None: ...\nUser('a')\nx: Log\n"), ("b.py", "import a\n"),
     ], asks: &[
-        ("query --recipe unimported-exports", &["x no no_use_found", "Log no only_in_own_file", "User no only_in_own_file"]),
+        ("query --recipe unimported-exports", &["x no no_use_found"]),
         ("query --recipe exported-functions-without-callers", &[]),
     ] },
     Lesson { number: 28, files: &[
