@@ -68,6 +68,8 @@ struct Walk<'a, 'b> {
     texts: &'b mut Texts,
     /// The files whose declarations have led here.
     read: Vec<File>,
+    /// The variables whose value is being worked out.
+    open: Vec<i64>,
 }
 
 impl Resolver<'_> {
@@ -80,7 +82,7 @@ impl Resolver<'_> {
     ) -> Option<(File, i64)> {
         self.receivers.members.reads.start(file);
         let texts = &mut *self.receivers.members.texts;
-        let mut walk = Walk { index: self.index, texts, read: Vec::new() };
+        let mut walk = Walk { index: self.index, texts, read: Vec::new(), open: Vec::new() };
         let found = walk.member_behind(file, way, name).ok();
         let read = walk.read;
         for other in read {
@@ -95,7 +97,12 @@ impl Resolver<'_> {
         let &GoCall { file, line, scope, callee, way } = call;
         self.receivers.members.reads.start(file);
         let index = self.index;
-        let mut walk = Walk { index, texts: &mut *self.receivers.members.texts, read: Vec::new() };
+        let mut walk = Walk {
+            index,
+            texts: &mut *self.receivers.members.texts,
+            read: Vec::new(),
+            open: Vec::new(),
+        };
         let answer = match (way, callee.rsplit_once('.')) {
             (Some(way), Some((_, name))) => walk.method(file, way, name),
             (None, Some(_)) => {
@@ -347,8 +354,16 @@ impl Walk<'_, '_> {
                 let text = declared.typ?;
                 match text.strip_prefix('=') {
                     // `var shared = New()`: the way starts in the file of the variable.
-                    // Its own value can't need it, so this ends.
-                    Some(way) => self.walk(declared.file, way),
+                    Some(way) => {
+                        // `var a = b` and `var b = a`, in the middle of an edit.
+                        if self.open.contains(&declared.id) {
+                            return None;
+                        }
+                        self.open.push(declared.id);
+                        let held = self.walk(declared.file, way);
+                        self.open.pop();
+                        held
+                    }
                     None => Some(Held::Typ(Typ { file: declared.file, text })),
                 }
             }
