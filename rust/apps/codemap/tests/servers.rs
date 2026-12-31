@@ -1117,6 +1117,10 @@ fn a_move_needs_consent_and_says_the_same_as_the_command() {
         "import { a } from './lib/a';\na;\n"
     );
     assert!(!root.join("a.ts").exists() && root.join("lib/a.ts").exists());
+    let symbol = json!({ "from": "lib/a.ts#a", "to": "c.ts", "keep_export": true, "yes": true });
+    assert!(ask(4, symbol).contains(r#""symbol":"a""#));
+    assert_eq!(fs::read_to_string(root.join("c.ts")).unwrap(), "export const a = 1;\n");
+    assert_eq!(fs::read_to_string(root.join("lib/a.ts")).unwrap(), "export { a } from '../c';\n");
 }
 
 #[test]

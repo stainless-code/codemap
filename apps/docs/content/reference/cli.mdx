@@ -758,15 +758,17 @@ It is a short form of `codemap apply rename-preview` and takes the options of `a
 ```bash
 codemap move src/a.ts src/lib/a.ts --dry-run
 codemap move src/old src/new --yes
+codemap move src/a.ts#parsePrice src/price.ts --yes
 ```
 
-Gives a file or a folder a new place, and corrects the imports. Guide: [Move a file and correct its imports](/guides/move).
+Gives a file or a folder a new place, and corrects the imports. With `#name`, only this declaration goes to another file. Guide: [Move a file and correct its imports](/guides/move).
 
 | Option | Meaning |
 | --- | --- |
 | `--dry-run` | Only say what would change |
 | `--yes` | Do it without a question |
 | `--commit <msg>` | Commit the files of the move, and nothing else. Refused if one of them has uncommitted changes |
+| `--keep-export` | Only with `#name`: the old file still exports the declaration |
 | `--json` | Answer as JSON, with `moved`, `changed` and `left_alone` |
 
 Without `--yes` it asks in a terminal, and writes nothing anywhere else. A new path that ends with `/` is a folder for the file.

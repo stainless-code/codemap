@@ -4206,6 +4206,10 @@
         },
         "to": {
           "type": "string"
+        },
+        "symbol": {
+          "type": "string",
+          "description": "What moves from the one file to the other. Nothing if the file itself moves."
         }
       },
       "required": [
@@ -4225,10 +4229,12 @@
           "minimum": 0
         },
         "before": {
-          "type": "string"
+          "type": "string",
+          "description": "Empty for what is new there."
         },
         "after": {
-          "type": "string"
+          "type": "string",
+          "description": "Empty for what is gone."
         }
       },
       "required": [
@@ -4272,6 +4278,11 @@
           "format": "uint",
           "minimum": 0
         },
+        "symbols_moved": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "files_changed": {
           "type": "integer",
           "format": "uint",
@@ -4296,6 +4307,7 @@
       },
       "required": [
         "files_moved",
+        "symbols_moved",
         "files_changed",
         "names_changed",
         "left_alone",

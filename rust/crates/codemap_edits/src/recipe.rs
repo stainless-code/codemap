@@ -278,8 +278,11 @@ impl<'a> LazyProject<'a> {
         values: &[Value],
         is_repeat: bool,
     ) -> Result<(Vec<Row>, Vec<Place>), Problem> {
-        let values = with_project_paths(self.config, values)?;
+        let mut values = with_project_paths(self.config, values)?;
         let rename = Rename::of(&values);
+        for (value, name) in values.iter_mut().zip(rename.name_values()) {
+            *value = name;
+        }
         let rows = read_rows(db, sql, &values)?;
         let rows_for = |changed: &[Value]| {
             let rest = values.get(changed.len()..).unwrap_or_default();
