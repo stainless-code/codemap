@@ -202,10 +202,10 @@ asked_for AS MATERIALIZED (
 ),
 -- A call of a name that leads nowhere.
 open_calls AS MATERIALIZED (
-  SELECT callee_name AS name, MIN(file_path || ':' || line_start) AS place
+  SELECT callee_name AS name, file_path GLOB '*.go' AS is_go, MIN(file_path || ':' || line_start) AS place
   FROM calls
   WHERE callee_resolution_kind = 'unresolved' AND provenance IS NOT 'creates'
-  GROUP BY callee_name
+  GROUP BY callee_name, is_go
 ),
 -- Files that name a function without a call: they import it, or pass it on.
 named(module, name, place) AS MATERIALIZED (
@@ -269,7 +269,7 @@ uncalled AS MATERIALIZED (
   FROM symbols s
   CROSS JOIN params p
   LEFT JOIN uncertain_uses u ON u.file_path = s.file_path AND u.name = s.name
-  LEFT JOIN open_calls o ON o.name = s.name AND s.file_path NOT GLOB '*.go'
+  LEFT JOIN open_calls o ON o.name = s.name AND o.is_go = (s.file_path GLOB '*.go')
   LEFT JOIN coverage c
     ON  c.file_path  = s.file_path
     AND c.name       = s.name
