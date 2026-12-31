@@ -425,9 +425,11 @@ fn layout_of_ini(text: &str) -> Layout {
                 layout.sources.extend(words_of(value));
             }
             ("pytest" | "tool:pytest", "python_files") => {
-                layout.tests.files.extend(words_of(value))
+                layout.tests.files.extend(words_of(value));
             }
-            ("pytest" | "tool:pytest", "testpaths") => layout.tests.folders.extend(words_of(value)),
+            ("pytest" | "tool:pytest", "testpaths") => {
+                layout.tests.folders.extend(words_of(value));
+            }
             _ => {}
         }
     }
