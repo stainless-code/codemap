@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use codemap_commits::{Place, changed_since};
 use codemap_impact::{
     Affected, AffectedProject, AffectedQuestion, TestFilter, affected, changed_paths,
-    nothing_affected,
+    concerns_packages, nothing_affected,
 };
 use codemap_index::{Need, checkout_without_importers, count_files};
 use codemap_project::config::Overrides;
@@ -15,7 +15,7 @@ use codemap_text::js;
 
 use crate::Project;
 use crate::args::whole_number;
-use crate::open::open_imports;
+use crate::open::{open_imports, open_index};
 use crate::output::{fail, note, print};
 
 const USAGE: &str = include_str!("help/affected.txt");
@@ -23,6 +23,8 @@ const USAGE: &str = include_str!("help/affected.txt");
 #[derive(Debug, Default)]
 struct Request {
     changed: Changed,
+    /// Names of packages, with `--package`.
+    packages: Vec<String>,
     test_glob: Option<String>,
     test_glob_only: bool,
     max_depth: Option<u32>,
@@ -121,7 +123,7 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
             )));
         }
     }
-    if changed.is_empty() {
+    if changed.is_empty() && request.packages.is_empty() {
         return Ok(nothing_affected(
             &config.root,
             &config.test_reads,
@@ -135,7 +137,12 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         )));
     }
     let need = Need { reader: "This query", churn: false, no_update: request.no_auto_index };
-    let db = open_imports(&config, &need)?;
+    let open = if !request.packages.is_empty() || concerns_packages(&changed) {
+        open_index
+    } else {
+        open_imports
+    };
+    let db = open(&config, &need)?;
     let test_glob = request
         .test_glob
         .as_ref()
@@ -146,8 +153,16 @@ fn answer(project: &Project, request: &Request) -> Result<Affected, Refusal> {
         test_reads: &config.test_reads,
     };
     let filter = TestFilter { glob: test_glob.as_deref(), is_glob_only: request.test_glob_only };
-    let question =
-        AffectedQuestion { changed: &changed, are_typed, filter, max_depth: request.max_depth };
+    let since = if let Changed::Since(commit) = &request.changed { Some(&**commit) } else { None };
+    let max_depth = request.max_depth;
+    let question = AffectedQuestion {
+        changed: &changed,
+        packages: &request.packages,
+        are_typed,
+        filter,
+        since,
+        max_depth,
+    };
     affected(&db, &project, &question).map_err(|error| Refusal(error.to_string()))
 }
 
@@ -181,6 +196,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
                 let commit = value("a git ref (e.g. origin/main)")?;
                 since = Some(commit.to_owned());
             }
+            "--package" => request.packages.push(value("the name of a package")?.to_owned()),
             "--params" => {
                 for param in value("key=value")?.split(',') {
                     read_param(&mut request, param)?;
@@ -209,6 +225,7 @@ fn read_request(rest: &[String]) -> Result<Option<Request>, Refusal> {
         _ if !paths.is_empty() => Changed::Paths(paths),
         _ if from_stdin => Changed::Stdin,
         Some(commit) => Changed::Since(commit),
+        None if !request.packages.is_empty() => Changed::Paths(Vec::new()),
         None => Changed::Open,
     };
     Ok(Some(request))

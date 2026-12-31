@@ -2586,7 +2586,11 @@
         }
       ],
       "answers": []
-    }
+    },
+    "alsoSays": [
+      "The banned-call rule \"no\" can't find anything: its \"from\" pattern \"src/*\" matches no indexed file. The boundary rule \"ui\" can't find anything: its \"from_glob\" pattern \"ui/*\" matches no indexed file. And its \"to_glob\" pattern \"db/*\" matches no indexed file. Fix or remove them in the Codemap config.",
+      "The \"entryFiles\" pattern \"jobs/*\" matches no indexed file. Fix or remove it in the Codemap config."
+    ]
   },
   {
     "name": "a repository in a repository",

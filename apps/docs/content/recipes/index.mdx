@@ -203,7 +203,8 @@ codemap query --recipe unimported-exports
 
 ```json
 { "name": "OldRadio", "kind": "re-export",
- "file_path": "packages/kit/src/parts.ts", "is_default": 0,
+ "file_path": "packages/kit/src/parts.ts", "used": "no",
+ "why": "no_use_found", "seen_at": null, "is_default": 0,
  "re_export_source": "./radio-old", "used_in_file": 0, "exported_by": null,
  "is_entry_file": 0, "entry_rule": null, "reason": "no_direct_import",
  "evidence_json": "[]" }
@@ -216,6 +217,7 @@ codemap query --recipe unimported-exports
 | `include_known_uses` | When false, leave out rows with used_in_file = 1, is_entry_file = 1, or exported_by 'public package' or 'entry file'. Default: `true`. |
 | `count_test_imports` | When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out. Default: `true`. |
 | `file_path` | Only the exports of this file (default "" for all files) |
+| `include_uncertain` | When true, also list exports that something else may use (`used` = `possibly`) or of which codemap can't know it (`unknown`). For now this is about Python; exports of TypeScript and JavaScript are all listed. Default: `false`. |
 
 [All about `unimported-exports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unimported-exports.md)
 
@@ -227,8 +229,8 @@ codemap query --recipe exported-functions-without-callers
 
 ```json
 { "name": "FormatPrice", "file_path": "src/components/shop/ShopButton.tsx",
- "line_start": 4, "coverage_pct": 0, "is_entry_file": 0,
- "entry_rule": null }
+ "line_start": 4, "used": "no", "why": "no_use_found", "seen_at": null,
+ "coverage_pct": 0, "is_entry_file": 0, "entry_rule": null }
 ```
 
 | Parameter | Meaning |
@@ -236,6 +238,7 @@ codemap query --recipe exported-functions-without-callers
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 100; -1 for all) |
 | `file_path` | Only the functions of this file (default "" for all files) |
+| `include_uncertain` | When true, also list functions of Python that something else may call (`used` = `possibly`) or of which codemap can't know it (`unknown`) Default: `false`. |
 
 [All about `exported-functions-without-callers`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/exported-functions-without-callers.md)
 
@@ -246,21 +249,43 @@ codemap query --recipe unreached-files --params row_limit=-1
 ```
 
 ```json
-{ "file_path": "src/consumer.ts", "line_count": 40,
- "unreached_importers": 0, "named_in": null }
+{ "file_path": "src/consumer.ts", "line_count": 40, "used": "no",
+ "why": "no_use_found", "seen_at": null, "unreached_importers": 0,
+ "named_in": null }
 ```
 
 | Parameter | Meaning |
 | --- | --- |
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 50; -1 for all) |
+| `include_uncertain` | When true, also list files of which codemap can't know whether something loads them (`used` = `unknown`) Default: `false`. |
 
 [All about `unreached-files`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unreached-files.md)
+
+### Which enum members does nothing read? \{#unread-enum-members\}
+
+```bash
+codemap query --recipe unread-enum-members
+```
+
+```json
+{ "name": "OrderStatus.Pending", "value": "pending",
+ "file_path": "src/types/status.ts", "line_start": 2, "used": "no",
+ "why": null }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `path_prefix` | Only enums in files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern) |
+| `row_limit` | Maximum rows to return (default 50; -1 for all) |
+| `include_uncertain` | Also list members that something may read, with the reason in `why` Default: `false`. |
+
+[All about `unread-enum-members`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unread-enum-members.md)
 
 ### Which imported names does a file not use? \{#unused-imports\}
 
 ```bash
-codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-import
+codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-import.ts
 ```
 
 ```json
@@ -274,10 +299,10 @@ codemap query --recipe unused-imports --params in_file=src/bench/stale-multi-imp
 
 | Parameter | Meaning |
 | --- | --- |
-| `in_file` | Optional file_path prefix filter. |
+| `in_file` | Only edits in this file, or in the files of this folder. |
 | `include_type_only` | When true, include unused `import type { … }` specifiers. Default: `false`. |
 
-To write the edits: `codemap apply unused-imports --params in_file=src/bench/stale-multi-import --yes --force`
+To write the edits: `codemap apply unused-imports --params in_file=src/bench/stale-multi-import.ts --yes --force`
 
 [All about `unused-imports`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/unused-imports.md)
 
@@ -667,7 +692,7 @@ codemap query --recipe churn-complexity
 | `row_limit` | Maximum rows to return (default 20; -1 for all) |
 | `min_complexity` | Minimum cyclomatic complexity (default 1) |
 | `by_symbol` | When true, one row per symbol; default false ranks files (max complexity in-file) |
-| `path_prefix` | Limit to files under this path prefix (e.g. src/lib/) |
+| `path_prefix` | Only files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern) |
 
 It reads the Git history. [All about `churn-complexity`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/churn-complexity.md)
 
@@ -730,6 +755,26 @@ codemap query --recipe files-by-coverage
 
 Load a [coverage report](/guides/coverage-churn) first. [All about `files-by-coverage`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-coverage.md)
 
+### Which files change often and are badly tested? \{#files-by-untested-churn\}
+
+```bash
+codemap query --recipe files-by-untested-churn
+```
+
+```json
+{ "file_path": "src/lib/complexity-fixture.ts", "weighted_commits": 22.5,
+ "commit_count": 28, "max_complexity": 19, "coverage_pct": 57.14,
+ "hit_statements": 4, "total_statements": 7,
+ "untested_churn_score": 183.21 }
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `row_limit` | Maximum rows to return (default 20; -1 for all) |
+| `path_prefix` | Only files whose path starts with this, for example a folder such as src/lib/ (a literal prefix, not a LIKE pattern) |
+
+It reads the Git history. Load a [coverage report](/guides/coverage-churn) first. [All about `files-by-untested-churn`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-untested-churn.md)
+
 ### How many tests does each file have? \{#tests-by-file\}
 
 ```bash
@@ -778,7 +823,7 @@ codemap query --recipe duplicates --params min_body_lines=2
 | Parameter | Meaning |
 | --- | --- |
 | `min_count` | Minimum symbols sharing the same body_hash to surface (default 2) |
-| `path_prefix` | Optional file_path prefix filter (empty = all indexed paths) |
+| `path_prefix` | Optional file_path prefix, for example a folder such as src/lib/ (default ""; a literal prefix, not a LIKE pattern) |
 | `min_body_lines` | Minimum function span in lines (default 6; leaves out one-liners and small constructors) |
 | `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
 | `group_limit` | Maximum groups to return, with 10 places each (default 20; -1 for all groups with all places) |
@@ -803,6 +848,7 @@ codemap query --recipe clones
 | `min_count` | Minimum in-scope instances per clone group (default 2) |
 | `path_prefix` | Optional file_path prefix filter; instance_count is recomputed for the in-scope rows only |
 | `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
+| `include_imports` | Include copies that are only a list of imports Default: `false`. |
 | `group_limit` | Maximum groups to return (default 50; -1 for all) |
 
 Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `clones`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/clones.md)
@@ -822,6 +868,7 @@ codemap query --recipe copies-of-file --params target=src/bench/clone-block-a.ts
 | Parameter | Meaning |
 | --- | --- |
 | `target` | Required. Project-relative file |
+| `include_imports` | Include copies that are only a list of imports Default: `false`. |
 | `row_limit` | Maximum rows to return (default 30; -1 for all) |
 
 Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `copies-of-file`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/copies-of-file.md)
@@ -844,6 +891,7 @@ codemap query --recipe files-by-duplicated-tokens
 | `path_prefix` | Optional file_path prefix filter (default ""; a literal prefix, not a LIKE pattern; every column except total_tokens is counted within it) |
 | `row_limit` | Maximum files to return (default 20) |
 | `include_tests` | Include copies in test files (test suites, *.test.* / *.test-d.* / *.spec.* / *.e2e.*, and test, tests, __tests__ or __mocks__ folders) Default: `false`. |
+| `include_imports` | Include copies that are only a list of imports Default: `false`. |
 
 Needs `{ "clones": { "enabled": true } }` in the [settings](/reference/config). [All about `files-by-duplicated-tokens`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/files-by-duplicated-tokens.md)
 
@@ -924,7 +972,7 @@ codemap query --recipe rename-preview --params old=usePermissions,new=useAccess,
 | `old` | Required. The name now. |
 | `new` | Required. The new name. |
 | `kind` | The kind of the definition that is meant, such as `function` or `class`. A type and a value with the same name in the same place are renamed together. |
-| `in_file` | Only edits in files with this path prefix. The definition itself may be outside of it. |
+| `in_file` | Only edits in this file, or in the files of this folder. The definition itself may be outside of it. |
 | `include_tests` | Also change test files. Default: `true`. |
 | `include_re_exports` | When false, leave out files that pass the name on (`export … from`). Default: `true`. |
 | `define_in` | The file with the definition that is meant. Things with the same name in other files are left alone. |
@@ -950,7 +998,7 @@ codemap query --recipe migrate-deprecated --params symbol=now,replacement=Date.n
 | --- | --- |
 | `symbol` | Required. Name of the deprecated symbol. |
 | `replacement` | Required. New name (`clock`) or path (`Date.now`). |
-| `in_file` | Optional file_path prefix filter on output rows. |
+| `in_file` | Only edits in this file, or in the files of this folder. |
 | `require_deprecated` | When true (default), the symbol must have @deprecated in its doc comment. |
 
 To write the edits: `codemap apply migrate-deprecated --params symbol=now,replacement=Date.now --yes --force`
@@ -974,7 +1022,7 @@ codemap query --recipe migrate-import-source --params 'old_source=~/api/client,n
 | --- | --- |
 | `old_source` | Required. Import source path to replace (exact match). |
 | `new_source` | Required. Replacement import source path. |
-| `in_file` | Optional file_path prefix filter. |
+| `in_file` | Only edits in this file, or in the files of this folder. |
 
 To write the edits: `codemap apply migrate-import-source --params 'old_source=~/api/client,new_source=~/api/client-v2' --yes`
 
@@ -983,7 +1031,7 @@ To write the edits: `codemap apply migrate-import-source --params 'old_source=~/
 ### Rename a prop of a component \{#migrate-jsx-prop\}
 
 ```bash
-codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard
+codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard.tsx
 ```
 
 ```json
@@ -997,10 +1045,10 @@ codemap query --recipe migrate-jsx-prop --params old_name=data-id,new_name=data-
 | --- | --- |
 | `old_name` | Required. JSX attribute name to replace (e.g. `data-id`). |
 | `new_name` | Required. New attribute name. |
-| `in_file` | Optional file_path prefix filter. |
+| `in_file` | Only edits in this file, or in the files of this folder. |
 | `component_name` | Optional filter on the tag name as written (`article`, `Sidebar.Tab`). |
 
-To write the edits: `codemap apply migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard --yes --force`
+To write the edits: `codemap apply migrate-jsx-prop --params old_name=data-id,new_name=data-testid,in_file=src/components/shop/ProductCard.tsx --yes --force`
 
 [All about `migrate-jsx-prop`](https://github.com/stainless-code/codemap/blob/main/templates/recipes/migrate-jsx-prop.md)
 

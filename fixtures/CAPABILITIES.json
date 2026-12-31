@@ -166,6 +166,7 @@
         "exported-functions-without-callers",
         "exported-functions-without-callers-no-ingest",
         "files-by-coverage",
+        "files-by-untested-churn",
         "symbols-by-crap-score",
         "symbols-by-crap-score-complex-untested"
       ],
@@ -254,6 +255,7 @@
       "goldenScenarios": [
         "framework-entry-files",
         "unimported-exports",
+        "unread-enum-members",
         "unreached-files"
       ]
     },

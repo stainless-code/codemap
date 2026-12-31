@@ -287,7 +287,10 @@ impl PythonModules {
     }
 
     fn names_in(&self, folder: &str) -> Arc<Names> {
-        self.folders.get(folder, || Arc::new(read_names(&self.root.join(folder))))
+        self.folders.get(folder, || {
+            let entries = codemap_disk::entries(&self.root.join(folder));
+            Arc::new(entries.into_iter().collect())
+        })
     }
 
     fn is_package(&self, folder: &str) -> bool {
@@ -329,20 +332,6 @@ impl PythonModules {
         }
         starts
     }
-}
-
-fn read_names(folder: &Path) -> Names {
-    let Ok(entries) = codemap_disk::read_dir(folder) else { return Names::default() };
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let kind = entry.file_type().ok()?;
-            let is_folder =
-                kind.is_dir() || kind.is_symlink() && codemap_disk::is_dir(&entry.path());
-            Some((name, is_folder))
-        })
-        .collect()
 }
 
 /// By its name: a script without an ending is Python here, because no file of

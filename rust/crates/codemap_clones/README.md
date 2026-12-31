@@ -15,7 +15,7 @@ Finds copied code: runs of at least `clones.minTokens` tokens that a project has
 
 ## Imports
 
-Files with the same imports look copied, but nobody can put those lines into one place. So each file is cut into its lists of imports and the rest (`imports.rs`), and both are searched on their own. A copy never runs from one into the other, and a rest that is too short is none. Groups of imports have `is_imports`, and the recipes leave them out.
+Files with the same imports look copied, but nobody can put those lines into one place. So each file is cut into its lists of imports and the rest (`imports.rs`), and both are searched on their own. A copy never runs from one into the other, and a rest that is too short is none. Files that are the same apart from their imports are the exception (`whole_files.rs`): they are a copy if they are long enough with their imports. Groups of imports have `is_imports`, and the recipes leave them out.
 
 Imports are `import`, `export … from` and `import x = require()` at the top level, and also variables whose values all come from `require`, such as `require("debug")("app")`. `await import()` in a variable is code.
 
@@ -23,13 +23,13 @@ Measured with 40 tokens on 31 December 2026:
 
 | Project           | Before | Now   | Lists of imports | Gone | Shorter |
 | ----------------- | ------ | ----- | ---------------- | ---- | ------- |
-| vite              | 243    | 207   | 15               | 35   | 12      |
+| vite              | 243    | 208   | 15               | 34   | 13      |
 | excalidraw        | 927    | 921   | 5                | 5    | 4       |
-| nest              | 1,126  | 1,067 | 19               | 46   | 93      |
+| nest              | 1,126  | 1,091 | 19               | 21   | 118     |
 | typescript-eslint | 884    | 869   | 6                | 9    | 12      |
-| cal.com           | 3,537  | 3,428 | 74               | 93   | 56      |
+| cal.com           | 3,537  | 3,432 | 74               | 90   | 59      |
 
-Of the 188 that are gone, 99 were only imports. The other 89 were imports with up to 39 more tokens, so the copied code alone was below the limit. A full index takes no longer.
+Of the 159 that are gone, 99 were only imports. The other 60 were imports with up to 39 more tokens, so the copied code alone was below the limit. Among the groups that are left are 29 of whole files with less code than that. A full index takes no longer.
 
 ## Limits
 

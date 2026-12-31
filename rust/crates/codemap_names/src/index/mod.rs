@@ -129,35 +129,4 @@ impl Index {
         let chosen = Chosen::only(new.iter().map(|&file| texts.path(file)));
         self.read(db, texts, &chosen)
     }
-
-    /// Asks a question for each file. If it needs files that aren't loaded, they
-    /// are added, and it is asked again. Only an answer that needed nothing else
-    /// is written.
-    pub(crate) fn until_known<T>(
-        &mut self,
-        db: &Connection,
-        texts: &mut Texts,
-        files: &[String],
-        mut ask: impl FnMut(&Self, &mut Texts, File) -> rusqlite::Result<T>,
-        mut write: impl FnMut(T) -> rusqlite::Result<()>,
-    ) -> rusqlite::Result<()> {
-        let mut open: Vec<File> = files.iter().map(|path| texts.file(path)).collect();
-        while !open.is_empty() {
-            let mut missing = FxHashSet::default();
-            let mut unanswered = Vec::new();
-            for file in open {
-                let answer = ask(self, texts, file)?;
-                let missed = self.missing();
-                if missed.is_empty() {
-                    write(answer)?;
-                } else {
-                    missing.extend(missed);
-                    unanswered.push(file);
-                }
-            }
-            self.add(db, texts, &missing)?;
-            open = unanswered;
-        }
-        Ok(())
-    }
 }

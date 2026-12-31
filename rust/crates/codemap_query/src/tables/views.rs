@@ -58,6 +58,34 @@ fn put_in_front(db: &Connection, sql: &str) -> rusqlite::Result<Vec<&'static str
     Ok(Vec::new())
 }
 
+/// Whoever writes SQL can't see why this takes long.
+pub(crate) fn why_slow(db: &Connection, sql: &str) -> rusqlite::Result<Option<String>> {
+    /// To copy them takes about a second.
+    const MANY: i64 = 1_000_000;
+
+    let is_optional = |view: &str| {
+        sql::sources(sql).iter().any(|source| source.is_optional && source.table == view)
+    };
+    if !VIEWS.into_iter().any(is_optional) {
+        return Ok(None);
+    }
+    let in_front = put_in_front(db, sql)?;
+    drop_views(db, &in_front)?;
+    if !in_front.is_empty() || count_full_reads(db, sql)? == 0 {
+        return Ok(None);
+    }
+    for view in VIEWS.into_iter().filter(|view| is_optional(view)) {
+        let last = format!("SELECT ifnull(max(id), 0) FROM {}", codemap_db::rows_of(view));
+        let count: i64 = db.query_row(&last, [], |row| row.get(0))?;
+        if count >= MANY {
+            return Ok(Some(format!(
+                "This `LEFT JOIN` copies all rows of `{view}` first, because it finds them by path only. `NOT EXISTS (SELECT 1 FROM ...)`, or a join on their names or symbols, is faster."
+            )));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether a query may find or join rows by the path of their file.
 fn has_path(sql: &str) -> bool {
     sql::tokens(sql).iter().any(|token| {
@@ -248,6 +276,13 @@ mod tests {
             let views = put_in_front(&db, sql).unwrap();
             assert_eq!(views, if is_replaced { &["calls"][..] } else { &[] }, "{sql}");
             drop_views(&db, &views).unwrap();
+        }
+        assert_eq!(why_slow(&db, by_path).unwrap(), None);
+        db.execute_batch("PRAGMA query_only = 0; UPDATE call_rows SET id = 1000000 WHERE id = 7")
+            .unwrap();
+        assert!(why_slow(&db, by_path).unwrap().unwrap().contains("all rows of `calls`"));
+        for sql in [by_name, of_path, inner, count] {
+            assert_eq!(why_slow(&db, sql).unwrap(), None, "{sql}");
         }
         read(&db, "SELECT nonsense FROM files LEFT JOIN calls", &[], None).unwrap_err();
         read(&db, "SELECT nonsense FROM calls", &[], None).unwrap_err();

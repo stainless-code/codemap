@@ -73,6 +73,8 @@ export default defineConfig({
 });
 ```
 
+A running server reads it again when the file changes, or one that it imports by a relative path.
+
 ### Who runs this file
 
 `codemap changes` and `codemap gate --base` never run the config of the working tree, so a pull request can't run code through it. They read plain values from the text of the file: in `export default { … }`, with or without `defineConfig`, or in `module.exports = { … }`.
