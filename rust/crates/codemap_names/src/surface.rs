@@ -166,7 +166,11 @@ const SCOPES: &str = "
 const BASES: &str = "
     SELECT child_name, child_kind, child_scope_local_id, relation, base_simple_name,
            base_qualified_name
-    FROM type_heritage WHERE child_file_path = ? ORDER BY id";
+    FROM type_heritage
+    WHERE child_file_path = ?1
+      -- In Go nobody writes that a type implements an interface.
+      AND NOT (relation = 'implements' AND child_file_path GLOB '*.go')
+    ORDER BY id";
 
 impl Symbol {
     fn new(
