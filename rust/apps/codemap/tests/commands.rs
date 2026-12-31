@@ -50,6 +50,9 @@ struct Run {
     /// Parts of the output that are better here on purpose.
     #[serde(default)]
     better: Vec<Better>,
+    /// A message that only this version has.
+    #[serde(default)]
+    also_says: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +67,17 @@ impl Run {
             assert!(out.contains(before), "{:?}: nothing says {before}", self.args);
             out.replace(before, after)
         })
+    }
+
+    /// Its own message can stand between the others.
+    fn expected_err(&self, err: &str) -> String {
+        let Some(line) = &self.also_says else { return self.is.err.clone() };
+        let others = err.replacen(&format!("{line}\n"), "", 1);
+        if others.len() < err.len() && others == self.is.err {
+            err.to_owned()
+        } else {
+            format!("{line}\n{}", self.is.err)
+        }
     }
 }
 
@@ -130,7 +144,7 @@ fn check(case: &Case, types: &Checker, wrong: &mut Vec<String>) {
             for (part, is, should) in [
                 ("code", &format!("{:?}", is.code), &format!("{:?}", should.code)),
                 ("out", &is.out, &run.expected_out()),
-                ("err", &is.err, &should.err),
+                ("err", &is.err, &run.expected_err(&is.err)),
             ] {
                 if is != should {
                     let (is, should) = first_difference(is, should);
