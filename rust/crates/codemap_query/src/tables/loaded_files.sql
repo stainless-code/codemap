@@ -23,6 +23,12 @@ FROM roots r
 CROSS JOIN files f ON f.path > r.folder AND f.path < rtrim(r.folder, '/') || '0'
 WHERE f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');
 
+-- A test of types exports things to see whether TypeScript can name their types.
+INSERT OR IGNORE INTO temp.uncertain_files
+SELECT path, 'possibly', 'called_by_test_tool', NULL
+FROM files
+WHERE path GLOB '*.test-d.*' OR path GLOB '*.spec-d.*' OR path GLOB '*.tst.*';
+
 -- What a test reads as a file.
 CREATE TEMP TABLE IF NOT EXISTS test_data (path PRIMARY KEY);
 DELETE FROM temp.test_data;

@@ -72,27 +72,27 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 
 `used` says whether something uses the export: `no`, `possibly`, or `unknown` if codemap can't know it. `why` gives the reason, and `seen_at` the place that says so, as `file:line`. Only rows with `used` = `no` are listed, unless you pass `include_uncertain=1`.
 
-| `used`     | `why`                      | Meaning                                                                                                                                 |
-| ---------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `no`       | `no_use_found`             | Nothing uses it                                                                                                                         |
-| `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't. `seen_at` is its first use                                                |
-| `possibly` | `file_not_imported`        | Nobody imports its file. What loads the file by its name can read all of it: a migration, a plugin, the setup of a test tool            |
-| `possibly` | `passed_on`                | A file passes it on, and nobody imports that file, or in Python nobody takes it from there                                              |
-| `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there. The path of the import fits this file                                           |
-| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                                                              |
-| `possibly` | `called_on_unknown_object` | A call of this name leads nowhere, or is on an object of which nobody knows the class                                                   |
-| `possibly` | `does_something_itself`    | Only for files: nobody imports it, it exports nothing, and it does something when it runs, so it may be a script                        |
-| `possibly` | `loaded_by_framework`      | Nuxt offers it to all files by its name, without an import. `seen_at` is what says that this is Nuxt                                    |
-| `possibly` | `test_data`                | Its file is in a folder such as `fixtures` or `__testfixtures__`, and no other code imports it                                          |
-| `possibly` | `package_without_start`    | codemap knows nothing that starts this package, not even a test. `seen_at` is its `package.json`                                        |
-| `unknown`  | `syntax_error`             | Its file is broken, so codemap knows only a part of it. `seen_at` is the first error                                                    |
-| `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` in a Python module whose name begins with `_` |
-| `unknown`  | `handed_on`                | The code hands on the whole module, as in `use(radio)`, so nobody can tell what it takes                                                |
-| `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as ``import(`./pages/${name}.ts`)``                              |
-| `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                                                               |
-| `unknown`  | `called_by_test_tool`      | The test tool finds it by its name                                                                                                      |
-| `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                                                          |
-| `unknown`  | `not_followed`             | It is in a language, or taken by a part of a file, whose names codemap doesn't follow, such as the template of a `.vue` file            |
+| `used`     | `why`                      | Meaning                                                                                                                                                       |
+| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no`       | `no_use_found`             | Nothing uses it                                                                                                                                               |
+| `no`       | `only_in_own_file`         | Other files don't use it, so `export` can go, the code can't. `seen_at` is its first use                                                                      |
+| `possibly` | `file_not_imported`        | Nobody imports its file. What loads the file by its name can read all of it: a migration, a plugin, the setup of a test tool                                  |
+| `possibly` | `passed_on`                | A file passes it on, and nobody imports that file, or in Python nobody takes it from there                                                                    |
+| `possibly` | `import_leads_nowhere`     | An import asks for this name, and its file isn't there. The path of the import fits this file                                                                 |
+| `possibly` | `named_in_text`            | A string or a config names it, such as `"app.tasks.clean"`                                                                                                    |
+| `possibly` | `called_on_unknown_object` | A call of this name leads nowhere, or is on an object of which nobody knows the class                                                                         |
+| `possibly` | `does_something_itself`    | Only for files: nobody imports it, it exports nothing, and it does something when it runs, so it may be a script                                              |
+| `possibly` | `loaded_by_framework`      | Nuxt offers it to all files by its name, without an import. `seen_at` is what says that this is Nuxt                                                          |
+| `possibly` | `test_data`                | Its file is in a folder such as `fixtures` or `__testfixtures__`, and no other code imports it                                                                |
+| `possibly` | `package_without_start`    | codemap knows nothing that starts this package, not even a test. `seen_at` is its `package.json`                                                              |
+| `unknown`  | `syntax_error`             | Its file is broken, so codemap knows only a part of it. `seen_at` is the first error                                                                          |
+| `unknown`  | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` in a Python module whose name begins with `_`                       |
+| `unknown`  | `handed_on`                | The code hands on the whole module, as in `use(radio)`, so nobody can tell what it takes                                                                      |
+| `unknown`  | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as ``import(`./pages/${name}.ts`)``                                                    |
+| `unknown`  | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                                                                                     |
+| `unknown`  | `called_by_test_tool`      | The test tool finds it by its name. `possibly` for the exports of a type test such as `price.test-d.ts`, with which TypeScript checks that it can name a type |
+| `unknown`  | `member`                   | It is a member, and codemap doesn't follow the uses of members                                                                                                |
+| `unknown`  | `not_followed`             | It is in a language, or taken by a part of a file, whose names codemap doesn't follow, such as the template of a `.vue` file                                  |
 
 `loaded_by_computed_name` is `possibly` if the path is not known at all, as in `import(path)`. Then it counts only for names that three or more files of the same name export, such as `serve` in each `serve.ts`.
 

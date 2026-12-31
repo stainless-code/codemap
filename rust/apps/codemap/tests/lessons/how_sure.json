@@ -110,5 +110,26 @@
         "is": ["z possibly package_without_start"]
       }
     ]
+  },
+  {
+    "name": "an export of a type test is there for TypeScript",
+    "write": {
+      "package.json": "{\"main\": \"start.ts\"}",
+      "start.ts": "export const x = 1;\n",
+      "price.test-d.ts": "export const priced = 1;\ntest(\"x\", () => 1);\n",
+      "price.test.ts": "export const lost = 1;\ntest(\"x\", () => 1);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "name", "used", "why"],
+        "is": [
+          "price.test-d.ts priced possibly called_by_test_tool",
+          "price.test.ts lost no no_use_found",
+          "start.ts x possibly file_not_imported"
+        ]
+      }
+    ]
   }
 ]
