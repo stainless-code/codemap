@@ -11,6 +11,7 @@ import type { RunIndexOptions } from "../../src/application/run-index";
 import type { IndexResult } from "../../src/application/types";
 import * as runtime from "../../src/runtime";
 import type { CodemapDatabase } from "../../src/sqlite-db";
+import { FILE_NUMBERS, NUMBERED, withNumbers, withPaths } from "./file-numbers";
 import { noteStart } from "./note-start";
 import { settingsOf } from "./servers-in-rust";
 
@@ -42,23 +43,52 @@ function stateFor(db: CodemapDatabase): string {
 
 type Side = "main" | "rust";
 
-/** All tables with their rows, so that the other side has what a test changed. */
+function columnsOf(db: CodemapDatabase, table: string, side: Side): string {
+  if (!NUMBERED.includes(table)) return "*";
+  const other: Record<string, string> = {
+    file_path: "(SELECT id FROM rust.file_numbers WHERE path = t.file_path)",
+    file: "(SELECT path FROM rust.file_numbers WHERE id = t.file)",
+  };
+  return db
+    .query<{ name: string }>("SELECT name FROM pragma_table_info(?, ?)")
+    .all(table, side)
+    .map(({ name }) => other[name] ?? name)
+    .join(", ");
+}
+
+/**
+ * All tables with their rows, so that the other side has what a test changed.
+ * Each side gets `calls` and `references` as its version has them.
+ */
 function copy(db: CodemapDatabase, from: Side, to: Side): void {
   const inSchema = (side: Side) =>
     db
       .query<{ type: string; name: string; sql: string }>(
         `SELECT type, name, sql FROM ${side}.sqlite_schema
          WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
-         ORDER BY type != 'table'`,
+         ORDER BY type != 'table', name != 'files'`,
       )
       .all();
   for (const { type, name } of inSchema(to))
     if (type === "table" || type === "view")
       db.run(`DROP ${type} ${to}."${name}"`);
+  const isToRust = to === "rust";
   for (const { type, name, sql } of inSchema(from)) {
-    db.run(sql.replace(/^CREATE (?:UNIQUE )?\w+ /, `$&${to}.`));
+    if (["file_numbers", "number_file"].includes(name)) continue;
+    const made = isToRust ? withNumbers(sql) : withPaths(sql);
+    db.run(made.replace(/^CREATE (?:UNIQUE )?\w+ /, `$&${to}.`));
     if (type === "table")
-      db.run(`INSERT INTO ${to}."${name}" SELECT * FROM ${from}."${name}"`);
+      db.run(
+        `INSERT INTO ${to}."${name}" SELECT ${columnsOf(db, name, from)} FROM ${from}."${name}" t`,
+      );
+    if (isToRust && name === "files") {
+      db.run(
+        FILE_NUMBERS.replaceAll(/EXISTS (?=\w+ (?:\(|AFTER))/g, "$&rust."),
+      );
+      db.run(
+        "INSERT INTO rust.file_numbers (path) SELECT path FROM main.files",
+      );
+    }
   }
 }
 

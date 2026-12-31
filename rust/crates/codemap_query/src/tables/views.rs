@@ -75,7 +75,7 @@ pub(crate) fn why_slow(db: &Connection, sql: &str) -> rusqlite::Result<Option<St
         return Ok(None);
     }
     for view in VIEWS.into_iter().filter(|view| is_optional(view)) {
-        let last = format!("SELECT ifnull(max(id), 0) FROM {}", codemap_db::rows_of(view));
+        let last = format!("SELECT ifnull(max(id), 0) FROM main.\"{view}\"");
         let count: i64 = db.query_row(&last, [], |row| row.get(0))?;
         if count >= MANY {
             return Ok(Some(format!(
@@ -98,11 +98,18 @@ fn drop_views(db: &Connection, views: &[&str]) -> rusqlite::Result<()> {
     if views.is_empty() {
         return Ok(());
     }
-    let drop = |view| db.execute_batch(&format!("DROP VIEW temp.\"{view}\""));
-    while_writable(db, || views.iter().try_for_each(drop))
+    while_writable(db, || {
+        remove(db, views)?;
+        codemap_db::show_paths(db)
+    })
 }
 
-/// The columns of the views in the index, but the path is looked up only where a
+fn remove(db: &Connection, views: &[&str]) -> rusqlite::Result<()> {
+    let remove = |view| db.execute_batch(&format!("DROP VIEW IF EXISTS temp.\"{view}\""));
+    views.iter().try_for_each(remove)
+}
+
+/// The columns of the views that all connections have, but the path is looked up only where a
 /// query asks for it.
 fn add_views(db: &Connection, views: &[&str]) -> rusqlite::Result<()> {
     let mut names = db.prepare("SELECT name FROM pragma_table_info(?, 'main')")?;
@@ -110,17 +117,20 @@ fn add_views(db: &Connection, views: &[&str]) -> rusqlite::Result<()> {
         let columns: Vec<String> = names
             .query_map([view], |row| {
                 let name: String = row.get(0)?;
-                let is_path = name == "file_path";
+                let is_path = name == "file";
                 let path = "(SELECT path FROM main.file_numbers f WHERE f.id = file) AS file_path";
                 Ok(if is_path { path.to_owned() } else { name })
             })?
             .collect::<Result<_, _>>()?;
-        let (columns, rows) = (columns.join(", "), codemap_db::rows_of(view));
+        let columns = columns.join(", ");
         db.execute_batch(&format!(
-            "CREATE TEMP VIEW \"{view}\" AS SELECT {columns} FROM main.{rows}"
+            "CREATE TEMP VIEW \"{view}\" AS SELECT {columns} FROM main.\"{view}\""
         ))
     };
-    while_writable(db, || views.iter().try_for_each(&mut add))
+    while_writable(db, || {
+        remove(db, views)?;
+        views.iter().try_for_each(&mut add)
+    })
 }
 
 /// How often the query reads all rows of such a table or view.
@@ -134,7 +144,8 @@ fn count_full_reads(db: &Connection, sql: &str) -> rusqlite::Result<usize> {
         if VIEWS.iter().any(|view| what.strip_prefix("MATERIALIZE ") == Some(view)) {
             copied.push(step.get("id")?);
             count += 1;
-        } else if what.contains("_rows") && !copied.contains(&step.get("parent")?) {
+        } else if ["main.calls", "main.references"].iter().any(|table| what.contains(table))
+            && !copied.contains(&step.get("parent")?) {
             let reads_all = what.starts_with("SCAN")
                 || ["ANY(file)", "AUTOMATIC"].iter().any(|way| what.contains(way));
             count += usize::from(reads_all);
@@ -161,10 +172,10 @@ mod tests {
                ('empty.ts', '', 0, 1, 'ts', 0, 0);
              CREATE TEMP TABLE numbers AS WITH RECURSIVE numbers(n) AS (
                SELECT 0 UNION ALL SELECT n + 1 FROM numbers LIMIT {calls}) SELECT n FROM numbers;
-             INSERT INTO call_rows (file, caller_name, caller_scope, callee_name, line_start,
+             INSERT INTO main.calls (file, caller_name, caller_scope, callee_name, line_start,
                column_start, column_end) SELECT 1 + n % 2, 'a', '', 'b' || n, n % 5, n, 1
                FROM numbers;
-             INSERT INTO reference_rows (file, name, kind, line_start, column_start, column_end)
+             INSERT INTO main.\"references\" (file, name, kind, line_start, column_start, column_end)
                SELECT 1 + n % 2, 'b' || n, 'value', n % 7, n, 1 FROM numbers;
              PRAGMA optimize = 0x10002;
              PRAGMA query_only = 1;"
@@ -278,7 +289,7 @@ mod tests {
             drop_views(&db, &views).unwrap();
         }
         assert_eq!(why_slow(&db, by_path).unwrap(), None);
-        db.execute_batch("PRAGMA query_only = 0; UPDATE call_rows SET id = 1000000 WHERE id = 7")
+        db.execute_batch("PRAGMA query_only = 0; UPDATE main.calls SET id = 1000000 WHERE id = 7")
             .unwrap();
         assert!(why_slow(&db, by_path).unwrap().unwrap().contains("all rows of `calls`"));
         for sql in [by_name, of_path, inner, count] {
@@ -287,6 +298,6 @@ mod tests {
         read(&db, "SELECT nonsense FROM files LEFT JOIN calls", &[], None).unwrap_err();
         read(&db, "SELECT nonsense FROM calls", &[], None).unwrap_err();
         assert_eq!(read(&db, count, &[], None).unwrap().rows.len(), MANY);
-        assert!(!codemap_db::has_query_table(&db, "calls").unwrap());
+        assert_eq!(count_full_reads(&db, by_name).unwrap(), 1);
     }
 }

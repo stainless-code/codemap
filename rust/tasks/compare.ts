@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { openCodemapDatabase } from "../../src/sqlite-db";
 import type { CodemapDatabase } from "../../src/sqlite-db";
+import { VIEWS } from "./file-numbers";
 import { ScopeNames } from "./scope-names";
 import { Findings, inOrderOfRules, KEYS, show } from "./wanted";
 import type { Row } from "./wanted";
@@ -37,15 +38,6 @@ const LINKS_WITHOUT_KEY: Record<string, string> = {
   receiver_symbol_id: "symbols",
 };
 
-/** Where Rust has the rows of a view, see `views.sql`. */
-const STORED: Record<string, string> = {
-  calls: "call_rows",
-  references: "reference_rows",
-};
-const SHOWN_AS = new Map(
-  Object.entries(STORED).map(([name, rows]) => [rows, name]),
-);
-
 const quote = (name: string): string => `"${name}"`;
 
 class Index {
@@ -55,8 +47,15 @@ class Index {
 
   constructor(path: string) {
     this.#db = openCodemapDatabase(path, true);
+    if (this.#hasNumbers()) this.#db.run(VIEWS);
     const scopes = "SELECT * FROM scopes ORDER BY file_path, local_id";
     this.#scopes = new ScopeNames(this.#db.query<Row>(scopes).all());
+  }
+
+  /** Only Rust has them. */
+  #hasNumbers(): boolean {
+    const sql = "SELECT 1 FROM sqlite_master WHERE name = 'file_numbers'";
+    return this.#db.query(sql).get() != null;
   }
 
   tables(): string[] {
@@ -65,7 +64,7 @@ class Index {
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
       )
       .all()
-      .map(({ name }) => SHOWN_AS.get(name) ?? name)
+      .map(({ name }) => name)
       .filter((name) => !NOT_COMPARED.has(name));
   }
 
@@ -96,11 +95,11 @@ class Index {
     const links = new Map(
       this.#db
         .query<{ from: string; table: string }>(
-          `SELECT "from", "table" FROM sqlite_master m, pragma_foreign_key_list(m.name)
-           WHERE m.name IN (?, ?) AND "table" NOT IN ('files', 'file_numbers')`,
+          `SELECT "from", "table" FROM pragma_foreign_key_list(?, 'main')
+           WHERE "table" NOT IN ('files', 'file_numbers')`,
         )
-        .all(table, STORED[table] ?? table)
-        .map((link) => [link.from, SHOWN_AS.get(link.table) ?? link.table]),
+        .all(table)
+        .map((link) => [link.from, link.table]),
     );
     const columns = this.#columns(table).filter(
       (name) => !leftOut.includes(name),
