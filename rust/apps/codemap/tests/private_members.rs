@@ -218,3 +218,39 @@ fn what_others_can_use_is_refused() {
         assert!(said.contains(why), "{code}: {said}");
     }
 }
+
+#[test]
+fn a_name_can_be_written_with_its_hash() {
+    let code = "export class A {
+  #size = 1;
+  size = 2;
+  get() { return this.#size + this.size; }
+}
+";
+    let after = code.replace("#size", "#count");
+    for names in [["#size", "#count"], ["#size", "count"]] {
+        let (project, left) = rename(code, &[], &names);
+        assert_eq!(project.read(FILE), after, "{names:?}");
+        assert_eq!(left, [""; 0]);
+    }
+    let own = code.replace("  size = 2;\n", "").replace(" + this.size", "");
+    let (project, _) = rename(&own, &[], &["size", "#count"]);
+    assert_eq!(project.read(FILE), own.replace("#size", "#count"));
+
+    let plain = "export class A { constructor(private size: number) { this.size; } }\nexport const width = 1;\n";
+    for (old, line) in [("size", 1), ("width", 2)] {
+        let said = refusal(plain, &[], &[old, "#count"]);
+        let reason = format!(
+            "src/a.ts:{line} is \"{old}\", without a #. With one it would be private at run time too, so \"#count\" is no new name for it."
+        );
+        assert!(said.contains(&reason), "{said}");
+    }
+    let said = refusal(plain, &[], &["#size", "count"]);
+    assert!(said.contains("no symbol named \"#size\" in src/a.ts."), "{said}");
+
+    let project = Project::new(&[(FILE, code)]);
+    let shown = text(&project.run(&["show", "#size"]));
+    assert!(shown.contains("src/a.ts:2"), "{shown}");
+    let impact = project.run(&["impact", "#size"]);
+    assert!(impact.status.success(), "{}", text(&impact));
+}

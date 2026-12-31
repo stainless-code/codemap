@@ -9,7 +9,7 @@ of the name, the rename stops and lists them, and `--define-line` picks one.
 
 The rename stops with an error, and changes nothing, when the new name is not
 valid or already used there, when the old name is unknown, for class members
-that are neither `private` nor #names, for exported members of a namespace, and
+that are neither `private` nor #names ('#size' or size), for exported members of a namespace, and
 when the file with the definition has a syntax error. Uses that are left alone
 (dynamic imports, nested namespaces, JSDoc types, `other.name` of a private
 member, …) are listed by file and line, and so are the lines with the name in
