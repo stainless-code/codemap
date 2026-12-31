@@ -19,7 +19,6 @@ import { loadUserConfig, resolveCodemapConfig } from "../config";
 import type { CodemapDatabase } from "../db";
 import {
   closeDb,
-  createIndexes,
   createSchema,
   createTables,
   getMeta,
@@ -360,7 +359,6 @@ describe("runCodemapIndex", () => {
             ) STRICT;
           `);
         createTables(legacy);
-        createIndexes(legacy);
         setMeta(legacy, "schema_version", "41");
       } finally {
         closeDb(legacy);

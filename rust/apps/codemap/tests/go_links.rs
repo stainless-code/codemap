@@ -650,3 +650,25 @@ fn go_runs_some_functions_itself() {
         assert_eq!(doubt(&root, file, name), "not listed, certain: false", "{name}");
     }
 }
+
+/// Both versions of `run` are linked, although a build has only one of them.
+#[test]
+fn links_between_files_say_that_builds_differ() {
+    let (_folder, root) = project(&[
+        ("run_windows.go", "package main\n\nfunc run() { more() }\n"),
+        ("run_other.go", "//go:build !windows\n\npackage main\n\nfunc run() {}\n"),
+        ("more_windows.go", "package main\n\nfunc more() { run() }\n"),
+        ("main.go", "package main\n\nfunc main() { plain() }\n"),
+        ("plain.go", "package main\n\nfunc plain() {}\n"),
+    ]);
+    let says_it = |text: &str| text.contains("doesn't know which files a build takes");
+    for (file, differs) in [("run_other.go", true), ("run_windows.go", true), ("plain.go", false)] {
+        let impact = ask(&root, &format!("impact {file} --json"));
+        assert_eq!(says_it(impact["note"].as_str().unwrap_or_default()), differs, "{impact:#}");
+        let answer = impact["answer"].as_str().unwrap();
+        assert_eq!(answer.contains("knows of no missing one"), !differs, "{answer}");
+        let list = ["query", "--json", "--recipe", "importers-of-file", "--params"];
+        let found = codemap(&root, &[&list[..], &[&format!("target={file}")]].concat());
+        assert_eq!(says_it(&found.err), differs, "{}{}", found.out, found.err);
+    }
+}
