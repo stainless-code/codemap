@@ -1,6 +1,5 @@
 //! What kind of text stands behind `from`, without a look at the disk.
 
-use crate::json::is_line_break;
 use crate::paths::extension;
 
 /// What an import is resolved for: the order of the extensions differs.
@@ -48,8 +47,7 @@ pub(crate) fn is_relative(specifier: &str) -> bool {
 
 /// `./icon.svg?raw` and `./worker?worker` use the file before the `?`.
 pub(crate) fn without_query(specifier: &str) -> &str {
-    let last_line = specifier.rfind(is_line_break).unwrap_or(0);
-    specifier[last_line..].find('?').map_or(specifier, |query| &specifier[..last_line + query])
+    specifier.split_once('?').map_or(specifier, |(path, _)| path)
 }
 
 /// A file, not a package or a URL.
@@ -176,8 +174,7 @@ mod tests {
     #[test]
     fn a_query_ends_the_path() {
         assert_eq!(without_query("./a?raw?b"), "./a");
-        assert_eq!(without_query("a?b\n?c"), "a?b\n");
-        assert_eq!(without_query("a?b\nc"), "a?b\nc");
+        assert_eq!(without_query("./a?b\u{2028}c"), "./a");
     }
 
     #[test]
