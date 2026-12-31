@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_index::{Part, Running};
+use codemap_index::{Memory, Part, Running};
 use codemap_project::config::UserConfig;
 use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal, program};
@@ -33,6 +33,8 @@ pub(crate) struct Helper {
     /// Without this there is nothing to do any more, so a run ends at once. What it
     /// writes would keep Git from deleting the folder.
     needs: Option<Identity>,
+    /// It takes over what the runs have looked at.
+    memory: Option<Arc<Memory>>,
     shared: Arc<Shared>,
 }
 
@@ -46,6 +48,8 @@ struct Shared {
 #[derive(Debug)]
 struct State {
     run: Option<Run>,
+    /// A run that has done its work, and now writes down what it looked at.
+    handing_over: Option<HandingOver>,
     /// How many runs have ended. A call that waits compares it.
     ended: u64,
     /// What the last one of them was given.
@@ -55,15 +59,37 @@ struct State {
 }
 
 impl State {
-    const NEW: Self =
-        Self { run: None, ended: 0, last: None, outcome: Ok(Ok(String::new())), is_stopped: false };
+    const NEW: Self = Self {
+        run: None,
+        handing_over: None,
+        ended: 0,
+        last: None,
+        outcome: Ok(Ok(String::new())),
+        is_stopped: false,
+    };
 
     /// Ends the run that is going on, and gives its number.
     fn kill(&mut self) -> Option<u32> {
+        self.stop_handing_over();
         let mut run = self.run.take()?;
         drop(run.child.kill());
         drop(run.child.wait());
         Some(run.child.id())
+    }
+
+    /// The index stays, so only the next look takes longer.
+    fn stop_handing_over(&mut self) {
+        if let Some(mut last) = self.handing_over.take() {
+            drop(last.child.kill());
+            drop(last.child.wait());
+        }
+    }
+
+    /// The run has done its work.
+    fn end(&mut self, given: Given, outcome: Outcome) {
+        self.outcome = outcome;
+        self.last = Some(given);
+        self.ended += 1;
     }
 }
 
@@ -79,11 +105,19 @@ struct Given {
 }
 
 #[derive(Debug)]
+struct HandingOver {
+    child: Child,
+    _input: ChildStdin,
+    /// Which run it was
+    number: u64,
+}
+
+#[derive(Debug)]
 struct Run {
     child: Child,
     given: Given,
     /// The run ends when this is closed.
-    _input: ChildStdin,
+    input: ChildStdin,
     _turn: runs::Run,
 }
 
@@ -95,17 +129,21 @@ pub(crate) struct Work<'a> {
     pub(crate) config: &'a Config,
     /// The files that are enough. Nothing for all of them.
     pub(crate) part: Option<&'a Part>,
+    /// Whether somebody will ask again soon. Then the run hands over what it has
+    /// looked at.
+    pub(crate) hands_over: bool,
 }
 
 impl Work<'_> {
     /// What the program reads.
     fn order(&self) -> String {
-        json!({ "settings": self.config.user, "part": self.part }).to_string()
+        json!({ "settings": self.config.user, "part": self.part, "hands_over": self.hands_over })
+            .to_string()
     }
 
     /// Two with the same name do the same.
     fn name(&self) -> String {
-        format!("{:?} {}", self.command, self.order())
+        format!("{:?} {}", self.command, Self { hands_over: false, ..*self }.order())
     }
 }
 
@@ -119,9 +157,13 @@ pub(crate) struct Done {
 }
 
 impl Helper {
-    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
+    pub(crate) fn new(
+        runs: &Arc<Runs>,
+        needs: Option<Identity>,
+        memory: Option<Arc<Memory>>,
+    ) -> Self {
         let shared = Shared { state: Mutex::new(State::NEW), has_ended: Condvar::new() };
-        Self { runs: Arc::clone(runs), needs, shared: Arc::new(shared) }
+        Self { runs: Arc::clone(runs), needs, memory, shared: Arc::new(shared) }
     }
 
     /// Waits for the run that is going on, or for a new one. `not_yet` says how
@@ -192,9 +234,21 @@ impl Helper {
 
     /// Waits until no run is going on, for somebody who has time.
     pub(crate) fn wait_for_rest(&self) {
+        self.wait_while(|state| state.run.is_some() || state.handing_over.is_some());
+    }
+
+    /// Waits until the last run has handed over what it looked at. To look again would
+    /// take longer.
+    pub(crate) fn wait_for_what_it_saw(&self, call: &Call) {
+        self.wait_while(|state| {
+            state.handing_over.is_some() && !call.stop.is_set() && Instant::now() < call.deadline
+        });
+    }
+
+    fn wait_while(&self, goes_on: impl Fn(&State) -> bool) {
         let is_needed = || self.needs.as_ref().is_none_or(Identity::is_there);
         let mut state = self.shared.state();
-        while state.run.is_some() && !state.is_stopped && is_needed() {
+        while goes_on(&state) && !state.is_stopped && is_needed() {
             state = self
                 .shared
                 .has_ended
@@ -205,7 +259,8 @@ impl Helper {
     }
 
     fn start(&self, state: &mut State, work: Work, turn: runs::Run) -> Result<(), Failure> {
-        let Work { command, config, .. } = work;
+        state.stop_handing_over();
+        let Work { command, config, hands_over, .. } = work;
         let given = Given { began: Instant::now(), work: work.name() };
         let started = env::current_exe().and_then(|program| {
             program::command(program)
@@ -227,9 +282,11 @@ impl Helper {
         let order = work.order();
         // If it has ended already, its exit says more than this.
         drop(writeln!(input, "{order}"));
-        state.run = Some(Run { child, given, _input: input, _turn: turn });
+        state.run = Some(Run { child, given, input, _turn: turn });
         let shared = Arc::clone(&self.shared);
-        thread::spawn(move || shared.follow(BufReader::new(errors), output));
+        let memory = self.memory.clone();
+        let takes_over = hands_over.then(|| config.clone());
+        thread::spawn(move || shared.follow(errors, output, memory.as_deref(), takes_over));
         Ok(())
     }
 
@@ -251,18 +308,51 @@ impl Shared {
 
     /// Passes on what the run says, until it ends. If it fails, its last line is
     /// the reason, and whoever waits for it says that.
-    fn follow(&self, errors: impl BufRead, mut output: impl Read) {
-        let mut last: Option<String> = None;
-        for line in errors.lines().map_while(Result::ok) {
-            last.replace(line).iter().for_each(log);
-        }
+    ///
+    /// With `takes_over`, the settings of the run, it says in its first line what it did,
+    /// and in a second one what it has looked at. Nobody waits for that one here.
+    fn follow(
+        &self,
+        errors: impl Read + Send + 'static,
+        output: impl Read,
+        memory: Option<&Memory>,
+        takes_over: Option<Config>,
+    ) {
+        let errors = thread::spawn(move || {
+            let mut last: Option<String> = None;
+            for line in BufReader::new(errors).lines().map_while(Result::ok) {
+                last.replace(line).iter().for_each(log);
+            }
+            last
+        });
+        let mut output = BufReader::new(output);
         let mut said = String::new();
+        if let Some(config) = takes_over {
+            drop(output.read_line(&mut said));
+            if said.ends_with('\n') {
+                let number = self.has_done(said, memory);
+                let mut handed = String::new();
+                drop(output.read_to_string(&mut handed));
+                if let Some((memory, _)) = memory.zip(number) {
+                    memory.take_over(&config, &handed);
+                }
+                errors.join().ok().flatten().iter().for_each(log);
+                let mut state = self.state();
+                if state.handing_over.as_ref().map(|run| run.number) == number {
+                    state.stop_handing_over();
+                }
+                drop(state);
+                return self.has_ended.notify_all();
+            }
+        }
         drop(output.read_to_string(&mut said));
+        let last = errors.join().ok().flatten();
         let mut state = self.state();
         let Some(mut run) = state.run.take() else { return };
-        state.outcome = match run.child.wait() {
+        let outcome = match run.child.wait() {
             Ok(status) if status.success() => {
                 last.iter().for_each(log);
+                forget_if_idle(&said, memory);
                 Ok(Ok(said))
             }
             Ok(status) => match last {
@@ -274,28 +364,50 @@ impl Shared {
             },
             Err(error) => Err(error.to_string()),
         };
-        state.last = Some(run.given);
-        state.ended += 1;
+        state.end(run.given, outcome);
         drop(state);
         self.has_ended.notify_all();
+    }
+
+    /// The index is up to date, and the program goes on. Gives the number of the run,
+    /// or nothing if somebody has ended it.
+    fn has_done(&self, said: String, memory: Option<&Memory>) -> Option<u64> {
+        forget_if_idle(&said, memory);
+        let mut state = self.state();
+        let Run { child, given, input, .. } = state.run.take()?;
+        state.end(given, Ok(Ok(said)));
+        let number = state.ended;
+        state.handing_over = Some(HandingOver { child, _input: input, number });
+        drop(state);
+        self.has_ended.notify_all();
+        Some(number)
+    }
+}
+
+/// The run had nothing to do, although a file has another time.
+fn forget_if_idle(said: &str, memory: Option<&Memory>) {
+    if let Some(memory) = memory.filter(|_| said.trim_ascii().is_empty()) {
+        memory.forget();
     }
 }
 
 /// What a server tells the program that it starts, on one line.
-#[derive(Deserialize)]
-struct Order {
-    settings: UserConfig,
-    part: Option<Part>,
+#[derive(Debug, Deserialize)]
+pub struct Order {
+    pub settings: UserConfig,
+    pub part: Option<Part>,
+    /// After the line that says what it did, one with what it has looked at
+    #[serde(default)]
+    pub hands_over: bool,
 }
 
-/// For the program that a server started: the settings it works with, and the
-/// files if some are enough. It ends with the server, however that ends, because
+/// For the program that a server started. It ends with the server, however that ends, because
 /// then its input is closed.
-pub fn work_from_server() -> Result<(UserConfig, Option<Part>), Refusal> {
+pub fn work_from_server() -> Result<Order, Refusal> {
     let mut line = String::new();
     let read = io::stdin().read_line(&mut line).map_err(|error| error.to_string());
     let order = read.and_then(|_| serde_json::from_str(&line).map_err(|error| error.to_string()));
-    let Order { settings, part } = order.map_err(|error| {
+    let order = order.map_err(|error| {
         Refusal(format!("codemap: only a server starts this command ({error})."))
     })?;
     thread::spawn(|| {
@@ -305,5 +417,5 @@ pub fn work_from_server() -> Result<(UserConfig, Option<Part>), Refusal> {
         #[expect(clippy::exit, reason = "the work itself is on another thread")]
         process::exit(1);
     });
-    Ok((settings, part))
+    Ok(order)
 }

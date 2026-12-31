@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 dunce.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
