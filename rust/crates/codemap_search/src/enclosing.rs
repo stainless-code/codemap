@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use codemap_db::rusqlite::{self, CachedStatement, Connection, OptionalExtension};
-use codemap_db::unfollowed;
+use codemap_db::{unfollowed, unread_parts};
 use codemap_js::{Allocator, ScopeKind};
 use codemap_text::js;
 use regex::Regex;
@@ -49,6 +49,7 @@ pub struct Containers {
     /// Where the last one in each [`GROUP`] ends. Most groups end before a line,
     /// and a large file has thousands of them.
     last_lines: Vec<u32>,
+    unread_parts: Vec<(u32, u32)>,
 }
 
 const GROUP: usize = 64;
@@ -89,6 +90,8 @@ struct Declarations {
     symbols: Vec<Symbol>,
     tests: Vec<Declared>,
     functions: Vec<Declared>,
+    /// First and last line of each one.
+    unread_parts: Vec<(u32, u32)>,
 }
 
 /// The file has a syntax error, so its functions are unknown.
@@ -102,6 +105,7 @@ enum Language {
     /// These only if the index has files of them.
     Python,
     Go,
+    More(codemap_structure::Language),
 }
 
 impl<'db> Enclosing<'db> {
@@ -118,7 +122,8 @@ impl<'db> Enclosing<'db> {
         Ok(match name {
             Some("Python") => Some(Language::Python),
             Some("Go") => Some(Language::Go),
-            _ => None,
+            Some(_) => codemap_structure::Language::of(path).map(Language::More),
+            None => None,
         })
     }
 
@@ -134,8 +139,14 @@ impl<'db> Enclosing<'db> {
         let indexed = self.db.map(|db| from_index(db, path, text, language)).transpose()?.flatten();
         let declarations = indexed.unwrap_or_else(|| match language {
             Language::Script => from_text(path, text),
-            Language::Python => from_outline(codemap_python::outline(text, path)),
-            Language::Go => from_outline(codemap_go::outline(text, path)),
+            Language::Python => codemap_python::outline(text, path).map(from_outline).ok_or(Broken),
+            Language::Go => codemap_go::outline(text, path).map(from_outline).ok_or(Broken),
+            Language::More(language) => codemap_structure::outline(language, text)
+                .map(|(symbols, unread_parts)| Declarations {
+                    unread_parts,
+                    ..from_outline(symbols)
+                })
+                .ok_or(Broken),
         });
         Ok(declarations.map(|declarations| Containers::new(declarations, text)))
     }
@@ -153,7 +164,7 @@ fn from_index(
     let _snapshot = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
     let is_broken: Option<bool> = db
         .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM parse_errors WHERE file_path = path)
+            "SELECT EXISTS (SELECT 1 FROM parse_errors WHERE file_path = path AND line_end IS NULL)
              FROM files WHERE path = ? AND content_hash = ?",
         )?
         .query_row([path, &codemap_text::hash(text)], |row| row.get(0))
@@ -171,7 +182,7 @@ fn from_index(
         .query_map([path], |row| {
             let declared = declared(row)?;
             let column = row.get::<_, Option<u32>>(4)?.unwrap_or(0);
-            let is_decorated = language == Language::Python
+            let is_decorated = matches!(language, Language::Python | Language::More(_))
                 && row.get::<_, Option<u32>>(7)? != Some(declared.line_start);
             Ok(Symbol {
                 declared,
@@ -182,7 +193,12 @@ fn from_index(
         })?
         .collect::<Result<_, _>>()?;
     if language != Language::Script {
-        return Ok(Some(Ok(Declarations { symbols, tests: Vec::new(), functions: Vec::new() })));
+        let unread_parts = match language {
+            Language::More(_) => unread_parts::of_file(db, path)?,
+            _ => Vec::new(),
+        };
+        let (tests, functions) = (Vec::new(), Vec::new());
+        return Ok(Some(Ok(Declarations { symbols, tests, functions, unread_parts })));
     }
     let read = |mut query: CachedStatement<'_>| {
         query.query_map([path], declared)?.collect::<Result<Vec<_>, _>>()
@@ -199,7 +215,7 @@ fn from_index(
     } else {
         Vec::new()
     };
-    Ok(Some(Ok(Declarations { symbols, tests, functions })))
+    Ok(Some(Ok(Declarations { symbols, tests, functions, unread_parts: Vec::new() })))
 }
 
 fn declared(row: &rusqlite::Row<'_>) -> rusqlite::Result<Declared> {
@@ -248,12 +264,13 @@ fn from_text(path: &str, text: &str) -> Result<Declarations, Broken> {
                 Some(declared(name, "function", row.line_start, row.line_end))
             })
             .collect(),
+        unread_parts: Vec::new(),
     })
 }
 
 /// Its tests are functions and classes with a name, so they are symbols too.
-fn from_outline(symbols: Option<Vec<codemap_facts::Declared>>) -> Result<Declarations, Broken> {
-    let symbols = symbols.ok_or(Broken)?.into_iter().map(|found| Symbol {
+fn from_outline(symbols: Vec<codemap_facts::Declared>) -> Declarations {
+    let symbols = symbols.into_iter().map(|found| Symbol {
         column: if found.name_line == found.line_start { found.name_column } else { 0 },
         is_in_scope: found.is_in_scope,
         has_body: found.has_body,
@@ -264,13 +281,14 @@ fn from_outline(symbols: Option<Vec<codemap_facts::Declared>>) -> Result<Declara
             line_end: found.line_end,
         },
     });
-    Ok(Declarations { symbols: symbols.collect(), tests: Vec::new(), functions: Vec::new() })
+    let (tests, functions, unread_parts) = Default::default();
+    Declarations { symbols: symbols.collect(), tests, functions, unread_parts }
 }
 
 impl Containers {
     fn new(declarations: Declarations, text: &str) -> Self {
         let unindexed = without_entry(&declarations, text);
-        let Declarations { symbols, tests, .. } = declarations;
+        let Declarations { symbols, tests, unread_parts, .. } = declarations;
         let container = |declared: Declared, column, role| {
             let Declared { name, kind, line_start, line_end } = declared;
             Container { name, kind, line_start, line_end, column, role, has_entry: true }
@@ -288,7 +306,7 @@ impl Containers {
         });
         let last_line = |group: &[Container]| group.iter().map(|one| one.line_end).max();
         let last_lines = all.chunks(GROUP).filter_map(last_line).collect();
-        Self { all, last_lines }
+        Self { all, last_lines, unread_parts }
     }
 
     /// At least all that have this line.
@@ -296,6 +314,16 @@ impl Containers {
         let started = self.all.partition_point(|one| one.line_start <= line);
         let groups = self.all[..started].chunks(GROUP).zip(&self.last_lines);
         groups.filter(move |(_, last_line)| **last_line >= line).flat_map(|(group, _)| group)
+    }
+
+    /// Where a part starts that nobody can read, in the function around a line or right
+    /// next to it. In a type, only the line itself counts.
+    pub fn unread_part(&self, line: u32, around: Option<&EnclosingSymbol>) -> Option<u32> {
+        let (first, last) = around
+            .filter(|symbol| matches!(&*symbol.kind, "function" | "method"))
+            .map_or((line, line), |symbol| (symbol.line_start, symbol.line_end));
+        let mut parts = self.unread_parts.iter();
+        parts.find(|(start, end)| *start <= last + 1 && *end + 1 >= first).map(|part| part.0)
     }
 
     /// `line` counts from 1, `column` in UTF-16 units.
@@ -322,7 +350,7 @@ impl Symbol {
             return Some(Role::Function);
         }
         let is_shown = match &*self.declared.kind {
-            "class" | "enum" | "interface" | "namespace" | "type" => true,
+            "class" | "enum" | "interface" | "namespace" | "record" | "type" => true,
             "const" | "let" | "var" => !self.is_in_scope,
             _ => false,
         };
@@ -334,7 +362,7 @@ const NOT_ON_THIS_LINE: u32 = u32::MAX;
 
 /// Functions with a name that the index has no symbol for: `setTimeout(function later() {})`.
 fn without_entry(declarations: &Declarations, text: &str) -> Vec<Container> {
-    let Declarations { symbols, tests, functions } = declarations;
+    let Declarations { symbols, tests, functions, .. } = declarations;
     if functions.is_empty() {
         return Vec::new();
     }

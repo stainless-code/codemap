@@ -1,0 +1,34 @@
+{
+  "kind": "structure",
+  "question": "Which methods of the library have a cyclomatic complexity of 15 or more, functions in them included?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.complexity >= 15 AND s.file_path LIKE 'gson/src/main/%'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/main/java/com/google/gson/JsonPrimitive.java:352",
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java:171",
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java:348",
+    "gson/src/main/java/com/google/gson/internal/LinkedTreeMap.java:328",
+    "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java:450",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:181",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:341",
+    "gson/src/main/java/com/google/gson/internal/bind/util/ISO8601Utils.java:150",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:555",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:594",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:762",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:819",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:931",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:1341",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:1501",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:1634",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:1895",
+    "gson/src/main/java/com/google/gson/stream/JsonWriter.java:748"
+  ],
+  "found": "javac 17's parser: if, loops, catch, ? :, case with a value, && and ||"
+}

@@ -155,7 +155,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -312,7 +312,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -379,7 +379,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -484,7 +484,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -583,7 +583,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -684,7 +684,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -754,7 +754,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -969,7 +969,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1231,7 +1231,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1476,7 +1476,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1488,7 +1488,7 @@
         },
         {
           "table": "parse_errors",
-          "row": "[\"deep.css\",0,0,\"parser threw: the CSS parser crashed on this file\"]"
+          "row": "[\"deep.css\",0,0,\"parser threw: the CSS parser crashed on this file\",null]"
         }
       ],
       "answers": []
@@ -1557,7 +1557,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1626,7 +1626,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1724,7 +1724,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -1888,7 +1888,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2003,7 +2003,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2103,7 +2103,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2174,7 +2174,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2266,7 +2266,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2371,7 +2371,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2451,7 +2451,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2562,7 +2562,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -2676,7 +2676,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -3614,7 +3614,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -5207,7 +5207,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -5227,7 +5227,7 @@
         },
         {
           "table": "parse_errors",
-          "row": "[\"src/Card.vue\",3,17,\"Expected `,` or `}` but found `from`\"]"
+          "row": "[\"src/Card.vue\",3,17,\"Expected `,` or `}` but found `from`\",null]"
         },
         {
           "table": "re_export_chains",
@@ -5501,7 +5501,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -6054,7 +6054,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -6585,7 +6585,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -6597,39 +6597,39 @@
         },
         {
           "table": "parse_errors",
-          "row": "[\"half.ts\",4,1,\"Expected `)` but found `EOF`\"]"
+          "row": "[\"half.ts\",4,1,\"Expected `)` but found `EOF`\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"html.ts\",1,11,\"Expected `>` but found `Identifier`\"]"
+          "row": "[\"html.ts\",1,11,\"Expected `>` but found `Identifier`\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"merge.ts\",1,1,\"Encountered diff marker\"]"
+          "row": "[\"merge.ts\",1,1,\"Encountered diff marker\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"quote.ts\",1,11,\"Unterminated string\"]"
+          "row": "[\"quote.ts\",1,11,\"Unterminated string\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"regex.ts\",1,11,\"Flag g is mentioned twice in regular expression literal\"]"
+          "row": "[\"regex.ts\",1,11,\"Flag g is mentioned twice in regular expression literal\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"regex.ts\",1,7,\"Unexpected token\"]"
+          "row": "[\"regex.ts\",1,7,\"Unexpected token\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"return.mjs\",1,1,\"A 'return' statement can only be used within a function body.\"]"
+          "row": "[\"return.mjs\",1,1,\"A 'return' statement can only be used within a function body.\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"types.js\",1,7,\"Missing initializer in const declaration\"]"
+          "row": "[\"types.js\",1,7,\"Missing initializer in const declaration\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"types.js\",1,8,\"Expected a semicolon or an implicit semicolon after a statement, but found none\"]"
+          "row": "[\"types.js\",1,8,\"Expected a semicolon or an implicit semicolon after a statement, but found none\",null]"
         },
         {
           "table": "references",
@@ -6829,7 +6829,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -6841,11 +6841,11 @@
         },
         {
           "table": "parse_errors",
-          "row": "[\"chain.js\",1,181,\"Unexpected token\"]"
+          "row": "[\"chain.js\",1,181,\"Unexpected token\",null]"
         },
         {
           "table": "parse_errors",
-          "row": "[\"deep.ts\",0,0,\"nested too deeply to parse\"]"
+          "row": "[\"deep.ts\",0,0,\"nested too deeply to parse\",null]"
         },
         {
           "table": "references",
@@ -7227,7 +7227,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -7814,7 +7814,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -8464,7 +8464,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -9283,7 +9283,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -9295,7 +9295,7 @@
         },
         {
           "table": "parse_errors",
-          "row": "[\"src/broken.ts\",1,7,\"Unexpected token\"]"
+          "row": "[\"src/broken.ts\",1,7,\"Unexpected token\",null]"
         },
         {
           "table": "references",
@@ -9836,7 +9836,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -9958,7 +9958,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -10177,7 +10177,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",
@@ -11069,7 +11069,7 @@
         },
         {
           "table": "meta",
-          "row": "[\"schema_version\",\"64\"]"
+          "row": "[\"schema_version\",\"66\"]"
         },
         {
           "table": "meta",

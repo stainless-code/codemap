@@ -70,6 +70,11 @@ struct Css;
 struct Python;
 /// Only with the setting `go`.
 struct Go;
+/// Only with the setting `moreLanguages`.
+struct Structure(codemap_structure::Language);
+
+static MORE: [Structure; codemap_structure::Language::ALL.len()] =
+    [Structure(codemap_structure::Language::Java)];
 
 /// The first one that takes a file reads it. The others are read as text.
 const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
@@ -82,7 +87,8 @@ pub(crate) fn language_of(
 ) -> (Option<&'static dyn Language>, &'static str) {
     let python = previews.python.then_some(&Python as &'static dyn Language);
     let go = previews.go.then_some(&Go as &'static dyn Language);
-    for language in LANGUAGES.into_iter().chain(python).chain(go) {
+    let more = MORE.iter().filter(|_| previews.more).map(|one| one as &'static dyn Language);
+    for language in LANGUAGES.into_iter().chain(python).chain(go).chain(more) {
         if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);
         }
@@ -226,10 +232,25 @@ impl Language for Go {
     }
 }
 
+impl Language for Structure {
+    fn name_of(&self, path: &str, _: &str) -> Option<&'static str> {
+        (codemap_structure::Language::of(path) == Some(self.0)).then(|| self.0.name())
+    }
+
+    fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
+        (file.add_to)(rows, false);
+        let SourceFile { source, path, wants_clone_tokens, .. } = *file;
+        codemap_structure::extract(self.0, source, path, rows, wants_clone_tokens).into()
+    }
+
+    /// Nobody follows its imports yet.
+    fn add_imports_and_tests(&self, _: &SourceFile, _: &mut Rows, _: Cell) {}
+}
+
 /// Gives the text for the first error.
 fn add_errors(rows: &mut Rows, path: Cell, errors: &[ParseErrorRow]) -> Option<String> {
     rows.table(Table::ParseErrors, errors, |row, error| {
-        row.add(&[&path, &error.line, &error.column, &error.message]);
+        row.add(&[&path, &error.line, &error.column, &error.message, &Cell::Null]);
     });
     errors.first().map(|error| format!("syntax error: {}", error.message))
 }
@@ -238,7 +259,7 @@ fn add_errors(rows: &mut Rows, path: Cell, errors: &[ParseErrorRow]) -> Option<S
 pub(crate) fn add_failure(rows: &mut Rows, path: Cell, failure: &str) -> String {
     let message = format!("parser threw: {failure}");
     rows.table(Table::ParseErrors, [()], |row, ()| {
-        row.add(&[&path, &0_u32, &0_u32, &message]);
+        row.add(&[&path, &0_u32, &0_u32, &message, &Cell::Null]);
     });
     message
 }

@@ -1,0 +1,45 @@
+{
+  "kind": "structure",
+  "question": "Which enums are there, tests included?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'enum' AND s.file_path LIKE '%.java'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#FieldNamingPolicy",
+    "gson/src/main/java/com/google/gson/LongSerializationPolicy.java#LongSerializationPolicy",
+    "gson/src/main/java/com/google/gson/ReflectionAccessFilter.java#ReflectionAccessFilter.FilterResult",
+    "gson/src/main/java/com/google/gson/Strictness.java#Strictness",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#ToNumberPolicy",
+    "gson/src/main/java/com/google/gson/stream/JsonToken.java#JsonToken",
+    "gson/src/test/java/com/google/gson/functional/CollectionTest.java#CollectionTest.MyEnum",
+    "gson/src/test/java/com/google/gson/functional/CustomDeserializerTest.java#CustomDeserializerTest.SubTypes",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.MyEnum",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.Roshambo",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.Gender",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.Color",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.CustomToString",
+    "gson/src/test/java/com/google/gson/functional/EnumTest.java#EnumTest.InterchangedToString",
+    "gson/src/test/java/com/google/gson/functional/EnumWithObfuscatedTest.java#EnumWithObfuscatedTest.Gender",
+    "gson/src/test/java/com/google/gson/functional/JsonAdapterAnnotationOnClassesTest.java#JsonAdapterAnnotationOnClassesTest.Foo",
+    "gson/src/test/java/com/google/gson/functional/MapTest.java#MapTest.MyEnum",
+    "gson/src/test/java/com/google/gson/functional/ReusedTypeVariablesFullyResolveTest.java#ReusedTypeVariablesFullyResolveTest.TestEnum",
+    "gson/src/test/java/com/google/gson/functional/RuntimeTypeAdapterFactoryFunctionalTest.java#RuntimeTypeAdapterFactoryFunctionalTest.ShapeType",
+    "gson/src/test/java/com/google/gson/functional/UncategorizedTest.java#UncategorizedTest.OperationType",
+    "gson/src/test/java/com/google/gson/internal/ConstructorConstructorTest.java#ConstructorConstructorTest.MyEnum",
+    "gson/src/test/java/com/google/gson/stream/JsonReaderPathTest.java#JsonReaderPathTest.Factory",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#ParseBenchmark.Document",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#ParseBenchmark.Api",
+    "proto/src/main/java/com/google/gson/protobuf/LegacyProtoTypeAdapterFactory.java#LegacyProtoTypeAdapterFactory",
+    "proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java#ProtoTypeAdapter.EnumSerialization",
+    "test-shrinker/src/main/java/com/example/EnumClass.java#EnumClass",
+    "test-shrinker/src/main/java/com/example/EnumClassWithSerializedName.java#EnumClassWithSerializedName"
+  ],
+  "found": "javac 17's parser",
+  "with_tests": true
+}

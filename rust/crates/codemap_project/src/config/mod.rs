@@ -44,9 +44,10 @@ const DEFAULT_INCLUDE: [&str; 23] = [
     "!**/secrets.toml",
 ];
 
-/// Only with the settings `python` and `go`.
+/// Only with the settings `python`, `go` and `moreLanguages`.
 const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
 const GO_INCLUDE: &str = "**/*.go";
+const MORE_INCLUDE: &str = "**/*.java";
 /// Where Python keeps installed packages and what it makes itself.
 const PYTHON_EXCLUDE: [&str; 6] =
     ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
@@ -81,18 +82,25 @@ const HALF_LIFE_DAYS: f64 = 90.0;
 pub struct Previews {
     pub python: bool,
     pub go: bool,
+    /// Those of `codemap_structure`.
+    pub more: bool,
 }
 
 impl Previews {
-    pub const ALL: Self = Self { python: true, go: true };
+    pub const ALL: Self = Self { python: true, go: true, more: true };
 
     fn of(user: &UserConfig) -> Self {
-        Self { python: user.python == Some(true), go: user.go == Some(true) }
+        Self {
+            python: user.python == Some(true),
+            go: user.go == Some(true),
+            more: user.more_languages == Some(true),
+        }
     }
 
     fn include(self) -> impl Iterator<Item = &'static str> {
         let python = self.python.then_some(PYTHON_INCLUDE);
-        python.into_iter().chain(self.go.then_some(GO_INCLUDE))
+        let go = self.go.then_some(GO_INCLUDE);
+        python.into_iter().chain(go).chain(self.more.then_some(MORE_INCLUDE))
     }
 
     fn exclude(self) -> impl Iterator<Item = &'static str> {
@@ -101,7 +109,7 @@ impl Previews {
     }
 
     pub const fn is_any(self) -> bool {
-        self.python || self.go
+        self.python || self.go || self.more
     }
 }
 
@@ -307,6 +315,8 @@ pub struct UserConfig {
     python: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     go: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    more_languages: Option<bool>,
     #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,

@@ -95,11 +95,16 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
-    let Previews { python, go } = config.previews;
+    let Previews { python, go, more } = config.previews;
     let languages: Vec<&str> = python
         .then_some(codemap_python::LANGUAGE)
         .into_iter()
         .chain(go.then_some(codemap_go::LANGUAGE))
+        .chain(
+            more.then_some(codemap_structure::Language::ALL.map(codemap_structure::Language::name))
+                .into_iter()
+                .flatten(),
+        )
         .collect();
     read(&Settings {
         schema_version: SCHEMA_VERSION,
