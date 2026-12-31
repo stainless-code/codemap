@@ -142,7 +142,7 @@ const LESSONS: &[Lesson] = &[
         ("a.py", "import re\nm = re.match('a', 'a')\nm.group()\n"),
     ], asks: &[(CALLS, &["<module> re.match -> library", "<module> m.group -> ?"])] },
     Lesson { number: 23, files: &[
-        ("a.py", "from threading import Thread\ndef on_row(r): pass\ndef other(): pass\ndef lost(): pass\ndef go(df):\n    df.apply(on_row)\n    Thread(target=other).start()\ngo(1)\n"),
+        ("a.py", "from threading import Thread\ndef on_row(r): pass\ndef other(): pass\ndef lost(): pass\ndef go(df):\n    df.apply(on_row)\n    Thread(target=other).start()\ngo(1)\n"), ("b.py", "import a\n"),
     ], asks: &[("query --recipe exported-functions-without-callers", &["lost"])] },
     Lesson { number: 24, files: &[
         ("a.py", "from web import app, shared_task\n@app.route('/x')\ndef page(): pass\n@shared_task\ndef job(): pass\n"),
@@ -162,9 +162,9 @@ const LESSONS: &[Lesson] = &[
         ("query --recipe unreached-files", &[]),
     ] },
     Lesson { number: 27, files: &[
-        ("a.py", "from dataclasses import dataclass\nfrom typing import Protocol\n@dataclass\nclass User:\n    name: str\nclass Log(Protocol):\n    def log(self, level: int, msg: str) -> None: ...\nUser('a')\nx: Log\n"),
+        ("a.py", "from dataclasses import dataclass\nfrom typing import Protocol\n@dataclass\nclass User:\n    name: str\nclass Log(Protocol):\n    def log(self, level: int, msg: str) -> None: ...\nUser('a')\nx: Log\n"), ("b.py", "import a\n"),
     ], asks: &[
-        ("query --recipe unimported-exports", &["x no no_use_found", "Log in_own_file only_in_own_file", "User in_own_file only_in_own_file"]),
+        ("query --recipe unimported-exports", &["x no no_use_found"]),
         ("query --recipe exported-functions-without-callers", &[]),
     ] },
     Lesson { number: 28, files: &[
@@ -180,7 +180,7 @@ const LESSONS: &[Lesson] = &[
     ] },
     Lesson { number: 29, files: &[
         ("pkg/__init__.py", "from .x import thing\ndef old(): pass\n__all__ = ['thing', 'old']\n"),
-        ("pkg/x.py", "def thing(): pass\n"),
+        ("pkg/x.py", "def thing(): pass\n"), ("use.py", "import pkg\n"),
     ], asks: &[
         ("SELECT name || ' ' || is_exported AS row FROM symbols WHERE kind = 'function' ORDER BY id", &["old 1", "thing 1"]),
         ("query --recipe unimported-exports", &["old no no_use_found"]),

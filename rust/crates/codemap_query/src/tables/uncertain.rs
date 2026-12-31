@@ -8,7 +8,7 @@ use codemap_impact::{AskedFor, lost_imports};
 use codemap_mentions::{
     LookedFor, Problem, find_looked_for, find_name_mentions, find_word_mentions,
 };
-use codemap_modules::PythonModules;
+use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 
@@ -21,6 +21,8 @@ const FILES: &str = "
 const MODULES: &str = "
     DROP TABLE IF EXISTS temp.installed_modules;
     CREATE TEMP TABLE installed_modules (path);
+    DROP TABLE IF EXISTS temp.outside_modules;
+    CREATE TEMP TABLE outside_modules (source PRIMARY KEY);
     DROP TABLE IF EXISTS temp.computed_names;
     CREATE TEMP TABLE computed_names (pattern, file_path, line_start);
     DROP TABLE IF EXISTS temp.plain_decorators;
@@ -111,6 +113,17 @@ fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()>
         let file = file?;
         if modules.is_installed(&file) {
             insert.execute([file])?;
+        }
+    }
+    let mut sources = db.prepare(
+        "SELECT DISTINCT i.source FROM files f CROSS JOIN imports i ON i.file_path = f.path
+         WHERE f.language = 'python' AND i.resolved_path IS NULL AND i.source NOT GLOB '.*'",
+    )?;
+    let mut insert = db.prepare("INSERT INTO temp.outside_modules VALUES (?)")?;
+    for source in sources.query_map([], |row| row.get::<_, String>(0))? {
+        let source = source?;
+        if !comes_with_python(&source) {
+            insert.execute([source])?;
         }
     }
     let mut names = db.prepare(

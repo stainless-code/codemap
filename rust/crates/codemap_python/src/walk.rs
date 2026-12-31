@@ -5,8 +5,8 @@ use std::borrow::Cow;
 use codemap_text::{Lines, Position};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{
-    Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda, MatchCase,
-    Pattern, Stmt, StmtIf, StmtTry,
+    Alias, Comprehension, ElifElseClause, ExceptHandler, Expr, ExprBoolOp, ExprIf, ExprLambda,
+    MatchCase, Pattern, Stmt, StmtIf, StmtTry, WithItem,
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -85,6 +85,12 @@ pub(crate) struct Walk<'a> {
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
     pub(crate) is_annotation: bool,
+    /// How many reasons there are to keep an import here that nothing uses: each `with`
+    /// around it that waits for an error, and a `# flake8: noqa` for the whole file.
+    kept: u32,
+    /// The words in the examples of its docstrings, which `doctest` runs with the names
+    /// of the file.
+    examples: FxHashSet<&'a str>,
     /// Modules that `import a.b` binds on the way, and that the code uses.
     /// Each with its import.
     pub(crate) parents: FxHashMap<&'a str, usize>,
@@ -113,6 +119,8 @@ impl<'a> Walk<'a> {
             is_type_checking: false,
             is_outside: false,
             is_annotation: false,
+            kept: u32::from(says_that_imports_stay(source)),
+            examples: words_in_examples(source),
             parents: FxHashMap::default(),
             taken: FxHashMap::default(),
             folders: FxHashMap::default(),
@@ -220,6 +228,59 @@ impl<'a> Walk<'a> {
         let (at, end) = self.columns(range);
         let scope = self.innermost().scope;
         self.facts.runtime_markers.push(RuntimeMarker { kind, at, end, detail, scope });
+    }
+
+    /// An import that is there on purpose, whether or not the code uses its names. In
+    /// `with pytest.raises(ImportError): import gone` it is what is tested,
+    /// `import a as a` passes it on, an example in a docstring needs it, and
+    /// `# noqa: F401` says so.
+    /// <https://typing.python.org/en/latest/spec/distributing.html#import-conventions>
+    fn mark_kept(&mut self, import: TextRange, names: &[Alias]) {
+        let is_passed_on =
+            |alias: &Alias| alias.asname.as_ref().is_some_and(|local| local.id == alias.name.id);
+        let is_in_example = |alias: &Alias| {
+            let local = alias.asname.as_ref().unwrap_or(&alias.name);
+            self.examples.contains(local.split('.').next().unwrap_or(local))
+        };
+        if self.kept > 0
+            || names.iter().any(|alias| is_passed_on(alias) || is_in_example(alias))
+            || self.is_said_to_stay(import)
+        {
+            self.mark("kept-import", import, None);
+        }
+    }
+
+    /// `# noqa`, `# noqa: F401`, `# ruff: ignore[unused-import]` or
+    /// `# pylint: disable=unused-import` in one of its lines.
+    fn is_said_to_stay(&self, import: TextRange) -> bool {
+        let after = &self.source[import.end().to_usize()..];
+        let end = after.find('\n').unwrap_or(after.len());
+        let text = &self.source[import.start().to_usize()..import.end().to_usize() + end];
+        text.split('\n').filter_map(|line| line.split_once('#')).any(|(_, comment)| {
+            let is_ignored = comment.contains("ruff: ignore[")
+                && ["unused-import", "F401"].iter().any(|rule| comment.contains(rule));
+            is_ignored
+                || comment
+                    .split('#')
+                    .map(str::trim_ascii)
+                    .any(|part| is_for_imports(part, "noqa") || is_off_in_pylint(part))
+        })
+    }
+
+    fn waits_for_an_error(&self, item: &WithItem) -> bool {
+        let Expr::Call(call) = &item.context_expr else { return false };
+        let callee = self.text(call.func.range());
+        matches!(
+            callee.rsplit('.').next().unwrap_or(callee),
+            "raises"
+                | "warns"
+                | "deprecated_call"
+                | "assertRaises"
+                | "assertRaisesRegex"
+                | "assertWarns"
+                | "assertWarnsRegex"
+                | "catch_warnings"
+        )
     }
 
     pub(crate) fn is_in_loop(&self) -> bool {
@@ -406,8 +467,14 @@ impl<'a> Visitor<'a> for Walk<'a> {
         match statement {
             Stmt::FunctionDef(function) => self.function(function),
             Stmt::ClassDef(class) => self.class(class),
-            Stmt::Import(import) => self.import(import),
-            Stmt::ImportFrom(import) => self.import_from(import),
+            Stmt::Import(import) => {
+                self.mark_kept(import.range(), &import.names);
+                self.import(import);
+            }
+            Stmt::ImportFrom(import) => {
+                self.mark_kept(import.range(), &import.names);
+                self.import_from(import);
+            }
             Stmt::If(statement) => self.if_statement(statement),
             Stmt::Try(statement) => self.try_statement(statement),
             Stmt::For(statement) => {
@@ -426,6 +493,12 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 self.visit_expr(&statement.subject);
                 statement.cases.iter().for_each(|case| self.case(case));
             }
+            Stmt::With(with) => {
+                let waits = with.items.iter().any(|item| self.waits_for_an_error(item));
+                self.kept += u32::from(waits);
+                walk_stmt(self, statement);
+                self.kept -= u32::from(waits);
+            }
             Stmt::Raise(raise) => {
                 self.mark_raise(raise);
                 walk_stmt(self, statement);
@@ -433,6 +506,12 @@ impl<'a> Visitor<'a> for Walk<'a> {
             Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
                 self.declare(statement);
                 walk_stmt(self, statement);
+                if let Stmt::AnnAssign(assign) = statement
+                    && let Some(value) = &assign.value
+                    && self.text(assign.annotation.range()).ends_with("TypeAlias")
+                {
+                    self.quoted_types(value);
+                }
             }
             _ => walk_stmt(self, statement),
         }
@@ -536,4 +615,47 @@ fn raises_again(body: &[Stmt]) -> bool {
         }
         _ => false,
     })
+}
+
+/// `# flake8: noqa`, `# ruff: noqa: F401` or `# pylint: disable=unused-import` in a line of its own is for the whole file.
+fn says_that_imports_stay(source: &str) -> bool {
+    (source.contains(": noqa") || source.contains("pylint:"))
+        && source.split('\n').filter_map(|line| line.trim_ascii().strip_prefix('#')).any(
+            |comment| {
+                let comment = comment.trim_ascii();
+                is_for_imports(comment, "flake8: noqa")
+                    || is_for_imports(comment, "ruff: noqa")
+                    || is_off_in_pylint(comment)
+            },
+        )
+}
+
+/// `store` and `save` in `>>> store.save()`, and in the lines with `...` below.
+fn words_in_examples(source: &str) -> FxHashSet<&str> {
+    let mut words = FxHashSet::default();
+    if source.contains(">>> ") {
+        let lines = source.split('\n').map(str::trim_ascii_start);
+        let code = lines
+            .filter_map(|line| line.strip_prefix(">>> ").or_else(|| line.strip_prefix("... ")));
+        for line in code {
+            words.extend(line.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+        }
+    }
+    words
+}
+
+/// `pylint: disable=cyclic-import, unused-import`
+fn is_off_in_pylint(comment: &str) -> bool {
+    let Some(rules) = comment.strip_prefix("pylint:") else { return false };
+    let rules = rules.trim_ascii_start();
+    rules.starts_with("disable=") && (rules.contains("unused-import") || rules.contains("W0611"))
+}
+
+/// Whether a comment is this mark, for all rules or for the one about imports.
+fn is_for_imports(comment: &str, mark: &str) -> bool {
+    let Some(rules) = comment.strip_prefix(mark) else { return false };
+    match rules.trim_ascii_start().strip_prefix(':') {
+        Some(rules) => rules.contains("F401"),
+        None => !rules.starts_with(|c: char| c.is_alphanumeric()),
+    }
 }

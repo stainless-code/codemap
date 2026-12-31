@@ -21,6 +21,11 @@ use roots::Roots;
 pub(crate) use roots::what_counts;
 use standard_library::{is_loaded_first, is_standard};
 
+/// Whether a name such as `os.path` belongs to Python itself.
+pub fn comes_with_python(module: &str) -> bool {
+    is_standard(module.split('.').next().unwrap_or(module))
+}
+
 /// Where an import leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -195,11 +200,14 @@ impl PythonModules {
         if let Some(source) = self.roots.sources_around(folder) {
             return self.roots.is_installed_from(source);
         }
-        let mut top = folder;
+        let (mut top, mut package) = (folder, folder);
         while !top.is_empty() && self.is_package(top) {
-            top = around(top);
+            (top, package) = (around(top), top);
         }
-        top != folder && self.roots.is_installed_from(top)
+        top != folder
+            // Some projects bring their tests along, but nobody imports those.
+            && !matches!(name_of(package), "test" | "tests")
+            && self.roots.is_installed_from(top)
     }
 
     /// Where a new file could change an answer that leads to no file.
