@@ -252,6 +252,10 @@ impl PythonModules {
             }
             above = around(above);
         }
+        // `package_dir={"shop": "."}`: the root is the package.
+        if outermost.is_none() && self.is_package("") {
+            return self.roots.built_from("");
+        }
         let package = self.roots.built_from(top)?;
         let has_name = |name: &str| {
             package.name.as_deref().is_some_and(|own| own.replace(['-', '.'], "_") == name)

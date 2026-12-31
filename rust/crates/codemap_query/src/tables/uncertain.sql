@@ -76,6 +76,11 @@ used_at_home(id) AS NOT MATERIALIZED (
   WHERE r.file_path = s.file_path AND r.is_write = 0
     AND r.line_start NOT BETWEEN s.line_start AND s.line_end
 ),
+used_anywhere(id) AS NOT MATERIALIZED (
+  SELECT b.resolved_symbol_id
+  FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
+  WHERE r.is_write = 0
+),
 -- `ROOT_URLCONF = "app.urls"`, and what such a module takes with `*`.
 named(path, seen_at) AS (
   SELECT path, MIN(named_in || ':' || line_start)
@@ -207,11 +212,28 @@ found(rank, file_path, name, used, why, seen_at) AS (
   WHERE m.place GLOB '*/_vendor/*' OR m.place GLOB '*/vendor/*' OR m.place GLOB '*/vendored/*'
     OR m.place GLOB '*/_vendored/*' OR m.place GLOB '*/third_party/*'
   UNION ALL
+  -- `class PriceList(Document)`, one of many below `Document` that no code names. It
+  -- loads them by their names. Errors are only raised.
+  SELECT 5, file_path, name, 'possibly', 'registered_by_base', seen_at
+  FROM (
+    SELECT c.file_path, c.name, c.file_path || ':' || c.line_start AS seen_at, u.id IS NULL AS is_unnamed,
+      SUM(u.id IS NULL) OVER (PARTITION BY h.base_symbol_id) AS unnamed,
+      COUNT(*) OVER (PARTITION BY h.base_symbol_id) AS all_below
+    FROM module m
+    CROSS JOIN type_heritage h ON h.child_file_path = m.path AND h.base_symbol_id IS NOT NULL
+      AND h.base_simple_name NOT GLOB '*Error' AND h.base_simple_name NOT GLOB '*Exception'
+    CROSS JOIN symbols c ON c.file_path = h.child_file_path AND c.name = h.child_name
+      AND c.line_start = h.child_line_start AND c.kind = 'class' AND c.scope_local_id = 0
+    LEFT JOIN used_anywhere u ON u.id = c.id
+  )
+  WHERE is_unnamed AND unnamed > 4 AND unnamed * 2 > all_below
+  UNION ALL
   -- `Point = Any` where the import of `Point` isn't there. The uses lead to the import.
   SELECT 5, s.file_path, s.name, 'possibly', 'only_in_own_file',
     r.file_path || ':' || MIN(r.line_start)
   FROM module m
-  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('var', 'const')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
+    AND s.kind IN ('var', 'const', 'class', 'function')
   CROSS JOIN import_specifiers p ON p.file_path = m.path AND p.local_name = s.name
   CROSS JOIN "references" r ON r.file_path = m.path AND r.name = s.name AND r.is_write = 0
     AND r.kind <> 'member' AND r.line_start NOT IN (p.line, s.line_start)

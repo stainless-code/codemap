@@ -327,7 +327,8 @@ marked AS MATERIALIZED (
         AND s.name = u.local_name
         AND s.parent_name IS NULL
         AND r.file_path = s.file_path
-        AND r.is_write = 0
+        -- `global _lock` and `_lock = open(path)` in a function of Python keep it alive.
+        AND (r.is_write = 0 OR r.scope_local_id > 0 AND u.file_path GLOB '*.py')
         AND r.line_start NOT BETWEEN s.line_start AND s.line_end
         AND NOT EXISTS (
           SELECT 1 FROM exports e

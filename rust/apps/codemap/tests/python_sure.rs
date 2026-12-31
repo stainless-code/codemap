@@ -206,6 +206,15 @@ const CASES: &[Sure] = &[
         ("cart/__manifest__.py", &["unknown called_from_outside"]), ("cart/__init__.py", &["unknown called_from_outside"]), ("cart/models.py", &["unknown called_from_outside"]),
         ("TimePatch", &["possibly registered_by_base"]), ("close", &[]), ("lost", UNUSED),
     ] },
+    Sure { what: "a package in the root", files: &[
+        ("setup.py", "from setuptools import setup\nsetup(name='box', package_dir={'box': '.'}, classifiers=['Topic :: Utilities'])\n"),
+        ("__init__.py", ""), ("text.py", "def indent(): pass\n"), ("tests/test_a.py", "import box.text\n"),
+    ], uses: &[("indent", PUBLIC)] },
+    Sure { what: "many classes below one that no code names", files: &[
+        ("shop/base.py", "class Document: pass\nclass Shape: pass\nclass ShopError(Exception): pass\n"),
+        ("shop/all.py", "from .base import Document, Shape, ShopError\nclass A(Document): pass\nclass B(Document): pass\nclass C(Document): pass\nclass D(Document): pass\nclass E(Document): pass\nclass F(Shape): pass\nclass G(ShopError): pass\nclass H(ShopError): pass\nclass I(ShopError): pass\nclass J(ShopError): pass\nclass K(ShopError): pass\n_lock = None\ndef lock():\n    global _lock\n    _lock = open('a')\nlock()\ntry:\n    from typing import NoReturn\nexcept ImportError:\n    class NoReturn: pass\ndef never() -> NoReturn: pass\n"),
+        ("test_all.py", "import shop.all\n"),
+    ], uses: &[("A", &["possibly registered_by_base"]), ("F", UNUSED), ("G", UNUSED), ("_lock", &[]), ("NoReturn", &["in_own_file only_in_own_file"])] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
         ("shop/use.py", "from .versions import answer\nanswer()\n"),
@@ -437,6 +446,7 @@ fn an_import_can_be_there_for_what_it_does() {
             "import logging\nLOG = logging.getLogger()\nif __name__ == '__main__':\n    LOG.info(1)\n",
         ),
         ("own.py", "import quiet\ndef get(name):\n    return globals()[name]\n"),
+        ("own2.py", "import sys\nimport registry\nsys.modules[__name__] = registry\n"),
         (
             "test_gone.py",
             "import pytest, warnings\ndef test_a(self):\n    with pytest.raises(ImportError):\n        import quiet\n    with self.assertWarns(Warning) as seen, open('a'):\n        from fx import plain\n    with warnings.catch_warnings():\n        if seen:\n            import registry\n    with open('b'):\n        import quiet as lost\n",
