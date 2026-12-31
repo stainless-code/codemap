@@ -113,6 +113,10 @@ fn about_column(name: &str, db: &Connection, query: &str) -> rusqlite::Result<Hi
     if let Some((_, _, instead)) = removed {
         return Ok(Hint::Add(format!(" This column was removed: {instead}.")));
     }
+    if column.eq_ignore_ascii_case("file_path") && asks_for_stored_rows(query) {
+        let instead = " `main.calls` and `main.references` have the number of the file. Leave out `main.` for its path.";
+        return Ok(Hint::Add(instead.to_owned()));
+    }
     let mut columns: Vec<String> = Vec::new();
     for table in tables(db)?.iter().filter(|table| {
         let table = table.to_lowercase();
@@ -128,6 +132,16 @@ fn about_column(name: &str, db: &Connection, query: &str) -> rusqlite::Result<Hi
     }
     let near = did_you_mean(column, &columns.iter().map(String::as_str).collect::<Vec<_>>());
     Ok(Hint::Add(format!("{near} Use `codemap schema` to list columns.")))
+}
+
+/// The views with the paths are only in front of names without a schema.
+fn asks_for_stored_rows(query: &str) -> bool {
+    sql::tokens(query).windows(3).any(|part| {
+        let name = part[2].trim_matches(['"', '`', '[', ']']);
+        part[0].eq_ignore_ascii_case("main")
+            && part[1] == "."
+            && ["calls", "references"].iter().any(|table| name.eq_ignore_ascii_case(table))
+    })
 }
 
 fn tables(db: &Connection) -> rusqlite::Result<Vec<String>> {

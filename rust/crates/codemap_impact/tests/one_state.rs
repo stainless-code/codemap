@@ -18,14 +18,14 @@ const EDGES: [&[(&str, &str)]; 2] = [&[("a", "b"), ("b", "c")], &[("a", "d"), ("
 /// Where `a` is defined, and who calls whom.
 fn write_state(db: &Connection, state: usize) {
     let transaction = db.unchecked_transaction().unwrap();
-    db.execute_batch("DELETE FROM symbols; DELETE FROM call_rows; DELETE FROM dependencies")
+    db.execute_batch("DELETE FROM symbols; DELETE FROM main.calls; DELETE FROM dependencies")
         .unwrap();
     let file = ["a.ts", "d.ts"][state];
     let symbol = "INSERT INTO symbols (file_path, name, kind, line_start, line_end, signature)
                   VALUES (?, 'a', 'function', 1, 1, '')";
     db.execute(symbol, [file]).unwrap();
     for (from, to) in EDGES[state] {
-        let call = "INSERT INTO call_rows (file, caller_name, caller_scope, callee_name,
+        let call = "INSERT INTO main.calls (file, caller_name, caller_scope, callee_name,
                                        line_start, column_start, column_end)
                     SELECT id, ?1, 'function', ?2, 1, 0, 1 FROM file_numbers
                     WHERE path = ?1 || '.ts'";
