@@ -196,6 +196,28 @@ export type D = typeof import('./lib').Bar.key | import('./index').Renamed;
 }
 
 #[test]
+fn a_rename_lists_names_in_quotes_behind_an_import_in_a_type() {
+    let codes = [
+        "export type T = typeof import(\"./lib\")[\"foo\"];",
+        "export type T = (typeof import(\"./lib\"))[\"foo\"];",
+        "export type T = Pick<typeof import(\"./lib\"), \"foo\">;",
+        "type Lib = typeof import(\"./lib\");\nexport type T = Lib[\"foo\"];",
+        "import type * as Lib from \"./lib\";\nexport type T = Pick<typeof Lib, \"foo\">;",
+    ];
+    for code in codes {
+        let files = [("lib.ts", "export const foo = 1;\n"), ("use.ts", code)];
+        let (_folder, said) = rename(&files, &["foo", "bar", "--define-in", "lib.ts"]);
+        let line = code.lines().count();
+        let expected = format!("1 possible use not renamed — check by hand:\n  - use.ts:{line}");
+        assert!(said.contains(&expected), "{code}\n{said}");
+    }
+    let other = "export type T = keyof typeof import(\"./lib\");\nexport type Other = \"baz\";\n";
+    let files = [("lib.ts", "export const foo = 1;\n"), ("use.ts", other)];
+    let (_folder, said) = rename(&files, &["foo", "bar", "--define-in", "lib.ts"]);
+    assert!(!said.contains("check by hand"), "{said}");
+}
+
+#[test]
 fn a_rename_refuses_a_name_that_is_a_word_in_one_place() {
     let words = "is a word of the language at a.ts:2";
     let cases = [

@@ -6,7 +6,7 @@ use rustc_hash::FxHashSet;
 
 use crate::coverage::Coverage;
 use crate::import_folders::{Finder, ImportFolders};
-use crate::loading_links::{Link, brought_names};
+use crate::loading_links::{Brought, brought_names};
 use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
 use crate::specifier::{is_in_node_modules, without_query};
@@ -333,7 +333,7 @@ pub struct ModuleLinks {
     /// To other files, with the way in which it leads there.
     pub edges: Vec<(String, String, Option<String>)>,
     /// The names that it takes from each.
-    pub brought: Vec<(Link, Option<String>)>,
+    pub brought: Vec<Brought>,
     /// What stands in its imports and re-exports, and where that leads.
     pub specifiers: Vec<(String, Option<String>)>,
 }

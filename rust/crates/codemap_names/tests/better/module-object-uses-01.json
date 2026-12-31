@@ -1,0 +1,12 @@
+{
+  "gone": [
+    "ns.target3() at 3/c.ts:2:3 is unknown",
+    "ns.target4() at 4/c.ts:2:3 is unknown"
+  ],
+  "new": [
+    "ns.target3() at 3/c.ts:2:3 is imported, #17 function target3 at 3/lib.ts:1:16",
+    "ns.target4() at 4/c.ts:2:3 is imported, #19 function target4 at 4/lib.ts:1:16",
+    "calls in 3/c.ts depend on 3/lib.ts",
+    "calls in 4/c.ts depend on 4/lib.ts"
+  ]
+}

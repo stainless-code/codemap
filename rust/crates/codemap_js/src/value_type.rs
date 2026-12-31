@@ -51,6 +51,8 @@ pub enum Step<'a> {
     New,
     Await,
     Promise,
+    /// Or something else: a default value, or a property that isn't known.
+    Or,
 }
 
 impl<'a> ValueType<'a> {
@@ -101,6 +103,22 @@ impl<'a> ValueType<'a> {
             }
         }
         Some(Self::Path(arena.alloc(Path::Step(path, step))))
+    }
+
+    /// Whether it starts at a module that is loaded when the code runs.
+    pub fn is_of_load(self) -> bool {
+        let Self::Path(mut path) = self else { return false };
+        let mut is_called = false;
+        loop {
+            match path {
+                Path::Step(before, step) => {
+                    is_called = matches!(step, Step::Call(_));
+                    path = before;
+                }
+                Path::Root(Root::Import(_)) => return true,
+                Path::Root(root) => return is_called && matches!(root, Root::Variable("require")),
+            }
+        }
     }
 
     pub fn own_property(self, name: &str) -> Option<Self> {
@@ -188,6 +206,7 @@ impl Serialize for Step<'_> {
             Self::New => serializer.serialize_str("new"),
             Self::Await => serializer.serialize_str("await"),
             Self::Promise => serializer.serialize_str("promise"),
+            Self::Or => serializer.serialize_str("or"),
         }
     }
 }

@@ -167,7 +167,7 @@ impl Reach<'_> {
     /// A constant, a type and the like.
     fn other_symbol(
         &self,
-        NoFunction { what, may_hold_function, uses }: &NoFunction,
+        NoFunction { what, may_hold_function, uses, unclear }: &NoFunction,
     ) -> Vec<String> {
         let name = self.name();
         if *may_hold_function {
@@ -179,7 +179,12 @@ impl Reach<'_> {
         vec![
             format!("`{name}` is {what}, so nothing calls it."),
             uses.first().map_or_else(
-                || "codemap knows of no use of it.".to_owned(),
+                || match &unclear[..] {
+                    [] => "codemap knows of no use of it.".to_owned(),
+                    [first, ..] => format!(
+                        "No use of it was found, but something gets its whole module or object in {first}."
+                    ),
+                },
                 |first| {
                     format!(
                         "{} in {} {} it, first {first}.",

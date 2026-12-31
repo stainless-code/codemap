@@ -120,13 +120,17 @@ impl OpenCalls<'_> {
 #[derive(Default)]
 pub(crate) struct Callers {
     pub(crate) nodes: FxHashSet<CallerNode>,
+    pub(crate) calls: FxHashSet<i64>,
     pub(crate) target_ids: FxHashSet<i64>,
 }
 
 impl Callers {
     pub(crate) fn has(&self, node: &CallerNode) -> bool {
-        self.nodes.contains(node)
-            || matches!(node.by, Who::Symbol(id) if self.target_ids.contains(&id))
+        self.nodes.contains(node) || self.is_target(node)
+    }
+
+    pub(crate) fn is_target(&self, node: &CallerNode) -> bool {
+        matches!(node.by, Who::Symbol(id) if self.target_ids.contains(&id))
     }
 }
 
@@ -236,6 +240,7 @@ pub(crate) fn find_possible_calls(
         &uses_of_names,
         &holders.collect::<Vec<_>>(),
         &all_calls,
+        &open.callers,
     )?;
     uses_of_names.add_calls(steps, &found_calls);
     let (possible_calls, placed_calls) =

@@ -40,6 +40,8 @@ enum BindingPath<'a> {
     Whole,
     Property(&'a Self, &'a str),
     Element(&'a Self, u32),
+    /// A default value, a rest, or a name that isn't known.
+    Unclear(&'a Self),
 }
 
 impl<'a> Pattern<'a> {
@@ -128,21 +130,26 @@ fn collect<'a>(
     found: &mut Vec<Binding<'a>>,
 ) {
     let inner = Binding { type_annotation: None, is_optional: false, ..outer };
-    let rest = Binding { is_rest: true, path: None, ..inner };
+    let unclear = outer.path.map(|before| &*cx.arena.alloc(BindingPath::Unclear(before)));
+    let rest = Binding { is_rest: true, path: unclear, ..inner };
     match pattern {
         BindingPattern::BindingIdentifier(identifier) => {
             found.push(Binding { name: identifier.name.as_str(), span: identifier.span, ..outer });
         }
         BindingPattern::AssignmentPattern(with_default) => {
-            let path = outer.path.filter(|path| matches!(path, BindingPath::Whole));
+            let whole = outer.path.filter(|path| matches!(path, BindingPath::Whole));
+            let path = whole.or(unclear);
             collect(cx, &with_default.left, Binding { path, ..inner }, found);
         }
         BindingPattern::ObjectPattern(object) => {
             for property in &object.properties {
                 let name = cx.key_name(&property.key, property.computed);
-                let path = name
-                    .zip(outer.path)
-                    .map(|(name, before)| &*cx.arena.alloc(BindingPath::Property(before, name)));
+                let path = match name {
+                    Some(name) => outer
+                        .path
+                        .map(|before| &*cx.arena.alloc(BindingPath::Property(before, name))),
+                    None => unclear,
+                };
                 collect(cx, &property.value, Binding { path, ..inner }, found);
             }
             if let Some(remaining) = &object.rest {
@@ -170,7 +177,16 @@ impl<'a> Binding<'a> {
         cx: &Context<'a>,
         whole: Option<ValueType<'a>>,
     ) -> Option<ValueType<'a>> {
-        self.path?.follow(cx, whole?)
+        self.path?.follow(cx, whole?, false)
+    }
+
+    /// Also what may be of a loaded module: `save` in `{ save = noop } = require("x")`.
+    fn value_or_load(
+        &self,
+        cx: &Context<'a>,
+        whole: Option<ValueType<'a>>,
+    ) -> Option<ValueType<'a>> {
+        self.path?.follow(cx, whole?, whole?.is_of_load())
     }
 
     /// The type is written behind the name, or a `?`.
@@ -191,14 +207,19 @@ impl<'a> Binding<'a> {
 }
 
 impl<'a> BindingPath<'a> {
-    fn follow(&self, cx: &Context<'a>, whole: ValueType<'a>) -> Option<ValueType<'a>> {
+    fn follow(
+        &self,
+        cx: &Context<'a>,
+        whole: ValueType<'a>,
+        may_be_unclear: bool,
+    ) -> Option<ValueType<'a>> {
+        let follow = |before: &Self| before.follow(cx, whole, may_be_unclear);
         match self {
             Self::Whole => Some(whole),
-            Self::Property(before, name) => {
-                before.follow(cx, whole)?.step(Step::Property(name), cx.arena)
-            }
-            Self::Element(before, index) => {
-                before.follow(cx, whole)?.own_property(&index.to_string())
+            Self::Property(before, name) => follow(before)?.step(Step::Property(name), cx.arena),
+            Self::Element(before, index) => follow(before)?.own_property(&index.to_string()),
+            Self::Unclear(before) => {
+                follow(before).filter(|_| may_be_unclear)?.step(Step::Or, cx.arena)
             }
         }
     }
@@ -323,7 +344,7 @@ impl<'a> Context<'a> {
                 name_column_end: column_end,
                 scope_local_id: Some(scope_id),
                 class_scope_id: details.class_scope_id,
-                value_type: binding.value_type(self, whole),
+                value_type: binding.value_or_load(self, whole),
                 ..plain_symbol(name, SymbolKind::Param, start.line)
             };
             self.rows.symbols.push(symbol);
@@ -370,7 +391,7 @@ impl<'a> Context<'a> {
                 name_column_start: start.column,
                 name_column_end: column_end,
                 scope_local_id: Some(scope_id),
-                value_type: binding.value_type(self, whole),
+                value_type: binding.value_or_load(self, whole),
                 ..plain_symbol(name, kind, start.line)
             };
             self.rows.symbols.push(symbol);

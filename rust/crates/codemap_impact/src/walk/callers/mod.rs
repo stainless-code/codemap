@@ -255,6 +255,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         let creators: Vec<_> = created_by.into_iter().filter_map(definition_of).collect();
         let listed = ListedCallers {
             nodes: callers.iter().map(|row| row.caller().node.clone()).collect(),
+            calls: callers.iter().flat_map(|row| row.caller().calls.keys().copied()).collect(),
             target_ids: self.search.target_ids.iter().copied().collect(),
         };
         let is_certain = |row: &&Row| row.reached.depth == 1 && !row.via_base && !row.by_name;

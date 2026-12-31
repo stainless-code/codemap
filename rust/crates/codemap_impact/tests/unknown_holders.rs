@@ -165,6 +165,33 @@ fn an_answer_names_what_calls_a_function_from_outside() {
 }
 
 #[test]
+fn a_caller_further_up_may_call_the_function_itself_as_well() {
+    let own = "export const api = { save() {} };\nexport function helper() { api.save(); }";
+    let other = "import { helper } from './a';\nexport function entry(o: any) {\n  helper();\n  o.save();\n}";
+    let answer = ask(&[("package.json", "{}"), ("a.ts", own), ("b.ts", other)], "save", "a.ts");
+    assert!(
+        answer.contains("1 more place may call it, codemap can't tell: `o.save` in b.ts:4."),
+        "{answer}"
+    );
+}
+
+#[test]
+fn a_module_that_is_exported_as_a_name_can_be_followed() {
+    let other = "import { all } from './barrel';\nexport function entry() { all.save(); }";
+    let files = [
+        ("package.json", "{}"),
+        ("a.ts", FUNCTION),
+        ("barrel.ts", "export * as all from './a';"),
+        ("b.ts", other),
+    ];
+    let answer = ask(&files, "save", "a.ts");
+    assert!(
+        answer.contains("has 1 direct caller in 1 file. codemap knows of no missing one."),
+        "{answer}"
+    );
+}
+
+#[test]
 fn no_script_uses_something_of_python() {
     let own = "class Box:\n    def turn(self): pass\ndef save(): pass\n";
     let other = "const Keys = { T: 'turn' };\n(x as any)[Keys.T]();

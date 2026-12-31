@@ -104,6 +104,12 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`new Store()` calls the constructor of `Store`.** `impact Store.constructor` lists who creates the class or one below without a constructor of its own, and the steps behind a function go on through the constructors that call it. The TypeScript version ends there.
 
+- **A place that may call the function is named, also if its function is in the list already.** In `entry() { helper(); api.save(); }`, `helper` leads to `save` for certain, and `api.save()` may be another call of it. The TypeScript version leaves the second one out and calls the list complete.
+
+- **`const { save: a, open: b } = require("./api")` uses both.** The TypeScript version only sees the last one, also with `await import("./api")`, so `save` seems unused. `tests/taken_by_loads.rs` has 74 ways to take something out of a loaded module.
+
+- **A constant is not called unused if something gets its whole module,** as in `register(require("./config"))`. The answer names the place.
+
 ## Known limits
 
 - **`x[key]()` with an unknown key on an unknown object** can be any function in any object. An answer doesn't mention it, or every answer would.
