@@ -77,7 +77,7 @@ fn add_symbols(rows: &mut Rows, path: Cell, facts: &Facts) {
             &function.map(|_| symbol.line_end - symbol.line_start + 1),
             &number(|function| count(function.params)),
             &number(|function| function.nesting),
-            &function.and_then(|function| function.return_type),
+            &function.map_or(symbol.return_type, |function| function.return_type),
             &flag(|function| function.is_async),
             &flag(|function| function.is_generator),
             &function.and_then(|function| function.body_hash.as_ref()),
@@ -102,6 +102,9 @@ fn add_imports(rows: &mut Rows, path: Cell, facts: &Facts) {
             &end,
             &import.target,
         ]);
+    });
+    rows.table(Table::Dependencies, &facts.dependencies, |row, (target, kind)| {
+        row.add(&[&path, target, &Cell::Fixed(kind)]);
     });
     rows.table(Table::ImportSpecifiers, &facts.names, |row, name| {
         let import = &facts.imports[name.import];

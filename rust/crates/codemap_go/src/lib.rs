@@ -14,6 +14,7 @@ mod scan;
 mod symbols;
 mod tests;
 mod text;
+pub mod types;
 mod values;
 mod walk;
 
@@ -38,20 +39,24 @@ pub fn is_go(path: &str) -> bool {
 }
 
 /// Reads a file, and adds the rows of all tables but `files` and `markers`.
+///
+/// `add_file` adds the one in `files`, which has to be the first, and says where its
+/// path is. It gets whether loading the file does something by itself.
 pub fn extract(
     source: &str,
     path: &str,
     rows: &mut Rows,
+    add_file: &dyn Fn(&mut Rows, bool) -> Cell,
     wants_clone_tokens: bool,
     project: &dyn Packages,
 ) -> Extracted {
-    let place = rows.text(path);
     let lines = Lines::of(source);
     let found = with_tree(source, &mut |parsed| {
         let comments = Comments::of(source, &lines, &parsed.places);
         let mut facts = facts_of(source, path, &lines, parsed, &comments, project);
         let noted = comments.places();
         facts.metrics.count_lines(source, &lines, &noted, &[]);
+        let place = add_file(rows, declares::of(&parsed.file).runs);
         facts.add_to(rows, place);
         let mut markers = codemap_facts::notes(source, &lines, &noted, Tags::WithName);
         for marker in &mut markers {
@@ -66,6 +71,7 @@ pub fn extract(
     found.unwrap_or_else(|errors| {
         let mut facts = Facts { errors, ..Facts::default() };
         facts.metrics.count_lines(source, &lines, &[], &[]);
+        let place = add_file(rows, false);
         facts.add_to(rows, place);
         Extracted { failure: facts.failure(), clone_tokens: None, markers: Vec::new() }
     })

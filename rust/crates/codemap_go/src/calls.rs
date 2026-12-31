@@ -100,7 +100,7 @@ impl<'a> Walk<'a> {
     fn receiver_of(&self, called: &Expression) -> Option<String> {
         match called {
             Expression::Selector(selector) if self.package_of(&selector.x).is_none() => {
-                self.way_to(&selector.x).map(|way| way.as_ref().to_owned())
+                self.way_to_object(&selector.x)
             }
             Expression::Paren(inner) => self.receiver_of(&inner.expr),
             _ => None,

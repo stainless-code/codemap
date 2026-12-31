@@ -354,7 +354,8 @@ export function createTables(db: CodemapDatabase) {
       -- Edge provenance: 'static' for import / re-export, 'dynamic' for a
       -- resolved literal import(). Composite PK keeps one row per pair and
       -- static edges insert first, so they win collisions (INSERT OR IGNORE).
-      kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic')),
+      -- 'package' for two files of one package in Go, which need no import.
+      kind TEXT NOT NULL DEFAULT 'static' CHECK (kind IN ('static', 'dynamic', 'package')),
       PRIMARY KEY (from_path, to_path)
     ) STRICT, WITHOUT ROWID;
 
@@ -1151,7 +1152,7 @@ built_in(path) AS (
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust') AND language <> 'python';
+    WHERE language IN ('python','go','rust') AND language NOT IN ('python','go');
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});

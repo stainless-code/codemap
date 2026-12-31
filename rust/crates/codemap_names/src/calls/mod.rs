@@ -54,7 +54,7 @@ const CALLS: &str = "
     SELECT id, file_path, callee_name, column_end - column_start, is_method_call,
            this_class_scope_id, this_is_static, scope_local_id, receiver_type,
            callee_symbol_id, callee_resolution_kind, receiver_symbol_id,
-           coalesce(provenance = 'fixture', 0), caller_symbol_id
+           coalesce(provenance = 'fixture', 0), caller_symbol_id, line_start
     FROM calls WHERE provenance IS NOT 'creates'";
 
 /// A name that creates an object member calls that member.
@@ -212,7 +212,8 @@ impl<'a> Resolver<'a> {
         }
         if self.index.go.has(file) {
             let way = row.optional_text(8)?;
-            return Ok(self.go(&GoCall { file, scope, callee, way }));
+            let line = row.get(14)?;
+            return Ok(self.go(&GoCall { file, line, scope, callee, way }));
         }
         let is_method_call: bool = row.get(4)?;
         if !is_method_call {

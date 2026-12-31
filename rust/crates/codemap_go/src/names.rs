@@ -54,6 +54,7 @@ impl<'a> Walk<'a> {
         let is_known = matches!(&*name.name, "_") || BUILT_IN.contains(&&*name.name);
         if !is_known && self.local(&name.name).is_none() {
             let kind = if self.is_type { "type" } else { "value" };
+            self.own_names.insert(self.token(name.pos));
             self.refer(name.pos, kind, false);
         }
     }

@@ -18,6 +18,28 @@ pub trait Packages {
 
     /// Those that do something when the package is loaded.
     fn files_that_run(&self, path: &str) -> Vec<String>;
+
+    /// The other files of the own package that declare a name.
+    fn siblings_with(&self, package: &str, name: &str) -> Vec<String>;
+}
+
+/// Nothing without the project.
+impl<T: Packages> Packages for Option<T> {
+    fn name_of(&self, path: &str) -> Option<String> {
+        self.as_ref()?.name_of(path)
+    }
+
+    fn files_with(&self, path: &str, name: &str) -> Vec<String> {
+        self.as_ref().map_or_else(Vec::new, |project| project.files_with(path, name))
+    }
+
+    fn files_that_run(&self, path: &str) -> Vec<String> {
+        self.as_ref().map_or_else(Vec::new, |project| project.files_that_run(path))
+    }
+
+    fn siblings_with(&self, package: &str, name: &str) -> Vec<String> {
+        self.as_ref().map_or_else(Vec::new, |project| project.siblings_with(package, name))
+    }
 }
 
 /// Without a project. Then each package has most likely the name of its folder.
@@ -34,6 +56,10 @@ impl Packages for NoPackages {
     }
 
     fn files_that_run(&self, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn siblings_with(&self, _: &str, _: &str) -> Vec<String> {
         Vec::new()
     }
 }
@@ -85,6 +111,20 @@ impl<'a> Walk<'a> {
         });
         let import = self.facts.imports.len() - 1;
         self.packages.insert(local, Package { path: source, import });
+    }
+
+    /// The files that this one needs: those behind its imports, and those of its own
+    /// package that declare a name which it uses. The second ones have no import.
+    pub(crate) fn add_dependencies(&mut self, package: &str) {
+        let mut files: BTreeMap<String, &'static str> = BTreeMap::new();
+        for name in std::mem::take(&mut self.own_names) {
+            for file in self.project.siblings_with(package, name) {
+                files.insert(file, "package");
+            }
+        }
+        let targets = self.facts.imports.iter().filter_map(|import| import.target.clone());
+        files.extend(targets.map(|file| (file, "static")));
+        self.facts.dependencies = files.into_iter().collect();
     }
 
     /// A name that the file uses stands in its text.

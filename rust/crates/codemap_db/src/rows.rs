@@ -48,6 +48,7 @@ tables! {
         body_hash, class_scope_id, value_type, object_path";
     Imports = "imports", "file_path, source, kind, specifiers, is_type_only, line_number, line_end, \
         resolved_path";
+    Dependencies = "dependencies", "from_path, to_path, kind";
     ImportSpecifiers = "import_specifiers", "file_path, import_id, source, line, column_start, \
         column_end, imported_name, imported_line, imported_column, local_name, kind, \
         is_type_only, specifier_column_start, specifier_column_end";

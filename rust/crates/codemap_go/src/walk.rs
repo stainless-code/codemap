@@ -14,7 +14,7 @@ use crate::complexity::{Complexity, changes_in, is_logic, logic_of};
 use crate::imports::Packages;
 use crate::names::Package;
 use crate::parse::Places;
-use crate::values::Way;
+use crate::values::{Way, element_behind, key_behind};
 
 /// The file, a function, or a function in another one that has a name.
 pub(crate) struct Around {
@@ -41,8 +41,10 @@ pub(crate) struct OpenFunction<'a> {
 pub(crate) enum Local {
     /// With the way to what it holds, if somebody knows it.
     Variable(Way),
-    /// A function or a type, so a symbol.
-    Declared,
+    /// It has a symbol. The way is its type.
+    Function(Way),
+    /// With what it is made of. Nothing for a while, until that is known.
+    Type(Way),
 }
 
 pub(crate) struct Walk<'a> {
@@ -63,6 +65,8 @@ pub(crate) struct Walk<'a> {
     /// it writes them.
     pub(crate) taken: Vec<(usize, &'a str, &'a str)>,
     pub(crate) used: FxHashSet<(usize, &'a str)>,
+    /// Names of the own package that the file uses.
+    pub(crate) own_names: FxHashSet<&'a str>,
     pub(crate) project: &'a dyn Packages,
     /// Where only a type can stand.
     pub(crate) is_type: bool,
@@ -93,6 +97,7 @@ impl<'a> Walk<'a> {
             packages: FxHashMap::default(),
             taken: Vec::new(),
             used: FxHashSet::default(),
+            own_names: FxHashSet::default(),
             project,
             is_type: false,
             is_write: false,
@@ -123,6 +128,7 @@ impl<'a> Walk<'a> {
         }
         self.add_imported_names();
         self.split_imports();
+        self.add_dependencies(&file.pkg_name.name);
         self.add_exports();
         self.facts
     }
@@ -388,13 +394,10 @@ impl<'a> Walk<'a> {
         self.block(|walk| {
             let is_new = one.op.as_ref().is_some_and(|(_, op)| *op == Operator::Define);
             let all = walk.way_to(&one.expr);
-            for (target, part) in one
-                .key
-                .iter()
-                .map(|key| (key, "{}"))
-                .chain(one.value.iter().map(|value| (value, "[]")))
-            {
-                let way = all.as_ref().map(|all| format!("{all}{part}").into());
+            let key = one.key.iter().map(|key| (key, key_behind as fn(String) -> String));
+            let value = one.value.iter().map(|value| (value, element_behind as _));
+            for (target, part) in key.chain(value) {
+                let way = all.as_ref().map(|all| part(all.as_ref().to_owned()).into());
                 walk.assign_to(target, is_new, way);
             }
             walk.body(&one.body);

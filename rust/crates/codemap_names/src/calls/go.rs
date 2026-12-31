@@ -9,12 +9,13 @@
 use std::rc::Rc;
 
 use super::{Answer, Resolver, UNKNOWN, UNRESOLVED};
-use crate::index::{Declared, Index, What};
+use crate::index::{Declared, Index, Kind, What};
 use crate::texts::{File, Name, Texts};
-use crate::types_of_go::{element_of, end_of_type, key_of, named, results_of};
+use codemap_go::types::{element_of, end_of_type, field_of, key_of, named, results_of};
 
 pub(super) struct GoCall<'a> {
     pub(super) file: File,
+    pub(super) line: u32,
     /// Nothing if the call begins with a variable of the function.
     pub(super) scope: Option<u32>,
     pub(super) callee: &'a str,
@@ -26,10 +27,10 @@ pub(super) struct GoCall<'a> {
 const MAX_DEPTH: usize = 8;
 /// Its functions give back what they get, so perhaps a type of the project.
 const GENERIC: [&str; 6] = ["slices", "maps", "iter", "sync", "sync/atomic", "context"];
-/// Of Go itself, apart from those that the parser has left out.
-const BUILT_IN: [&str; 14] = [
-    "cap", "clear", "close", "complex", "copy", "delete", "imag", "max", "min", "new", "print",
-    "println", "real", "recover",
+/// Of Go itself.
+const BUILT_IN: [&str; 18] = [
+    "append", "cap", "clear", "close", "complex", "copy", "delete", "imag", "len", "make", "max",
+    "min", "new", "panic", "print", "println", "real", "recover",
 ];
 
 /// A type as it is written in a file.
@@ -48,6 +49,9 @@ enum Held {
     Results(Typ),
     /// Something of another project.
     Outside,
+    /// The same, of a type or a function that was made for another type: what comes out of
+    /// an `atomic.Pointer[Store]` is a type of the project.
+    OutsideWith,
 }
 
 /// What a type has under a name.
@@ -56,6 +60,7 @@ enum Member {
     /// The type itself stands in the other one without a name.
     Embedded(Typ),
     Outside,
+    OutsideWith,
 }
 
 struct Walk<'a, 'b> {
@@ -67,7 +72,7 @@ struct Walk<'a, 'b> {
 
 impl Resolver<'_> {
     pub(super) fn go(&mut self, call: &GoCall) -> Answer {
-        let &GoCall { file, scope, callee, way } = call;
+        let &GoCall { file, line, scope, callee, way } = call;
         self.receivers.members.reads.start(file);
         let index = self.index;
         let mut walk = Walk { index, texts: &mut *self.receivers.members.texts, read: Vec::new() };
@@ -80,7 +85,8 @@ impl Resolver<'_> {
                         Found::Outside(imports.first().map(|import| import.source))
                     }
                     Some(imports) => {
-                        let found = imports.iter().flat_map(|&import| index.go.behind(import));
+                        let found =
+                            imports.iter().flat_map(|&import| index.go.behind(file, import));
                         let found = found.cloned().next();
                         found.map_or(Found::Missing, |one| walk.called(one))
                     }
@@ -88,7 +94,7 @@ impl Resolver<'_> {
                 }
             }
             (_, None) => match scope {
-                Some(scope) => walk.function(file, callee, scope),
+                Some(scope) => walk.function((file, line), callee, scope),
                 None => Found::Nothing,
             },
         };
@@ -113,6 +119,10 @@ impl Resolver<'_> {
             Found::Nothing => UNKNOWN,
         }
     }
+}
+
+fn is_type(kind: Kind) -> bool {
+    matches!(kind, Kind::Class | Kind::Interface | Kind::Type)
 }
 
 enum Found {
@@ -141,14 +151,20 @@ impl Walk<'_, '_> {
         }
     }
 
-    fn function(&mut self, file: File, name: &str, scope: u32) -> Found {
+    fn function(&mut self, (file, line): (File, u32), name: &str, scope: u32) -> Found {
         let written = self.texts.name(name);
         // `run := func() { … }` in the function.
         let mut around = Some(scope);
         while let Some(here) = around.filter(|&here| here != 0) {
             let named = self.index.symbols.named_in(file, written, here);
-            if let Some(own) = named.iter().rfind(|symbol| symbol.scope == here) {
-                return Found::Symbol { id: own.id, file, receiver: None };
+            // Not the fields of its types. Two parts of the function can have one each.
+            let mut own = named.iter().filter(|symbol| {
+                symbol.scope == here && (symbol.kind == Kind::Function || is_type(symbol.kind))
+            });
+            if let Some(own) = own.rfind(|symbol| symbol.line <= line) {
+                let is_type = is_type(own.kind);
+                let own = Found::Symbol { id: own.id, file, receiver: None };
+                return if is_type { Found::Nothing } else { own };
             }
             around = self.index.scopes.of(file).parent(here);
         }
@@ -166,16 +182,18 @@ impl Walk<'_, '_> {
                 Some(typ) => typ,
                 None => return Found::Nothing,
             },
-            Held::Outside => return Found::Outside(None),
+            Held::Outside | Held::OutsideWith => return Found::Outside(None),
             Held::Function(_) => return Found::Nothing,
         };
         let name = self.texts.name(name);
         match self.member(file, &typ, name, 0) {
+            // A field of a type without a name has no symbol.
+            Some(Member::Declared(member)) if member.id == 0 => Found::Nothing,
             Some(Member::Declared(member)) => {
                 let receiver = self.type_symbol(&typ);
                 Found::Symbol { id: member.id, file: member.file, receiver }
             }
-            Some(Member::Outside) => Found::Outside(None),
+            Some(Member::Outside | Member::OutsideWith) => Found::Outside(None),
             Some(Member::Embedded(_)) | None => Found::Nothing,
         }
     }
@@ -199,7 +217,16 @@ impl Walk<'_, '_> {
                 };
                 (held, 1 + length)
             } else if rest.starts_with("[]") {
-                (self.part_of(held, element_of)?, 2)
+                // `cast.To[Store](x)` of another project can give anything.
+                if matches!(held, Held::Outside) && rest.starts_with("[]()") {
+                    return None;
+                }
+                let held = match held {
+                    // `Map[string]`: a function with its types.
+                    Held::Function(_) => held,
+                    held => self.part_of(held, element_of)?,
+                };
+                (held, 2)
             } else if rest.starts_with("{}") {
                 (self.part_of(held, key_of)?, 2)
             } else {
@@ -237,11 +264,30 @@ impl Walk<'_, '_> {
             }
             let written = self.texts.name(&way[..end]);
             let imports = self.index.go.imported(file, written)?;
-            let found = imports.iter().flat_map(|&one| self.index.go.behind(one)).next()?.clone();
-            return Some((self.held_by(found)?, &way[end..]));
+            let found =
+                imports.iter().flat_map(|&one| self.index.go.behind(file, one)).next()?.clone();
+            return self.begin(file, found, way, end);
         }
         let found = (*self.index.go.declared(file, name).first()?).clone();
-        Some((self.held_by(found)?, &way[first..]))
+        self.begin(file, found, way, first)
+    }
+
+    /// `end` is where the name of `found` ends.
+    fn begin<'w>(
+        &mut self,
+        file: File,
+        found: Declared,
+        way: &'w str,
+        end: usize,
+    ) -> Option<(Held, &'w str)> {
+        let (name, rest) = way.split_at(end);
+        if let What::Struct | What::Interface | What::Type = found.what {
+            // `Celsius(3)` is a value of that type.
+            let rest = rest.strip_prefix("()")?;
+            self.read.push(found.file);
+            return Some((Held::Typ(Typ { file, text: name.into() }), rest));
+        }
+        Some((self.held_by(found)?, rest))
     }
 
     fn held_by(&mut self, declared: Declared) -> Option<Held> {
@@ -267,7 +313,7 @@ impl Walk<'_, '_> {
         let typ = match held {
             Held::Typ(typ) => typ,
             Held::Results(results) => self.result(&results, 0)?,
-            Held::Outside => return Some(Held::Outside),
+            Held::Outside | Held::OutsideWith => return Some(held),
             Held::Function(_) => return None,
         };
         let name = self.texts.name(name);
@@ -275,6 +321,7 @@ impl Walk<'_, '_> {
             Member::Declared(member) => self.held_by(member),
             Member::Embedded(typ) => Some(Held::Typ(typ)),
             Member::Outside => Some(Held::Outside),
+            Member::OutsideWith => Some(Held::OutsideWith),
         }
     }
 
@@ -290,12 +337,12 @@ impl Walk<'_, '_> {
                 Some(Held::Results(Typ { file: text.file, text: results }))
             }
             Held::Outside => Some(Held::Outside),
-            Held::Results(_) => None,
+            Held::Results(_) | Held::OutsideWith => None,
         }
     }
 
     fn result(&self, results: &Typ, place: usize) -> Option<Typ> {
-        let text = crate::types_of_go::result(&results.text, place)?;
+        let text = codemap_go::types::result(&results.text, place)?;
         Some(Typ { file: results.file, text: text.into() })
     }
 
@@ -305,7 +352,7 @@ impl Walk<'_, '_> {
             Held::Typ(typ) => typ,
             Held::Results(results) => self.result(&results, 0)?,
             Held::Outside => return Some(Held::Outside),
-            Held::Function(_) => return None,
+            Held::Function(_) | Held::OutsideWith => return None,
         };
         let typ = self.made_of(&typ)?;
         let text = part(&typ.text)?.into();
@@ -331,7 +378,7 @@ impl Walk<'_, '_> {
         let written = self.texts.name(name);
         let found = if name.contains('.') {
             let imports = self.index.go.imported(file, written)?;
-            imports.iter().flat_map(|&one| self.index.go.behind(one)).next()?
+            imports.iter().flat_map(|&one| self.index.go.behind(file, one)).next()?
         } else {
             *self.index.go.declared(file, written).first()?
         };
@@ -347,7 +394,14 @@ impl Walk<'_, '_> {
         if depth > MAX_DEPTH {
             return None;
         }
-        let written = named(&typ.text)?;
+        let Some(written) = named(&typ.text) else {
+            // `struct { in Event; want string }`
+            let (text, is_embedded) = field_of(&typ.text, self.texts.name_text(name))?;
+            let typ = Typ { file: typ.file, text: text.into() };
+            let field =
+                Declared { id: 0, file: typ.file, what: What::Field, typ: Some(typ.text.clone()) };
+            return Some(if is_embedded { Member::Embedded(typ) } else { Member::Declared(field) });
+        };
         if written == "error" {
             return Some(Member::Outside);
         }
@@ -355,7 +409,8 @@ impl Walk<'_, '_> {
             let written = self.texts.name(written);
             let imports = self.index.go.imported(typ.file, written)?;
             if imports.iter().all(|import| import.target.is_none()) {
-                return Some(Member::Outside);
+                let is_made_with = typ.text.ends_with(']');
+                return Some(if is_made_with { Member::OutsideWith } else { Member::Outside });
             }
         }
         let declared = self.declared(typ.file, written)?;
@@ -370,7 +425,7 @@ impl Walk<'_, '_> {
             let text = declared.typ?;
             return self.member(from, &Typ { file: declared.file, text }, name, depth + 1);
         }
-        let mut is_outside = false;
+        let mut outside = None;
         for (file, text) in self.index.go.embedded(place).to_vec() {
             self.read.push(file);
             let inner = Typ { file, text };
@@ -379,11 +434,11 @@ impl Walk<'_, '_> {
                 return Some(Member::Embedded(inner));
             }
             match self.member(from, &inner, name, depth + 1) {
-                Some(Member::Outside) => is_outside = true,
+                Some(other @ (Member::Outside | Member::OutsideWith)) => outside = Some(other),
                 Some(found) => return Some(found),
                 None => {}
             }
         }
-        is_outside.then_some(Member::Outside)
+        outside
     }
 }

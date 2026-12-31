@@ -81,11 +81,26 @@ fn look_at_head(git_dir: &Path, common: &Path) {
 }
 
 /// The settings that only Git can name: those of this installation, and what the
-/// others include.
-pub fn look_at_settings_of_git(folder: &Path) {
-    if git::folder_of_repository(folder).is_none() {
-        return;
+/// others include. Gives the files on which that depends, or nothing if nobody can say.
+pub fn look_at_settings_of_git(folder: &Path) -> Option<Vec<PathBuf>> {
+    let files = find_settings_of_git(folder);
+    match &files {
+        Some(files) => look_at_known_settings(files),
+        None => doubt(),
     }
+    files
+}
+
+/// The same for files that Git has named before. As long as they are as they were, it
+/// would name the same.
+pub fn look_at_known_settings(files: &[PathBuf]) {
+    for file in files {
+        look_for(file);
+    }
+}
+
+fn find_settings_of_git(folder: &Path) -> Option<Vec<PathBuf>> {
+    let Some(git_dir) = git::folder_of_repository(folder) else { return Some(Vec::new()) };
     let top = git::find_top(folder).unwrap_or_else(|| folder.to_owned());
     let home = env::home_dir();
     let ask = |args: &[&str]| git::command(folder).args(args).output().ok();
@@ -94,38 +109,36 @@ pub fn look_at_settings_of_git(folder: &Path) {
         // Where a new file would count for everybody.
         || ask(&["var", "GIT_CONFIG_SYSTEM"]),
     );
+    // What is included can depend on the branch.
+    let mut files = vec![git_dir.join("HEAD")];
     if let Some(place) = place {
         let place = String::from_utf8_lossy(&place.stdout).into_owned();
-        place.split('\n').filter(|file| !file.is_empty()).for_each(|file| {
-            look_for(Path::new(file));
-        });
+        files.extend(place.split('\n').filter(|file| !file.is_empty()).map(PathBuf::from));
     }
-    let Some(listed) = listed.filter(|listed| listed.status.success()) else { return doubt() };
+    let listed = listed.filter(|listed| listed.status.success())?;
     let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
     let mut parts = listed.split('\0');
     while let (Some(origin), Some(setting)) = (parts.next(), parts.next()) {
         // Git names those of the repository from its top.
         let origin = origin.strip_prefix("file:").map(|file| top.join(file));
-        if let Some(origin) = &origin {
-            exists(origin);
-        }
+        files.extend(origin.clone());
         let (name, value) = setting.split_once('\n').unwrap_or((setting, ""));
         let is_include = name.starts_with("include") && name.rsplit('.').next() == Some("path");
-        if !is_include && name != "core.excludesfile" {
+        if !is_include && name != "core.excludesfile" || is_null_on_windows(Path::new(value)) {
             continue;
         }
         let beside = origin.as_deref().and_then(Path::parent).unwrap_or(folder);
-        if is_null_on_windows(Path::new(value)) {
-            continue;
-        }
-        match (value.strip_prefix("~/"), &home) {
-            (Some(rest), Some(home)) => look_for(&home.join(rest)),
+        files.push(match (value.strip_prefix("~/"), &home) {
+            (Some(rest), Some(home)) => home.join(rest),
             // Of another person, or in the folder of Git itself.
-            _ if value.starts_with(['~', '%', ':']) => doubt(),
-            _ if is_include => look_for(&beside.join(value)),
-            _ => look_for(&top.join(value)),
-        }
+            _ if value.starts_with(['~', '%', ':']) => return None,
+            _ if is_include => beside.join(value),
+            _ => top.join(value),
+        });
     }
+    files.sort_unstable();
+    files.dedup();
+    Some(files)
 }
 
 #[cfg(unix)]

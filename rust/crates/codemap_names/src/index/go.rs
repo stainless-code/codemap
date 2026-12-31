@@ -37,6 +37,7 @@ pub(crate) type PackageId = u32;
 #[derive(Clone, Copy, Debug)]
 struct Place {
     package: PackageId,
+    folder: u32,
     is_test: bool,
 }
 
@@ -101,6 +102,7 @@ impl Go {
         let mut files = FxHashMap::default();
         let mut packages: Vec<Vec<File>> = Vec::new();
         let mut known: FxHashMap<(String, String), PackageId> = FxHashMap::default();
+        let mut folders: FxHashMap<String, u32> = FxHashMap::default();
         let mut statement = db.prepare_cached(PACKAGES)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -112,7 +114,9 @@ impl Go {
                 codemap_text::count(packages.len() - 1)
             });
             packages[package as usize].push(file);
-            files.insert(file, Place { package, is_test: path.ends_with("_test.go") });
+            let next = codemap_text::count(folders.len());
+            let folder = *folders.entry(folder.to_owned()).or_insert(next);
+            files.insert(file, Place { package, folder, is_test: path.ends_with("_test.go") });
         }
         Ok(Self {
             files,
@@ -196,6 +200,12 @@ impl Go {
         self.files.get(&file).map(|place| place.package)
     }
 
+    /// In one package, or in it and the one of its tests.
+    fn are_beside(&self, one: File, other: File) -> bool {
+        let folder = |file: File| self.files.get(&file).map(|place| place.folder);
+        folder(one) == folder(other)
+    }
+
     /// An answer about a package needs all of its files.
     fn look(&self, package: PackageId) {
         if self.loaded.is_whole || self.whole.borrow().contains(&package) {
@@ -232,13 +242,15 @@ impl Go {
         self.imports.get(&(file, written)).map(Vec::as_slice)
     }
 
-    /// The declarations behind an import, without those of tests.
-    pub(crate) fn behind(&self, import: Import) -> Vec<&Declared> {
+    /// The declarations behind an import. Only the tests beside a package also see what
+    /// its own tests declare: `export_test.go` of `store` for those of `store_test`.
+    pub(crate) fn behind(&self, file: File, import: Import) -> Vec<&Declared> {
         let Some(package) = import.target.and_then(|target| self.package_of(target)) else {
             return Vec::new();
         };
         self.look(package);
-        self.seen(None, self.declared.get(&(package, import.name)))
+        let is_beside = import.target.is_some_and(|target| self.are_beside(file, target));
+        self.seen(is_beside.then_some(file), self.declared.get(&(package, import.name)))
     }
 
     /// Whether the file has a package of this name, and whether it is one of the project.
@@ -252,8 +264,10 @@ impl Go {
     pub(crate) fn members(&self, from: File, typ: (File, Name), name: Name) -> Vec<&Declared> {
         let Some(package) = self.package_of(typ.0) else { return Vec::new() };
         self.look(package);
-        let is_same = self.package_of(from) == Some(package);
-        self.seen(is_same.then_some(from), self.members.get(&(package, typ.1, name)))
+        self.seen(
+            self.are_beside(from, typ.0).then_some(from),
+            self.members.get(&(package, typ.1, name)),
+        )
     }
 
     /// The types that it has without a name.
@@ -269,7 +283,8 @@ impl Index {
     pub(crate) fn resolve_go(&self, file: File, name: Name, written: Option<Name>) -> Binding<'_> {
         if let Some(written) = written {
             let Some(imports) = self.go.imported(file, written) else { return Binding::Unresolved };
-            let found = imports.iter().find_map(|import| self.go.behind(*import).first().copied());
+            let found =
+                imports.iter().find_map(|import| self.go.behind(file, *import).first().copied());
             return match found {
                 Some(declared) => Binding::Imported(self.symbol_of(declared, name)),
                 None if imports.iter().any(|import| import.target.is_some()) => {

@@ -1,4 +1,5 @@
-//! Types of Go as they are written: `map[string][]*store.Item`.
+//! Types of Go as they are written: `map[string][]*store.Item`. The linking reads them
+//! too, because only it knows what a name in them means.
 
 /// Behind the bracket that closes the one at the start.
 fn end_of_brackets(text: &str) -> usize {
@@ -24,7 +25,7 @@ fn end_of_name(text: &str) -> usize {
 
 /// Where the type at the start of a text ends. In `Store.pool`, only `Store` is one, but
 /// `store.Item` is one if `store` is a package.
-pub(crate) fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usize {
+pub fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usize {
     let below = |start: usize| start + end_of_type(&text[start..], is_package);
     for sign in ["*", "...", "<-chan ", "chan<- ", "chan "] {
         if text.starts_with(sign) {
@@ -62,7 +63,7 @@ pub(crate) fn end_of_type(text: &str, is_package: &dyn Fn(&str) -> bool) -> usiz
 }
 
 /// `store.Item` of `*store.Item[string]`. Nothing for a type without a name.
-pub(crate) fn named(text: &str) -> Option<&str> {
+pub fn named(text: &str) -> Option<&str> {
     let mut text = text.trim();
     loop {
         let inner = text
@@ -80,7 +81,7 @@ pub(crate) fn named(text: &str) -> Option<&str> {
 }
 
 /// The type of what stands in a list, a map or a channel.
-pub(crate) fn element_of(text: &str) -> Option<&str> {
+pub fn element_of(text: &str) -> Option<&str> {
     let text = text.trim_start_matches(['*', ' ']);
     if text.starts_with('[') {
         return Some(&text[end_of_brackets(text)..]);
@@ -92,7 +93,7 @@ pub(crate) fn element_of(text: &str) -> Option<&str> {
 }
 
 /// The first variable of a `range`: the key of a map, or what a channel gives.
-pub(crate) fn key_of(text: &str) -> Option<&str> {
+pub fn key_of(text: &str) -> Option<&str> {
     let text = text.trim_start_matches(['*', ' ']);
     if let Some(rest) = text.strip_prefix("map[") {
         return Some(&rest[..end_of_brackets(&text["map".len()..]) - 2]);
@@ -100,15 +101,47 @@ pub(crate) fn key_of(text: &str) -> Option<&str> {
     if text.starts_with('[') { None } else { element_of(text) }
 }
 
+/// The type of a field in `struct { in, out Event; *Store }`, and whether it has no name
+/// of its own.
+pub fn field_of<'a>(text: &'a str, name: &str) -> Option<(&'a str, bool)> {
+    let text = text.trim_start_matches(['*', ' ']).strip_prefix("struct")?.trim();
+    let fields = text.strip_prefix('{')?.strip_suffix('}')?;
+    split_at(fields, ';').into_iter().find_map(|field| {
+        let parts = split_at(without_tag(field), ',');
+        let (last, before) = parts.split_last()?;
+        let end = end_of_name(last);
+        if end == last.len() || last[end..].starts_with('.') || last.starts_with('*') {
+            let own = named(last)?.rsplit('.').next();
+            return (own == Some(name)).then_some((*last, true));
+        }
+        let is_it = before.contains(&name) || &last[..end] == name;
+        is_it.then(|| (last[end..].trim(), false))
+    })
+}
+
+/// `a int` of a field ``a int `json:"a"` ``. In a struct inside of it, others can have some.
+fn without_tag(field: &str) -> &str {
+    let mut depth = 0_usize;
+    let tag = field.find(|sign| {
+        match sign {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && matches!(sign, '`' | '"')
+    });
+    field[..tag.unwrap_or(field.len())].trim()
+}
+
 /// What a `func(int) (string, error)` gives.
-pub(crate) fn results_of(text: &str) -> Option<&str> {
+pub fn results_of(text: &str) -> Option<&str> {
     let rest = text.trim_start_matches(['*', ' ']).strip_prefix("func")?;
     let rest = rest.starts_with('(').then(|| rest[end_of_brackets(rest)..].trim_start())?;
     (!rest.is_empty()).then_some(rest)
 }
 
 /// One of `(*Store, error)`, `(conn net.Conn, err error)` or `*Store`.
-pub(crate) fn result(text: &str, place: usize) -> Option<&str> {
+pub fn result(text: &str, place: usize) -> Option<&str> {
     let text = text.trim();
     let is_list = text.starts_with('(') && end_of_brackets(text) == text.len();
     if !is_list {
@@ -130,13 +163,17 @@ pub(crate) fn result(text: &str, place: usize) -> Option<&str> {
 
 /// At the commas that aren't in brackets.
 fn split(text: &str) -> Vec<&str> {
+    split_at(text, ',')
+}
+
+fn split_at(text: &str, mark: char) -> Vec<&str> {
     let (mut depth, mut start) = (0_usize, 0);
     let mut parts = Vec::new();
     for (at, sign) in text.char_indices() {
         match sign {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => {
+            sign if sign == mark && depth == 0 => {
                 parts.push(text[start..at].trim());
                 start = at + 1;
             }
@@ -191,6 +228,21 @@ mod tests {
         assert_eq!(key_of("map[store.Key]int"), Some("store.Key"));
         assert_eq!(key_of("chan Item"), Some("Item"));
         assert_eq!(key_of("[]Item"), None);
+    }
+
+    #[test]
+    fn a_struct_without_a_name_has_fields() {
+        let text = "struct { in, out Event; want map[string]int `a:\"b\"`; *store.Item; run func(a, b int); in2 struct { deep Event `a` } `b` }";
+        for (name, expected) in [
+            ("out", Some(("Event", false))),
+            ("want", Some(("map[string]int", false))),
+            ("Item", Some(("*store.Item", true))),
+            ("run", Some(("func(a, b int)", false))),
+            ("in2", Some(("struct { deep Event `a` }", false))),
+            ("b", None),
+        ] {
+            assert_eq!(field_of(text, name), expected, "{name}");
+        }
     }
 
     #[test]

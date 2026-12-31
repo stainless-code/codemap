@@ -28,7 +28,7 @@ struct Language {
 }
 
 const LANGUAGES: [Language; 3] = [
-    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false },
+    Language { name: "go", shown: "Go", endings: &["go"], is_followed: true },
     Language { name: "python", shown: "Python", endings: &["py", "pyi"], is_followed: true },
     Language { name: "rust", shown: "Rust", endings: &["rs"], is_followed: false },
 ];

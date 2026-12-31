@@ -1,6 +1,7 @@
 //! The one door to the disk for everything that decides whether an index is up
 //! to date. See `README.md`.
 
+mod compact;
 mod planned;
 mod state;
 mod threads;
@@ -16,7 +17,8 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
 pub use planned::{Planned, is_planned};
-pub use state::{Clock, Remembered};
+use state::State;
+pub use state::{Clock, Folders, Remembered};
 pub use threads::{both, map};
 pub use unwritten::{Unwritten, beside, unwritten_here, unwritten_path};
 
@@ -27,11 +29,20 @@ thread_local! {
 /// What somebody looked at.
 #[derive(Debug, Default, Deserialize, Serialize)]
 pub struct Notes {
-    paths: FxHashMap<PathBuf, Was>,
+    paths: FxHashMap<PathBuf, Note>,
     is_doubtful: bool,
     has_left_out: bool,
     /// Folders that nobody may have changed during the look.
     still: Vec<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(from = "Was", into = "Was")]
+struct Note {
+    was: Was,
+    /// How it was, if the look has asked for that. Then nobody has to ask again. Not for
+    /// a link, and not in the text for another program.
+    state: Option<State>,
 }
 
 /// Whether something was there.
@@ -106,8 +117,8 @@ impl Notes {
         self.has_left_out |= notes.has_left_out;
         self.still.extend(notes.still);
         #[expect(clippy::iter_over_hash_type, reason = "the order doesn't matter")]
-        for (path, was) in notes.paths {
-            self.note(path, was);
+        for (path, note) in notes.paths {
+            self.note(path, note);
         }
     }
 
@@ -116,8 +127,28 @@ impl Notes {
         self.paths.remove(path);
     }
 
-    fn note(&mut self, path: PathBuf, was: Was) {
-        self.paths.entry(path).and_modify(|before| *before = before.and(was)).or_insert(was);
+    fn note(&mut self, path: PathBuf, note: Note) {
+        self.paths.entry(path).and_modify(|before| *before = before.and(note)).or_insert(note);
+    }
+}
+
+impl From<Was> for Note {
+    fn from(was: Was) -> Self {
+        Self { was, state: None }
+    }
+}
+
+impl From<Note> for Was {
+    fn from(note: Note) -> Self {
+        note.was
+    }
+}
+
+impl Note {
+    fn and(self, later: Self) -> Self {
+        let is_same = self.state.is_none_or(|state| later.state.is_none_or(|other| other == state));
+        let was = if is_same { self.was.and(later.was) } else { Was::Both };
+        Self { was, state: self.state.or(later.state) }
     }
 }
 
@@ -135,14 +166,18 @@ fn note<T>(path: &Path, found: io::Result<T>) -> io::Result<T> {
     note_as(path, found, |_| Was::There)
 }
 
-fn note_as<T>(path: &Path, found: io::Result<T>, was: impl FnOnce(&T) -> Was) -> io::Result<T> {
+fn note_as<T, N: Into<Note>>(
+    path: &Path,
+    found: io::Result<T>,
+    was: impl FnOnce(&T) -> N,
+) -> io::Result<T> {
     OPEN.with_borrow_mut(|open| {
         if let Some(open) = open {
             let was = match &found {
-                Ok(found) => was(found),
+                Ok(found) => was(found).into(),
                 // A file that can't be read is there too.
-                Err(_) if fs::symlink_metadata(path).is_ok() => Was::There,
-                Err(_) => Was::Missing,
+                Err(_) if fs::symlink_metadata(path).is_ok() => Was::There.into(),
+                Err(_) => Was::Missing.into(),
             };
             open.note(path.to_owned(), was);
         }
@@ -184,7 +219,10 @@ pub fn metadata(path: &Path) -> io::Result<Metadata> {
 }
 
 pub fn symlink_metadata(path: &Path) -> io::Result<Metadata> {
-    note(path, planned::at_itself(path).and_then(fs::symlink_metadata))
+    note_as(path, planned::at_itself(path).and_then(fs::symlink_metadata), |found| Note {
+        was: Was::There,
+        state: State::to_keep(found).filter(|_| !is_planned()),
+    })
 }
 
 /// The disk as it is, also while a move is planned. [`entries`] knows better.

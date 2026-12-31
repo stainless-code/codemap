@@ -13,7 +13,7 @@ pub(crate) type Rows = BTreeMap<String, Vec<String>>;
 const NOT_COMPARED: [&str; 6] =
     ["id", "indexed_at", "last_modified", "created_at", "computed_at", "cycle_id"];
 /// Times, and what depends on the folder of the project.
-const NOT_COMPARED_FACTS: &str = "('indexed_at', 'files_listed_at', 'import_folders', 'index_settings', 'project_root', 'index_fingerprint')";
+const NOT_COMPARED_FACTS: &str = "('indexed_at', 'files_listed_at', 'import_folders', 'index_settings', 'project_root', 'index_fingerprint', 'run')";
 
 /// They name a row of another table, but the schema doesn't say so.
 const LINKS_WITHOUT_KEY: [(&str, &str); 3] = [

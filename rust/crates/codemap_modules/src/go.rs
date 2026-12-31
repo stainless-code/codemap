@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use codemap_disk::Kind;
+use rusqlite::Connection;
 
+use crate::language::{GO, Language, LanguageModules, Target};
 use crate::memo::SharedMemo;
 use crate::paths::{join, name_of, normalize};
-use crate::python::Target;
 
 /// The modules of a project in Go. It remembers what it read from the disk, so each
 /// run needs a new one. Several threads can ask it.
@@ -92,23 +93,13 @@ impl GoModules {
         Self { root, modules, workspaces, folders: SharedMemo::default() }
     }
 
-    /// Where `import "path"` leads in this file. A package of the project is a folder.
-    pub fn find(&self, file: &str, path: &str) -> Target {
-        match self.found(file, path) {
-            Some(folder) if self.files_in(&folder).is_empty() => Target::Missing,
-            Some(_) => Target::Folder,
-            None if is_standard(path) => Target::StandardLibrary,
-            None => Target::Package,
-        }
-    }
-
     /// The folder of a package of the project, if it is there.
     pub fn folder_of(&self, file: &str, path: &str) -> Option<String> {
-        self.found(file, path).filter(|folder| !self.files_in(folder).is_empty())
+        self.place_of(file, path).filter(|folder| !self.files_in(folder).is_empty())
     }
 
-    /// Where the package would have to be.
-    fn found(&self, file: &str, path: &str) -> Option<String> {
+    /// Where a package of the project would have to be.
+    pub fn place_of(&self, file: &str, path: &str) -> Option<String> {
         let own = self.module_around(file);
         let near = own.into_iter().flat_map(|own| {
             let place = Place { path: own.path.clone(), folder: own.folder.clone() };
@@ -158,6 +149,42 @@ impl GoModules {
             files.sort_unstable();
             files.into()
         })
+    }
+}
+
+impl LanguageModules for GoModules {
+    fn language(&self) -> &'static Language {
+        &GO
+    }
+
+    /// A package is a folder. Which of its files an import needs stands in `imports`.
+    fn find(&self, file: &str, path: &str) -> Target {
+        match self.place_of(file, path) {
+            Some(folder) if self.files_in(&folder).is_empty() => Target::Missing,
+            Some(_) => Target::Folder,
+            None if is_standard(path) => Target::StandardLibrary,
+            None => Target::Package,
+        }
+    }
+
+    fn could_be_in(&self, file: &str, module: &str, path: &str) -> bool {
+        is_go_file(path) && self.place_of(file, module).is_some_and(|place| place == around(path))
+    }
+
+    fn folders_of(&self, file: &str, module: &str) -> Vec<String> {
+        self.place_of(file, module).into_iter().collect()
+    }
+
+    /// The parser writes them with the other rows of a file. It also knows files that
+    /// Git ignores, and the index doesn't have those.
+    fn write_edges(&self, db: &Connection, _: Option<&[String]>) -> rusqlite::Result<()> {
+        db.execute(
+            "DELETE FROM dependencies
+             WHERE from_path IN (SELECT path FROM files WHERE language = 'go')
+               AND NOT EXISTS (SELECT 1 FROM files f WHERE f.path = to_path)",
+            [],
+        )?;
+        Ok(())
     }
 }
 
@@ -218,7 +245,7 @@ fn directives_of(text: &str) -> Directives {
 fn folder_below(folder: &str, relative: &str) -> Option<String> {
     let found = if folder.is_empty() { normalize(relative) } else { join(folder, relative) };
     match &*found {
-        "." => Some(String::new()),
+        "." | "./" => Some(String::new()),
         found if found.starts_with("..") => None,
         found => Some(found.trim_end_matches('/').to_owned()),
     }
@@ -289,7 +316,7 @@ mod tests {
             ("net/http", Target::StandardLibrary),
         ] {
             assert_eq!(folder(path), None, "{path}");
-            assert_eq!(modules.find("main.go", path), expected, "{path}");
+            assert_eq!(LanguageModules::find(&modules, "main.go", path), expected, "{path}");
         }
     }
 
@@ -298,14 +325,17 @@ mod tests {
         let (_folder, modules) = project(&[
             (
                 "app/go.mod",
-                "module example.com/app\nreplace (\n\texample.com/log v1.2.0 => ../log\n\t\"example.com/far\" => example.com/fork v1.0.0\n)\nreplace example.com/out => ../../out\n",
+                "module example.com/app\nreplace (\n\texample.com/log v1.2.0 => ../log\n\t\"example.com/far\" => example.com/fork v1.0.0\n)\nreplace example.com/out => ../../out\nreplace example.com/all => ../\n",
             ),
             ("app/main.go", ""),
             ("log/go.mod", "module example.com/log\n"),
             ("log/text/write.go", ""),
+            ("go.mod", "module example.com/all\n"),
+            ("names/names.go", ""),
         ]);
         let folder = |path: &str| modules.folder_of("app/main.go", path);
         assert_eq!(folder("example.com/log/text"), Some("log/text".to_owned()));
+        assert_eq!(folder("example.com/all/names"), Some("names".to_owned()));
         assert_eq!(folder("example.com/far"), None);
         assert_eq!(folder("example.com/out"), None);
     }

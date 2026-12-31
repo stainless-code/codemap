@@ -60,6 +60,9 @@ pub struct Facts<'a> {
     pub dynamic_imports: Vec<DynamicImport<'a>>,
     pub suites: Vec<Suite<'a>>,
     pub metrics: Metrics,
+    /// Files that this one needs, and the `kind` of the link, for a language that knows
+    /// them once a file is read.
+    pub dependencies: Vec<(String, &'static str)>,
     /// Importing the file does more than to give names to things.
     pub has_side_effects: bool,
 }
@@ -127,6 +130,8 @@ pub struct Symbol<'a> {
     pub class_scope: Option<u32>,
     /// Others may use it: a name of the module without `_`, or one in `__all__`.
     pub is_public: bool,
+    /// Of a method that only an interface has.
+    pub return_type: Option<&'a str>,
     pub function: Option<Function<'a>>,
 }
 

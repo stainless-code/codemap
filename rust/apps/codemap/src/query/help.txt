@@ -12,6 +12,9 @@ The CLI does not cap row count — use SQL LIMIT (and ORDER BY) when you need a 
 Flags go before or after the SQL. What follows a "--" is never a flag.
 
 Flags:
+  --params <k=v,…>        The parameters of the recipe, separated by commas or repeated. A
+                          value with a comma in it, such as the path src/{a,b}.ts, only
+                          works over MCP and HTTP: {"params": {"target": "src/{a,b}.ts"}}.
   --no-auto-index         Query the existing index without building or refreshing it. A
                           partial (scoped) index still answers a scoped recipe; a
                           whole-repo run on one refuses instead of reading it. The

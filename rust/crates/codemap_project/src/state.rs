@@ -11,6 +11,8 @@ use codemap_text::js;
 use crate::{Refusal, git, paths};
 
 pub const DATABASE: &str = "index.db";
+/// What the last look depended on.
+pub const SEEN: &str = "index.db.seen";
 const DEFAULT: &str = ".codemap";
 pub const CONFIGS: [&str; 3] = ["config.ts", "config.js", "config.json"];
 
@@ -20,6 +22,7 @@ index.db
 index.db.codemap-new*
 index.db-shm
 index.db-wal
+index.db.seen
 index.lock
 errors.log
 audit-cache/
