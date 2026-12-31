@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "move",
-      "description": "Move a file or a folder and correct every import that leads to it and every import in it, instead of repairing them yourself. New names are written like the old ones: relative or by an alias, with or without an ending. Args: from, to (a new path that ends with / is a folder for the file), dry_run (say what would change) or yes (do it), commit_message (commit exactly the files of the move; refused if one has uncommitted changes). Answer: {mode, applied, moved: [{from, to}], changed: [{file_path, line_start, before, after}], left_alone: [{file_path, line_start, text, reason}], conflicts, summary}, with the paths after the move. Paths that aren't imports, such as those in package.json or a workflow, stay: read left_alone and change those by hand. All or nothing.",
+      "description": "Moves or renames a file or a folder and corrects every import that leads to it or is in it. The new ones are written like the old ones, by an alias or relative. All of it or nothing: look first with `dry_run`, then write with `yes`. `left_alone` names places that aren't imports, such as a path in package.json: change those yourself.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -13,17 +13,25 @@
             "minLength": 1
           },
           "to": {
-            "description": "Its new path.",
+            "description": "Its new path. A folder with / at its end keeps the name of the file.",
             "type": "string",
             "minLength": 1
           },
           "dry_run": {
+            "description": "Shows what would change and writes nothing.",
             "type": "boolean"
           },
           "yes": {
+            "description": "Moves it and writes the files.",
             "type": "boolean"
           },
           "commit_message": {
+            "description": "Commits the files of the move with this message. Refused if one of them had other changes.",
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "description": "Full path of another git worktree to work with, instead of the folder of this server.",
             "type": "string",
             "minLength": 1
           }
