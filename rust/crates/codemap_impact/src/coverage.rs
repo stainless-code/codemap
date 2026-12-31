@@ -16,8 +16,9 @@ pub(crate) struct ResolutionCoverage {
     unresolved_ratio: f64,
     top_unresolved: Vec<Specifier>,
     top_not_indexed: Vec<Specifier>,
+    /// `Go`, or nothing for JavaScript.
     #[serde(skip)]
-    is_python: bool,
+    language: Option<&'static str>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,17 +35,18 @@ const FEW_IMPORTS: usize = 5;
 impl ResolutionCoverage {
     /// Of the language of this file.
     pub(crate) fn read(db: &Connection, file: &str) -> rusqlite::Result<Option<Self>> {
-        let is_python = unfollowed::other_language(db, file)?.is_some();
+        let language = unfollowed::other_language(db, file)?;
         let stored = match codemap_db::meta(db, BY_LANGUAGE)? {
             Some(all) => {
                 serde_json::from_str(&all).ok().and_then(|mut all: FxHashMap<String, Self>| {
-                    all.remove(if is_python { "python" } else { SCRIPTS })
+                    let name = language.map(str::to_ascii_lowercase);
+                    all.remove(name.as_deref().unwrap_or(SCRIPTS))
                 })
             }
             None => codemap_db::meta(db, "resolution_coverage")?
                 .and_then(|stored| serde_json::from_str(&stored).ok()),
         };
-        Ok(stored.map(|stored| Self { is_python, ..stored }))
+        Ok(stored.map(|stored| Self { language, ..stored }))
     }
 
     /// The import that most often leads nowhere.
@@ -70,10 +72,17 @@ impl ResolutionCoverage {
             .map(|top| format!("{} ({})", top.specifier, top.count))
             .collect();
         let top = if top.is_empty() { String::new() } else { format!("; top: {}", top.join(", ")) };
-        let repair = if self.is_python {
-            "codemap looks beside the importing file, in `src/` and in the folders that `pyproject.toml`, `setup.py` or `setup.cfg` name. Name the missing folder there, or fix the import paths."
-        } else {
-            "Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges."
+        let repair = match self.language {
+            Some("Python") => {
+                "codemap looks beside the importing file, in `src/` and in the folders that `pyproject.toml`, `setup.py` or `setup.cfg` name. Name the missing folder there, or fix the import paths."
+            }
+            Some("Go") => {
+                "codemap finds a package by the lines `module` and `replace` of `go.mod`, and by `go.work`. Correct those, or the import paths."
+            }
+            Some(_) => "Fix the import paths.",
+            None => {
+                "Fix tsconfig `paths`/`include` or the import paths, then run `codemap --full` to rebuild graph edges."
+            }
         };
         Some(format!(
             "Graph result is empty, but {failed} of {local} local import specifiers ({percent}%) do not produce dependency edges in this index (unresolved: {unresolved}, not indexed: {not_indexed}){top}. {repair}"

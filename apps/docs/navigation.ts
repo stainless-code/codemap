@@ -36,6 +36,7 @@ export const sidebar = [
       "/guides/search",
       "/guides/import-rules",
       "/guides/coverage-churn",
+      "/guides/go",
     ],
   },
   {

@@ -105,7 +105,7 @@ This works in TypeScript and JavaScript files with `import` and `export`. Vue, S
 - **A place can't follow,** such as `import * as a` with `a.parsePrice`, or a `declare module "./a"` that adds to other types too. With `--keep-export` the old file still exports the name, and such places stay as they are.
 - **It is a default export,** or one of several in `const a = 1, b = 2`.
 
-**What it lists for you to check:** a call that runs when the new file loads now, two files that import each other from now on, mocks of the old file in tests, an entry of your published package that loses the name, and texts that name the function together with its old file.
+**What it lists for you to check:** a call that runs when the new file loads now, two files that import each other from now on, and mocks of the old file in tests. Also an entry of your published package that loses the name, and texts that name the function together with its old file.
 
 ## In one commit
 

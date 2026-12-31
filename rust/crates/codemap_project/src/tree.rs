@@ -8,7 +8,7 @@ use codemap_text::{DENO_CONFIGS, VITE_CONFIGS, is_go_manifest, is_python_manifes
 use regex::Regex;
 use rustc_hash::FxHashSet;
 
-use crate::config::{Config, Previews};
+use crate::config::{Config, Languages};
 use crate::files::globs_of;
 use crate::{DiskSpelling, git, paths};
 
@@ -236,9 +236,9 @@ fn find_manifests(
     let mut manifests: Vec<String> = Vec::new();
     let of_git = with_packages(&config.exclude_tracked_dir_names);
     for (paths, excluded, is_ignored) in [(files, &of_git, false), (ignored, &excluded, true)] {
-        for path in paths.iter().filter(|path| may_be_manifest(path, config.previews)) {
+        for path in paths.iter().filter(|path| may_be_manifest(path, config.languages)) {
             let path = spell(path);
-            if is_manifest(&path, config.previews)
+            if is_manifest(&path, config.languages)
                 && !paths::is_excluded(&path, excluded)
                 && link_free.is_file(root, &path)
                 && !(is_ignored && is_in_cache(&path))
@@ -259,13 +259,14 @@ fn find_manifests(
         {
             continue;
         }
-        let names = if config.previews.is_any() {
+        // Python has too many names for a pattern.
+        let names = if config.languages.python {
             "**/*"
         } else {
-            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,vite.config.*,Cargo.toml}"
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,vite.config.*,Cargo.toml,go.mod,go.work}"
         };
         let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
-        found.retain(|path| is_manifest(path, config.previews));
+        found.retain(|path| is_manifest(path, config.languages));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };
         let found = found.iter().map(|path| format!("{folder}{path}"));
@@ -282,20 +283,20 @@ fn manifests() -> impl Iterator<Item = &'static str> {
     ["package.json", "tsconfig.json"].into_iter().chain(DENO_CONFIGS).chain(VITE_CONFIGS)
 }
 
-fn is_manifest(path: &str, previews: Previews) -> bool {
+fn is_manifest(path: &str, languages: Languages) -> bool {
     path.rsplit('/').next().is_some_and(|name| manifests().any(|manifest| manifest == name))
-        || is_manifest_of_preview(path, previews)
+        || is_manifest_of_language(path, languages)
 }
 
-fn is_manifest_of_preview(path: &str, previews: Previews) -> bool {
-    previews.python && is_python_manifest(path)
-        || previews.go && is_go_manifest(path)
-        || previews.rust && path.rsplit('/').next() == Some(RUST_MANIFEST)
+fn is_manifest_of_language(path: &str, languages: Languages) -> bool {
+    languages.python && is_python_manifest(path)
+        || languages.go && is_go_manifest(path)
+        || languages.rust && path.rsplit('/').next() == Some(RUST_MANIFEST)
 }
 
 /// Git may spell the name differently than the disk.
-fn may_be_manifest(path: &str, previews: Previews) -> bool {
-    if previews.is_any() && is_manifest_of_preview(&path.to_ascii_lowercase(), previews) {
+fn may_be_manifest(path: &str, languages: Languages) -> bool {
+    if languages.python && is_python_manifest(&path.to_ascii_lowercase()) {
         return true;
     }
     let path = path.as_bytes();
@@ -303,5 +304,6 @@ fn may_be_manifest(path: &str, previews: Previews) -> bool {
         path.len() >= name.len() && path[path.len() - name.len()..].eq_ignore_ascii_case(name)
     };
     manifests().any(|name| ends_with(name.as_bytes()))
-        || previews.rust && ends_with(RUST_MANIFEST.as_bytes())
+        || languages.rust && ends_with(RUST_MANIFEST.as_bytes())
+        || languages.go && (ends_with(b"go.mod") || ends_with(b"go.work"))
 }

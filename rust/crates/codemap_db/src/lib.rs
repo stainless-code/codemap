@@ -254,6 +254,11 @@ pub fn set_meta(db: &Connection, key: &str, value: &str) -> rusqlite::Result<()>
     Ok(())
 }
 
+pub fn remove_meta(db: &Connection, key: &str) -> rusqlite::Result<()> {
+    db.prepare_cached("DELETE FROM meta WHERE key = ?")?.execute([key])?;
+    Ok(())
+}
+
 pub fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     db.prepare_cached("SELECT value FROM meta WHERE key = ?")?
         .query_row([key], |row| row.get(0))

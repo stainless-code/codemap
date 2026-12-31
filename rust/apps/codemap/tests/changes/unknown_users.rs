@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use crate::repository::Project;
 
 const FILES: [(&str, &str); 11] = [
-    ("store/store.go", "package store\nfunc Get() int { return 1 }\n"),
-    ("store/store_test.go", "package store\nfunc TestGet() { Get() }\n"),
+    ("store/Store.java", "class Store { int get() { return 1; } }\n"),
+    ("store/StoreTest.java", "class StoreTest { @Test void gets() { new Store().get(); } }\n"),
     ("app/svc.py", "def send(): ...\n"),
     ("app/test_svc.py", "from app.svc import send\n\ndef test_send():\n    send()\n"),
     ("src/schema.graphql", "type Query { a: Int }\n"),
@@ -31,7 +31,7 @@ fn ask(project: &Project, paths: &[&str]) -> Value {
 #[test]
 fn nobody_knows_the_tests_of_a_file_that_isnt_followed() {
     let project = Project::new(&FILES);
-    for path in ["store/store.go", "app/svc.py", "src/schema.graphql", "Dockerfile", "store"] {
+    for path in ["store/Store.java", "app/svc.py", "src/schema.graphql", "Dockerfile", "store"] {
         let found = ask(&project, &[path]);
         assert_eq!(
             found["answer"],
@@ -64,10 +64,10 @@ fn an_import_makes_any_file_known() {
 #[test]
 fn a_list_of_tests_names_the_files_that_it_doesnt_cover() {
     let project = Project::new(&FILES);
-    let found = ask(&project, &["src/a.ts", "store/store.go", "Dockerfile"]);
+    let found = ask(&project, &["src/a.ts", "store/Store.java", "Dockerfile"]);
     assert_eq!(found["matches"][0]["test_path"], "src/a.test.ts");
     assert_eq!(found["summary"]["terminated_by"], "unfollowed");
-    assert_eq!(found["summary"]["unfollowed_files"], json!(["store/store.go", "Dockerfile"]));
+    assert_eq!(found["summary"]["unfollowed_files"], json!(["store/Store.java", "Dockerfile"]));
     let notes = project.codemap(&["affected", "src/a.ts", "Dockerfile"]).notes;
     let expected = "codemap only follows imports in TypeScript and JavaScript, and none of them leads to `Dockerfile`, so tests that concern it may be missing.";
     assert!(notes.contains(expected), "{notes}");
@@ -80,7 +80,7 @@ fn python_is_followed_once_it_is_switched_on() {
     let found = ask(&project, &["app/svc.py"]);
     assert_eq!(found["matches"][0]["test_path"], "app/test_svc.py");
     assert_eq!(found["summary"]["terminated_by"], "exhausted");
-    let answer = ask(&project, &["store/store.go"])["answer"].to_string();
+    let answer = ask(&project, &["store/Store.java"])["answer"].to_string();
     assert!(answer.contains("in TypeScript, JavaScript and Python, and none"), "{answer}");
 }
 

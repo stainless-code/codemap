@@ -57,8 +57,7 @@ impl Mixed {
 
     pub(crate) fn without_index(&self, is_on: bool) -> (TempDir, PathBuf) {
         let (folder, root) = project::make(false);
-        let setting = if is_on { format!("\"{}\":true,", self.setting) } else { String::new() };
-        let config = format!("{{{setting}\"gates\":{GATES}}}");
+        let config = format!("{{\"{}\":{is_on},\"gates\":{GATES}}}", self.setting);
         let write = |path: &str, text: &str| {
             let file = root.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();

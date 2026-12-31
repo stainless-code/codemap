@@ -8,7 +8,7 @@ mod text;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use codemap_text::js;
+use codemap_text::{has_go_ending, has_python_ending, js};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -44,16 +44,16 @@ const DEFAULT_INCLUDE: [&str; 23] = [
     "!**/secrets.toml",
 ];
 
-/// Only with the settings `python`, `go`, `rust` and `moreLanguages`.
-const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
-const GO_INCLUDE: &str = "**/*.go";
-const RUST_INCLUDE: &str = "**/*.rs";
-const MORE_INCLUDE: &str = "**/*.java";
+/// Each with its setting: `python`, `go`, `rust` and `moreLanguages`.
+const PYTHON_INCLUDE: &[&str] = &["**/*.{py,pyi}"];
+/// Without the copies of packages, also if Git tracks them. `go build ./...` takes the
+/// same: code in `vendor` itself is one's own.
+const GO_INCLUDE: &[&str] = &["**/*.go", "!**/vendor/*/**/*.go"];
+const RUST_INCLUDE: &[&str] = &["**/*.rs"];
+const MORE_INCLUDE: &[&str] = &["**/*.java"];
 /// Where Python keeps installed packages and what it makes itself.
 const PYTHON_EXCLUDE: [&str; 6] =
     ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
-/// Copies of the packages that a project in Go uses.
-const GO_EXCLUDE: [&str; 1] = ["vendor"];
 /// Where Cargo builds, and copies of the packages that a project uses.
 const RUST_EXCLUDE: [&str; 2] = ["target", "vendor"];
 
@@ -79,11 +79,11 @@ const ALWAYS_EXCLUDE: [&str; 3] = ["node_modules", ".git", "audit-cache"];
 const MIN_CLONE_TOKENS: u64 = 40;
 const HALF_LIFE_DAYS: f64 = 90.0;
 
-/// The languages beside JavaScript that are read. Each is a preview, so nobody gets
-/// it unasked.
+/// The languages beside JavaScript that are read: Go, and each other one if somebody
+/// asks for it, because those are previews.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[expect(clippy::struct_excessive_bools, reason = "each one is a setting of its own")]
-pub struct Previews {
+pub struct Languages {
     pub python: bool,
     pub go: bool,
     pub rust: bool,
@@ -91,13 +91,13 @@ pub struct Previews {
     pub more: bool,
 }
 
-impl Previews {
+impl Languages {
     pub const ALL: Self = Self { python: true, go: true, rust: true, more: true };
 
     fn of(user: &UserConfig) -> Self {
         Self {
             python: user.python == Some(true),
-            go: user.go == Some(true),
+            go: user.go != Some(false),
             rust: user.rust == Some(true),
             more: user.more_languages == Some(true),
         }
@@ -110,20 +110,23 @@ impl Previews {
             (self.rust, RUST_INCLUDE),
             (self.more, MORE_INCLUDE),
         ];
-        all.into_iter().filter(|(is_on, _)| *is_on).map(|(_, include)| include)
+        all.into_iter().filter(|(is_on, _)| *is_on).flat_map(|(_, include)| include).copied()
     }
 
     fn exclude(self) -> impl Iterator<Item = &'static str> {
-        let all = [
-            (self.python, &PYTHON_EXCLUDE[..]),
-            (self.go, &GO_EXCLUDE[..]),
-            (self.rust, &RUST_EXCLUDE[..]),
-        ];
+        let all = [(self.python, &PYTHON_EXCLUDE[..]), (self.rust, &RUST_EXCLUDE[..])];
         all.into_iter().filter(|(is_on, _)| *is_on).flat_map(|(_, names)| names).copied()
     }
 
-    pub const fn is_any(self) -> bool {
-        self.python || self.go || self.rust || self.more
+    /// Whether a file has code of one of them, as far as its name says that.
+    pub fn may_have(self, path: &str) -> bool {
+        let ending = path.rsplit('/').next().and_then(|name| name.rsplit_once('.'));
+        let is = |one: &str| ending.is_some_and(|(_, ending)| ending.eq_ignore_ascii_case(one));
+        // A script of Python needs no ending.
+        self.python && (ending.is_none() || has_python_ending(path))
+            || self.go && has_go_ending(path)
+            || self.rust && is("rs")
+            || self.more && is("java")
     }
 }
 
@@ -138,7 +141,7 @@ pub struct Config {
     /// Those that also leave out files that Git tracks.
     pub exclude_tracked_dir_names: Vec<String>,
     pub skip_bundled_files: bool,
-    pub previews: Previews,
+    pub languages: Languages,
     pub tsconfig: Tsconfig,
     pub clones: Clones,
     pub churn: Churn,
@@ -416,10 +419,10 @@ impl Config {
         let state_dir = &paths::canonical(state_dir);
         let settings = user.clone();
         let is_custom = user.exclude_dir_names.is_some();
-        let previews = Previews::of(&user);
+        let languages = Languages::of(&user);
         let exclude = user.exclude_dir_names.unwrap_or_else(|| {
             let mut names = owned(&DEFAULT_EXCLUDE);
-            names.extend(previews.exclude().map(str::to_owned));
+            names.extend(languages.exclude().map(str::to_owned));
             names
         });
         let (min_tokens, mode) = (clone_tokens(user.clones.min_tokens), "strict".to_owned());
@@ -432,7 +435,7 @@ impl Config {
                 Some(patterns) => with_contents(&patterns, |folder| {
                     codemap_disk::is_dir(&paths::resolve(root, folder))
                 }),
-                None => default_include(previews),
+                None => default_include(languages),
             },
             exclude_tracked_dir_names: if is_custom {
                 exclude.clone()
@@ -441,7 +444,7 @@ impl Config {
             },
             exclude_dir_names: exclude,
             skip_bundled_files: user.skip_bundled_files != Some(false),
-            previews,
+            languages,
             tsconfig: tsconfig(root, user.tsconfig_path)?,
             configured: Configured {
                 clones: ConfiguredClones {
@@ -472,15 +475,15 @@ impl Config {
     }
 }
 
-fn default_include(previews: Previews) -> Vec<String> {
+fn default_include(languages: Languages) -> Vec<String> {
     let mut include = owned(&DEFAULT_INCLUDE);
-    include.extend(previews.include().map(str::to_owned));
+    include.extend(languages.include().map(str::to_owned));
     include
 }
 
 /// Whether nobody has set `include`.
 pub fn is_default_include(include: &[String]) -> bool {
-    let added = Previews::ALL.include().filter(|one| include.iter().any(|all| all == one));
+    let added = Languages::ALL.include().filter(|one| include.iter().any(|all| all == one));
     include
         .split_at_checked(DEFAULT_INCLUDE.len())
         .is_some_and(|(default, others)| default == DEFAULT_INCLUDE && others.iter().eq(added))
@@ -574,7 +577,7 @@ pub(crate) struct FileSettings {
     /// Also those that Git tracks.
     pub(crate) exclude_dir_names: Vec<String>,
     pub(crate) skip_bundled_files: bool,
-    pub(crate) previews: Previews,
+    pub(crate) languages: Languages,
 }
 
 impl UserConfig {
@@ -587,7 +590,7 @@ impl UserConfig {
     pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
         FileSettings {
             include: self.include.as_ref().map_or_else(
-                || default_include(Previews::of(self)),
+                || default_include(Languages::of(self)),
                 |all| with_contents(all, is_folder),
             ),
             exclude_dir_names: self
@@ -595,7 +598,7 @@ impl UserConfig {
                 .clone()
                 .unwrap_or_else(|| owned(&ALWAYS_EXCLUDE)),
             skip_bundled_files: self.skip_bundled_files != Some(false),
-            previews: Previews::of(self),
+            languages: Languages::of(self),
         }
     }
 

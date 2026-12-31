@@ -4,7 +4,7 @@
 use codemap_css::Stylesheet;
 use codemap_db::rows::{Cell, Rows, Table};
 use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
-use codemap_project::Previews;
+use codemap_project::Languages;
 use codemap_text::{CloneTokens, Marker};
 
 use crate::projects::Projects;
@@ -91,12 +91,12 @@ const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
 pub(crate) fn language_of(
     path: &str,
     first_line: &str,
-    previews: Previews,
+    languages: Languages,
 ) -> (Option<&'static dyn Language>, &'static str) {
-    let python = previews.python.then_some(&Python as &'static dyn Language);
-    let go = previews.go.then_some(&Go as &'static dyn Language);
-    let rust = previews.rust.then_some(&Rust as &'static dyn Language);
-    let more = MORE.iter().filter(|_| previews.more).map(|one| one as &'static dyn Language);
+    let python = languages.python.then_some(&Python as &'static dyn Language);
+    let go = languages.go.then_some(&Go as &'static dyn Language);
+    let rust = languages.rust.then_some(&Rust as &'static dyn Language);
+    let more = MORE.iter().filter(|_| languages.more).map(|one| one as &'static dyn Language);
     for language in LANGUAGES.into_iter().chain(python).chain(go).chain(rust).chain(more) {
         if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);

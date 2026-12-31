@@ -21,7 +21,7 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
   - ## On every pull request
   - The GitHub Action writes one comment:
 - [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type) says it for each file type; [`script-parts.test.ts`](../src/script-parts.test.ts) reads Vue, Svelte, Astro and MDX
-  - Today: TypeScript, JavaScript and CSS. In Vue, Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
+  - Today: TypeScript, JavaScript, Vue, Go and CSS. In Svelte, Astro and MDX files it reads the imports. In other files, such as Python or SCSS, `codemap search` finds a text.
 
 ## Home
 
@@ -85,7 +85,7 @@ A row is the proof, and below it the sentences as they stand in the text. `…` 
 - [`output-formatters.test.ts`](../src/application/output-formatters.test.ts) "rejects unbounded inputs (> MERMAID_MAX_EDGES)". Embeddings: `git grep -i embedding src` finds none
   - Codemap has no embeddings, and draws only small Mermaid charts.
 - [Languages and limits](../apps/docs/content/start/languages-and-limits.mdx#file-type-by-file-type), [`network.test.ts`](../src/network.test.ts), [Rename](../apps/docs/content/guides/rename.mdx), [Write your own gates](../apps/docs/content/guides/gates.mdx), [GitHub Action](../apps/docs/content/guides/github-action.mdx)
-  - | **Codemap** | TypeScript, JavaScript, CSS, and imports in Vue, Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
+  - | **Codemap** | TypeScript, JavaScript, Vue, Go, CSS, and imports in Svelte, Astro, MDX | SQL, recipes, commands | Renames, and edits you give it | [Your own gates](/guides/gates), SARIF, pull request comment, [affected tests](/guides/tests-to-run) | Nothing |
 - [Tenets](../apps/docs/content/concepts/tenets.mdx#honest-about-its-limits): 21335 of 56468 calls are unresolved
   - Codemap doesn't see every call.
 - [What it can't tell you](../apps/docs/content/start/languages-and-limits.mdx#what-it-cant-tell-you), with a command to repeat
