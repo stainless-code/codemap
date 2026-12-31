@@ -1,6 +1,7 @@
 //! SARIF 2.1.0, for code scanning.
 
 use codemap_answers::Row;
+use codemap_project::VERSION;
 use codemap_recipes::Recipe;
 use codemap_text::js;
 use serde_json::{Value, json};
@@ -102,7 +103,7 @@ fn document(rules: &[Value], results: Value, notices: &[String], errors: &[Strin
             "driver": {
                 "name": "codemap",
                 "informationUri": "https://github.com/stainless-code/codemap",
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": VERSION,
                 "rules": rules,
             },
         },
