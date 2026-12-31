@@ -25,13 +25,18 @@ pub struct MoveAnswer {
 pub struct MovedFile {
     pub from: String,
     pub to: String,
+    /// What moves from the one file to the other. Nothing if the file itself moves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, JsonSchema, Serialize)]
 pub struct ChangedName {
     pub file_path: String,
     pub line_start: u32,
+    /// Empty for what is new there.
     pub before: String,
+    /// Empty for what is gone.
     pub after: String,
 }
 
@@ -47,6 +52,7 @@ pub struct LeftAlone {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct MoveSummary {
     pub files_moved: usize,
+    pub symbols_moved: usize,
     /// Files with a changed import, also those that moved.
     pub files_changed: usize,
     pub names_changed: usize,

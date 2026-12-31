@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `Erase` of the interface `Window` (src/tui/tui.go), with tests?",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Window.Erase",
+      "--in",
+      "src/tui/tui.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/preview.go#previewPane.createWindow",
+    "src/terminal.go#Terminal.Loop",
+    [
+      "src/terminal.go#Terminal.resizeWindows",
+      "src/terminal.go#Terminal.resizeWindows.createInnerWindow"
+    ],
+    "src/terminal.go#previewPane.renderPreviewArea"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

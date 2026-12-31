@@ -1,0 +1,21 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests left out, call `stripFlags`?",
+  "project": "cobra",
+  "ask": {
+    "codemap": [
+      "impact",
+      "stripFlags",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": ["command.go#Command.Find"],
+  "found": "go/ast"
+}

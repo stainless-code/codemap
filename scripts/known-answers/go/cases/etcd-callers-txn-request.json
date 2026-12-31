@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `txnRequest` (tests/robustness/model/history.go), with tests and in files for any system?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "txnRequest",
+      "--in",
+      "tests/robustness/model/history.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "tests/robustness/model/describe_test.go#TestModelDescribe",
+    "tests/robustness/model/history.go#AppendableHistory.AppendTxn",
+    "tests/robustness/model/history.go#txnRequestSingleOperation"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

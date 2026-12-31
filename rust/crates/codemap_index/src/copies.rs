@@ -43,7 +43,7 @@ pub(crate) fn read_shared(
     python: Option<&Arc<PythonProject>>,
     before: &[Text],
 ) -> rusqlite::Result<()> {
-    let wants = &Wants { clone_tokens: true, python: python.cloned() };
+    let wants = &Wants { clone_tokens: true, python: python.cloned(), previews: config.previews };
     let mut others = db.prepare_cached(
         "SELECT path, language <> ?2 FROM files WHERE content_hash = ?1 ORDER BY path",
     )?;

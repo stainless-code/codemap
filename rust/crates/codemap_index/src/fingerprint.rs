@@ -8,8 +8,8 @@ use codemap_modules::{
     Boundary, ChurnSettings, Fingerprint, Modules, Project, PythonModules, ResolverInputs, Rule,
     Settings, Tsconfig,
 };
-use codemap_project::Config;
 use codemap_project::config;
+use codemap_project::{Config, Previews};
 use rustc_hash::FxHashSet;
 
 use crate::python::PythonProject;
@@ -51,7 +51,7 @@ pub(crate) fn modules_with(config: &Config, python: Option<&Arc<PythonProject>>)
 
 /// For whoever has no list of the manifests. Finding them reads all folders.
 pub(crate) fn python_of(config: &Config) -> Option<Arc<PythonProject>> {
-    if config.python { python(config, &python_manifests(config)) } else { None }
+    if config.previews.python { python(config, &python_manifests(config)) } else { None }
 }
 
 /// Files that say where the packages of Python are. Finding them reads all folders.
@@ -66,7 +66,8 @@ pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
 
 /// Nothing without the setting. `manifests` are those of Python.
 pub(crate) fn python(config: &Config, manifests: &[String]) -> Option<Arc<PythonProject>> {
-    let modules = config.python.then(|| Arc::new(PythonModules::new(&config.root, manifests)))?;
+    let modules =
+        config.previews.python.then(|| Arc::new(PythonModules::new(&config.root, manifests)))?;
     Some(Arc::new(PythonProject::new(config.root.clone(), modules)))
 }
 
@@ -90,16 +91,22 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         tsconfig: &tsconfig(config),
         exclude_dir_names: &config.exclude_dir_names,
         exclude_tracked_dir_names: &config.exclude_tracked_dir_names,
-        python: config.python,
+        python: config.previews.python,
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
+    let Previews { python, go } = config.previews;
+    let languages: Vec<&str> = python
+        .then_some(codemap_python::LANGUAGE)
+        .into_iter()
+        .chain(go.then_some(codemap_go::LANGUAGE))
+        .collect();
     read(&Settings {
         schema_version: SCHEMA_VERSION,
         project,
         include: &config.include,
         skip_bundled_files: config.skip_bundled_files,
-        languages: if config.python { &[codemap_python::LANGUAGE] } else { &[] },
+        languages: &languages,
         boundaries: &boundaries,
         rules: &rules,
         entry_files: &config.entry_files,

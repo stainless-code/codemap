@@ -172,6 +172,8 @@ pub(crate) fn resolve_target_among(
         Among::Followed => format!("NOT IN {}", unfollowed::PATHS),
         Among::Unfollowed => format!("IN {}", unfollowed::PATHS),
     };
+    // `#save`: the index has the names of private members without it.
+    let asked = asked.strip_prefix('#').unwrap_or(asked);
     let is_file =
         asked.contains(['/', '\\']) || has_rows(db, "SELECT 1 FROM files WHERE path = ?", [asked])?;
     if is_file {
