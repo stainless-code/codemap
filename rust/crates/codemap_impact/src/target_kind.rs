@@ -21,6 +21,8 @@ pub enum PropertyKind {
     Setter,
     #[serde(rename = "getter and setter")]
     GetterAndSetter,
+    #[serde(rename = "enum_member")]
+    EnumMember,
 }
 
 impl PropertyKind {

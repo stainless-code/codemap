@@ -3239,7 +3239,8 @@
         "property",
         "getter",
         "setter",
-        "getter and setter"
+        "getter and setter",
+        "enum_member"
       ]
     },
     "Directions": {

@@ -150,15 +150,33 @@ fn impact_says_where_an_enum_member_is_read() {
     let folder = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(folder.path()).unwrap();
     fs::write(root.join("a.ts"), "export enum State {\n  Open,\n  Gone,\n}\n").unwrap();
+    fs::write(root.join("c.ts"), "enum State { Open }\nState.Open;\n").unwrap();
     let uses =
         "import { State as S } from './a';\nlet one = S.Open;\nlet two: S.Open = S['Open'];\n";
     fs::write(root.join("b.ts"), uses).unwrap();
-    for (asked, expected) in [
-        ("State.Open", "2 lines read it by name: b.ts:2, b.ts:3."),
-        ("State.Gone", "No indexed code reads it by name."),
-        ("State.Nope", "The enum `State` in a.ts:1 has no member `Nope`."),
+    for (args, expected) in [
+        (&["State.Open"][..], "It is used in 3 lines of 2 files."),
+        (&["State.Open", "--in", "a.ts"], "It is used in 2 lines of 1 file."),
+        (&["State.Open", "--in", "a.ts"], "3: let two: S.Open = S['Open'];"),
+        (&["State.Gone"], "is a member of an enum, and codemap knows of no use of it."),
+        (&["State.Gone", "--direction", "down"], "`State.Gone` calls nothing in the index."),
     ] {
-        let answer = codemap(&root, &["impact", asked]);
-        assert!(answer.err.contains(expected), "{asked}: {}{}", answer.out, answer.err);
+        let answer = codemap(&root, &[&["impact"], args].concat());
+        assert!(answer.out.contains(expected), "{args:?}: {}{}", answer.out, answer.err);
+        assert_eq!(answer.code, Some(0), "{args:?}");
     }
+    let json = codemap(&root, &["impact", "State.Open", "--in", "a.ts", "--json"]).out;
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["target"]["property_kind"], "enum_member");
+    assert_eq!(json["target"]["member_of"], "State");
+    assert_eq!(json["summary"]["uses"], 2);
+    let first = &json["matches"][0];
+    assert_eq!((&first["edge"], &first["line_start"]), (&"used_by".into(), &2.into()));
+
+    let missing = codemap(&root, &["impact", "State.Nope"]);
+    assert!(missing.err.contains("The enum `State` in a.ts:1 has no member `Nope`."));
+    assert_eq!(missing.code, Some(1));
+    let explored = codemap(&root, &["explore", "State.Gone"]);
+    let says = "`impact State.Gone` lists where code reads it.";
+    assert!(explored.out.contains(says) || explored.err.contains(says), "{}", explored.err);
 }

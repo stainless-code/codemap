@@ -1,5 +1,6 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
+mod enum_member;
 pub(crate) mod groups;
 pub(crate) mod notes;
 mod reach;
@@ -178,9 +179,14 @@ pub fn find_impact(
     project: Option<&Config>,
     question: &ImpactQuestion,
 ) -> Result<Impact, Problem> {
-    in_snapshot(db, || match unfollowed::answer(db, project, question)? {
-        Some(impact) => Ok(impact),
-        None => answer(db, project, question),
+    in_snapshot(db, || {
+        if let Some(impact) = enum_member::answer(db, project, question)? {
+            return Ok(impact);
+        }
+        match unfollowed::answer(db, project, question)? {
+            Some(impact) => Ok(impact),
+            None => answer(db, project, question),
+        }
     })
 }
 

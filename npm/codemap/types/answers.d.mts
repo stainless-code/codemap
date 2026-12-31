@@ -899,7 +899,7 @@ interface ImpactTarget {
 
 type NodeKind = "symbol" | "file";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
 type Directions = "up" | "down" | "both";
 

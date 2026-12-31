@@ -50,6 +50,14 @@ impl Target {
         }
     }
 
+    pub(crate) fn enum_member(holder: &str, name: &str, matched_in: Vec<String>) -> Self {
+        Self {
+            member_of: Some(holder.to_owned()),
+            property_kind: Some(PropertyKind::EnumMember),
+            ..Self::new(Kind::Symbol, name, matched_in)
+        }
+    }
+
     /// `Store.#save`
     pub(crate) fn label(&self) -> String {
         let holder = self.member_of.as_ref().map_or_else(String::new, |of| format!("{of}."));
