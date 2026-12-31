@@ -15,6 +15,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - a comparison in a sandbox > goes on without the files, and names them each time: `changes` reads none of these files, so it writes none and leaves nothing out. `gate` reads them and still names them. Only macOS runs this test, so on Linux the entry seems to be gone.
 - a comparison in a sandbox > has each file as soon as that one can be written: The same.
 
+### src/application/change-facts.test.ts
+
+- lost its last use > says what can still use it: a package entry, a framework, and what isn't read: Vue files are read with their templates. `View.vue` imports no `inVue`, so the word in its template is another name, and the file isn't a possible use.
+
 ### src/application/git-tree.test.ts
 
 - codemap query > asks Git for the status beside its other work: The second command knows from the first one that nothing has changed, so it asks Git for nothing. `commands_in_a_row.rs` checks when it has to ask again.
