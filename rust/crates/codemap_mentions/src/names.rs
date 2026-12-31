@@ -23,6 +23,8 @@ pub(crate) struct Names {
     in_order: Vec<String>,
     /// The names that are looked for, without an ending.
     sought: FxHashSet<String>,
+    /// Those of folders with an `index` that is looked for.
+    folders: FxHashSet<String>,
     by_stem: Lists,
     /// The path and `/` with its stem.
     by_name: FxHashMap<String, Vec<(String, String)>>,
@@ -45,6 +47,11 @@ impl Names {
     pub(crate) fn read(db: &Connection, unlinked: Vec<String>) -> rusqlite::Result<Self> {
         let mut names = Self {
             sought: unlinked.iter().map(|path| name_of(stem_of(path)).to_owned()).collect(),
+            folders: unlinked
+                .iter()
+                .filter(|path| name_of(stem_of(path)) == "index")
+                .map(|path| name_of(folder_of(path)).to_owned())
+                .collect(),
             unlinked: unlinked.iter().cloned().collect(),
             in_order: unlinked,
             by_stem: Lists::default(),
@@ -100,6 +107,11 @@ impl Names {
         self.sought.contains(stem_of(without_punctuation(name)))
     }
 
+    /// Whether an `index` in a folder with this name is looked for.
+    pub(crate) fn is_sought_folder(&self, name: &str) -> bool {
+        self.folders.contains(name)
+    }
+
     /// The folder of the nearest manifest.
     pub(crate) fn package_of<'a>(&self, path: &'a str) -> &'a str {
         package_of(path, |folder| self.packages.contains(folder))
@@ -151,6 +163,16 @@ impl Names {
         let is_there =
             |path: &str| in_package.is_none_or(|package| self.package_of(path) == package);
         files.iter().filter(|(path, _)| is_there(path)).count() == 1
+    }
+
+    /// Those in the same package, if one folder has them all.
+    pub(crate) fn in_one_folder(&self, paths: &[String], named_in: &str) -> Paths {
+        let home = self.package_of(named_in);
+        let near: Vec<String> =
+            paths.iter().filter(|path| self.package_of(path) == home).cloned().collect();
+        let folder = near.first().map(|path| folder_of(path));
+        let is_one = near.iter().all(|path| Some(folder_of(path)) == folder);
+        if is_one { near.into() } else { Paths::default() }
     }
 
     /// All files below a folder that `path` names, seen from the file, its package or
