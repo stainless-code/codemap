@@ -38,7 +38,7 @@ A file is reached when a chain of imports or names leads to it from a file that 
   - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
   - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
   - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
-  - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
+  - **`loaded_by_computed_name`** and **`in_public_package`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from a [public package](unimported-exports.md#is-it-a-public-package).
   - What only these files load.
 - **`unreached_importers`** counts the files that import it. All of them are unreached too, so a group that only imports itself is listed in full. Start with the files where it is 0: when they go, the others usually go too.
 - **`named_in`** is the first place, as `file:line`, that names the file but doesn't show that something loads it: a comment, a document such as a README, a command that only reads it, or another unreached file. Null: nothing names it.

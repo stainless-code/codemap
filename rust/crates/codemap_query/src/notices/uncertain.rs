@@ -23,6 +23,9 @@ const IN_OWN_FILE: &str = "in_own_file";
 /// `__all__` can go.
 const ONLY_IN_OWN_FILE: &str = "only_in_own_file";
 
+/// Others can have installed the package around it.
+pub(super) const IN_PUBLIC_PACKAGE: &str = "in_public_package";
+
 /// How many things a list doesn't have, because something may use them.
 #[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct LeftOut {
@@ -55,7 +58,7 @@ const REASONS: [(&str, &str); 24] = [
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),
     ("in_file_with_imports_only", "of enums in files of which codemap reads only the imports"),
-    ("in_public_package", "that a public package offers to others"),
+    (IN_PUBLIC_PACKAGE, "that a public package offers to others"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("loaded_by_framework", "that a framework offers to all files by name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
@@ -198,11 +201,11 @@ pub(crate) fn judged_rows(question: &Question, db: &Connection) -> rusqlite::Res
 }
 
 /// Scripts of Python can have no ending, and nothing else that has exports.
-fn is_python(path: &str) -> bool {
+pub(super) fn is_python(path: &str) -> bool {
     has_python_ending(path) || !path.rsplit('/').next().unwrap_or(path).contains('.')
 }
 
-fn column(rows: &Rows, name: &str) -> Option<usize> {
+pub(super) fn column(rows: &Rows, name: &str) -> Option<usize> {
     rows.columns.iter().position(|column| column == name)
 }
 

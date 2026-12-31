@@ -183,6 +183,13 @@ const CASES: &[Sure] = &[
     ], uses: &[
         ("load", &["unknown loaded_by_computed_name"]), ("lost", UNUSED), ("fixed", &["unknown handed_on"]), ("lost2", &["unknown handed_on"]),
     ] },
+    Sure { what: "a text in the file that has the name", files: &[
+        ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
+        ("shop/use.py", "from .versions import answer\nanswer()\n"),
+        ("tests/data/cases/odd.py", "class A: pass\ndef test_a(): pass\n"), ("tests/test_odd.py", "def test_odd(): read('odd')\n"),
+    ], uses: &[
+        ("_answer", &["possibly named_in_text"]), ("SHOWN_AT", &["possibly named_in_text"]), ("_h", &[]), ("_p", &[]), ("_a", UNUSED), ("A", DATA),
+    ] },
     Sure { what: "names that are only for their file", files: &[
         ("shop/__init__.py", ""), ("shop/cart.py", "import atexit\n_LIMIT = 1\ndef _gone(): pass\ndef _used(): pass\n_used()\n@atexit.register\ndef _kept(): pass\ndef _named(): pass\n__version__ = '1'\ndef _patched(): pass\n"),
         ("shop/use.py", "from . import cart\nHOOK = 'shop.cart._named'\nprint(cart._patched, HOOK)\n"),
@@ -328,6 +335,34 @@ fn nothing_is_called_unused_that_something_may_use() {
         started.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn a_list_says_what_it_takes_a_package_for() {
+    let list = |classifiers: &str| {
+        let manifest = format!(
+            "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [{classifiers}]\n"
+        );
+        let (_folder, root) = project(&[
+            ("pyproject.toml", &manifest),
+            ("tool/__init__.py", "from . import text\n"),
+            ("tool/text.py", "def indent(): pass\n"),
+        ]);
+        let answer = codemap(&root, &["query", "--recipe", "unimported-exports"]);
+        (answer.out.contains("indent"), answer.err)
+    };
+    let (is_listed, said) = list("'Topic :: Utilities'");
+    assert!(!is_listed);
+    let words = "Others may install what pyproject.toml builds, so its public names are left out. If nobody does, add the classifier `Private :: Do Not Upload` there.";
+    assert!(said.contains(words), "{said}");
+
+    let (is_listed, said) = list("");
+    assert!(is_listed);
+    assert!(said.contains("pyproject.toml can build a package, but nothing here"), "{said}");
+
+    let (is_listed, said) = list("'Private :: Do Not Upload'");
+    assert!(is_listed);
+    assert!(!said.contains("pyproject.toml"), "{said}");
 }
 
 #[test]

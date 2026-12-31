@@ -39,7 +39,7 @@ static UPLOAD: LazyLock<Regex> = LazyLock::new(|| {
 
 static INSTALL: LazyLock<Regex> = LazyLock::new(|| {
     let tools = r"(?:pip3?|pipx|uv|conda|mamba|poetry|pdm)";
-    let pattern = format!(r"\b(?:{tools} +(?:tool +|pip +)?(?:install|add|run)|uvx) +([^\n]+)");
+    let pattern = format!(r"\b(?:{tools} +(?:tool +|pip +)?(?:install|add|run)|uvx) +([^\n`]+)");
     Regex::new(&pattern).expect("a valid pattern")
 });
 

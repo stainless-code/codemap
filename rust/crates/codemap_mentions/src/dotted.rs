@@ -171,7 +171,7 @@ fn mentions_in(
             if !named.is_empty() {
                 let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
                 let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
-                for path in named.into_iter().filter(|path| *path != named_in) {
+                for path in named {
                     mentions.extend(words.iter().map(|word| NameMention {
                         path: path.clone(),
                         name: Some((*word).to_owned()),

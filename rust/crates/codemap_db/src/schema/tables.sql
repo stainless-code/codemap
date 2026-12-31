@@ -886,10 +886,12 @@ built_in(path) AS (
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
         OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
+        OR '/' || path GLOB '*/tests/data/*' OR '/' || path GLOB '*/test/data/*'
     ),
     in_tests(path) AS (
       SELECT path FROM files
-      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+      WHERE language = 'python' AND language IN ('python','go','rust')
+        AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
     ),
     in_use(path) AS (
       SELECT path FROM in_tests t

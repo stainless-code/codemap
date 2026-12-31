@@ -316,7 +316,7 @@ asked_for AS MATERIALIZED (
 marked AS MATERIALIZED (
   SELECT
     u.*,
-    ifnull((
+    coalesce((
       SELECT MIN(r.line_start)
       FROM symbols s
       -- Few uses lead to one name, but a file has many references.
@@ -344,6 +344,16 @@ marked AS MATERIALIZED (
       CROSS JOIN decorators d ON d.target_symbol_id = s.id
       WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind = 'class'
         AND s.parent_name IS NULL AND u.is_re_export = 0
+    ), (
+      -- `_, width = size()` in Python: the one that is used needs the others.
+      SELECT MIN(r.line_start)
+      FROM symbols s
+      CROSS JOIN symbols o ON o.file_path = s.file_path AND o.line_start = s.line_start
+        AND o.name <> s.name AND o.kind IN ('const', 'var') AND o.scope_local_id = 0
+      CROSS JOIN bindings b ON b.resolved_symbol_id = o.id
+      CROSS JOIN "references" r ON r.id = b.reference_id AND r.is_write = 0
+      WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind IN ('const', 'var')
+        AND s.scope_local_id = 0 AND u.file_path GLOB '*.py'
     )) AS own_use,
     u.file_path IN (SELECT path FROM other_languages) AS is_other_language,
     -- In Python, the line in `__all__` is what `export` is in TypeScript.

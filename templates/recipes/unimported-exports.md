@@ -70,7 +70,7 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 
 ## What to do with a row
 
-- **`used` = `in_own_file`:** its own file needs it, and only the word `export` is extra. `codemap apply remove-export-keyword` takes it away, and lists with a reason what it leaves alone. In Python there is no such word, so these rows are left out and counted, unless `__all__` names them (`why` = `only_in_all`).
+- **`used` = `in_own_file`:** its own file needs it, and only the word `export` is extra. `codemap apply remove-export-keyword` takes it away, and lists with a reason what it leaves alone. In Python there is no such word, so these rows are left out and counted, unless `__all__` names them (`why` = `only_in_all`). A name with a `_` in front is only for its own file. It has a row, with the `kind` `internal`, if that doesn't use it either.
 - **`used` = `no`:** nothing uses the code. Look at it, and delete it if that is right.
 
 ## How sure a row is
@@ -95,7 +95,8 @@ In `.vue`, `.svelte`, `.astro` and `.mdx` files Codemap reads the imports and no
 | `possibly`    | `test_data`                | Its file is in a folder such as `fixtures` or `__mock__`, and no other code imports it                                                                                                                                                                      |
 | `possibly`    | `package_without_start`    | Only for files: codemap knows nothing that starts this package, not even a test. `seen_at` is its `package.json`                                                                                                                                            |
 | `unknown`     | `syntax_error`             | Its file is broken, so codemap knows only a part of it. `seen_at` is the first error                                                                                                                                                                        |
-| `unknown`     | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code. `possibly` in a Python module whose name begins with `_`                                                                                                                     |
+| `unknown`     | `called_from_outside`      | A package, a framework or a command offers it to somebody outside of the code                                                                                                                                                                               |
+| `unknown`     | `in_public_package`        | Only in Python: others may install the package, and it is one of the names that they can use. `seen_at` is the manifest that builds it. See [Is it a public package?](#is-it-a-public-package)                                                              |
 | `unknown`     | `handed_on`                | The code hands on the whole module, as in `use(radio)`, so nobody can tell what it takes                                                                                                                                                                    |
 | `unknown`     | `loaded_by_computed_name`  | Code loads the file by a name that it puts together when it runs, such as ``import(`./pages/${name}.ts`)``                                                                                                                                                  |
 | `unknown`     | `has_decorator`            | A decorator gets it and may keep it, such as `@app.route`                                                                                                                                                                                                   |
@@ -109,10 +110,22 @@ The recipes `exported-functions-without-callers` and `unreached-files` have the 
 
 How many others there are, and why, comes with the answer: as a sentence, and for programs as `{"count": 23, "why": {"handed_on": 23}, "show_with": "include_uncertain=1"}`. With `--json` that is a line on stderr that starts with `@codemap/left-out`, with `--summary`, `--group-by` and `--baseline` a key `left_out`, over MCP a block `@codemap/left-out`, over HTTP the header `X-Codemap-Left-Out`.
 
+## Is it a public package?
+
+In Python, a `pyproject.toml` with a `[build-system]` or a `setup.py` builds a package, but new applications have that too. So codemap looks for what says that others install it. The first of these that is there decides:
+
+1. The classifier `Private :: Do Not Upload`, or `package-mode = false` of Poetry: nobody does.
+2. A command that uploads packages, such as `uv publish`, `twine upload` or `gh-action-pypi-publish`, in a workflow, a script or the notes on releases, or a README with `pip install <name>`: others do.
+3. No classifiers at all: nobody does.
+4. A `Dockerfile`, a script or a config that starts an app of the package, `uvicorn shop.main:app`: nobody does.
+5. Otherwise others do.
+
+In a public package, everything that others can use has `why` = `in_public_package`. Names and modules with a `_` in front ask others to leave them alone, so the list has them like in any other code. The same goes for tests, and for folders such as `docs` and `scripts` beside the package. If the answer took a package for the wrong thing, the message says how to change it.
+
 ## Reading the results
 
 - **A file that nobody imports** is a question of its own: [`unreached-files`](unreached-files.md) says whether anything leads to it. This list is about exports of files that are in use.
-- **Is `called_from_outside` wrong?** A package without `"private": true` in its `package.json` counts as published. The exception is a package of a private workspace whose entries are TypeScript sources and that has no `files`, `publishConfig` or `bin`, because Node can't run it once it is installed. If nobody else installs it, add that line, and its unused exports are listed. In Python, a `[build-system]` in the `pyproject.toml` says that others can install the package, and `classifiers = ["Private :: Do Not Upload"]` that they can't.
+- **Is `called_from_outside` wrong?** A package without `"private": true` in its `package.json` counts as published. The exception is a package of a private workspace whose entries are TypeScript sources and that has no `files`, `publishConfig` or `bin`, because Node can't run it once it is installed. If nobody else installs it, add that line, and its unused exports are listed.
 - **`kind`** `re-export` is a re-export that no import goes through, for example a line in an `index.ts` that nobody needs. The original export has its own row when nothing imports it either. The name `*` stands for `export * from`; it is listed only when no import takes a name through it.
 - **`exported_by`** says who can load the name from outside: a file that a `package.json` names in `exports`, `main`, `module` or `types`, or an entry file (see below). The file exports the name directly or through any number of re-exports, `export *` included. `public package` and `entry file` are the reason for `called_from_outside`. `private package`: that `package.json` has `"private": true` or no `name`, so an export that nothing imports is unused. Null: neither leads to the name. A package that exports `"./*"` makes every file public.
 - **`is_default`** is 1 for `export default`.
