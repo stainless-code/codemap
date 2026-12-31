@@ -80,6 +80,7 @@ impl<'a> Walk<'a> {
         self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
+        self.note_parameters(&function.parameters);
         // `def test_it_loads(): import shop.pay` tests the import.
         let only_imports = is_test
             && function.body.iter().all(|one| {

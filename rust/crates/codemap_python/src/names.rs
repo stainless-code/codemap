@@ -25,7 +25,7 @@ pub(crate) enum Search {
 impl<'a> Walk<'a> {
     pub(crate) fn search(&self, name: &str) -> Search {
         let here = self.innermost();
-        if here.inner.iter().any(|bound| bound.how(name).is_some()) {
+        if self.is_of_inner(name) {
             return Search::Variable;
         }
         // A decorator, a default and an annotation don't see what the function binds.
@@ -43,6 +43,11 @@ impl<'a> Walk<'a> {
             }
             _ => Search::From(start),
         }
+    }
+
+    /// Whether a lambda or a comprehension around the place binds the name.
+    pub(crate) fn is_of_inner(&self, name: &str) -> bool {
+        self.innermost().inner.iter().any(|bound| bound.how(name).is_some())
     }
 
     /// What binds a name, from the inside out. A class shows its names only to
