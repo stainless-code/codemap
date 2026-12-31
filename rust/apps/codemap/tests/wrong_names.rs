@@ -43,11 +43,11 @@ fn an_empty_answer_tells_a_wrong_name_from_a_right_one() {
         )
     };
     for (recipe, params, words) in [
-        ("call-path", "from=opne,to=draw", none("symbol", "opne")),
-        ("call-path", "from=open,to=darw", none("symbol", "darw")),
-        ("migrate-deprecated", "symbol=opne,replacement=draw", none("symbol", "opne")),
+        ("call-path", "from=shut,to=draw", none("symbol", "shut")),
+        ("call-path", "from=open,to=paint", none("symbol", "paint")),
+        ("migrate-deprecated", "symbol=shut,replacement=draw", none("symbol", "shut")),
         ("type-ancestors", "symbol_name=Size", none("class or interface", "Size")),
-        ("type-descendants", "symbol_name=Mneu", none("class, interface or type", "Mneu")),
+        ("type-descendants", "symbol_name=Dish", none("class, interface or type", "Dish")),
         (
             "call-path",
             "from=draw,to=open",
@@ -80,8 +80,8 @@ fn an_empty_answer_tells_a_wrong_name_from_a_right_one() {
 #[test]
 fn a_gate_with_a_wrong_name_cannot_run() {
     let gate = |to: &str| json!({ "name": to, "level": "error", "recipe": "call-path", "params": { "from": "draw", "to": to } });
-    let (_folder, root) = project(&json!([gate("open"), gate("opne")]));
+    let (_folder, root) = project(&json!([gate("open"), gate("shut")]));
     let answer = codemap(&root, &["gate"]);
-    assert!(answer.out.contains("No symbol in the index is named `opne`"), "{}", answer.out);
+    assert!(answer.out.contains("No symbol in the index is named `shut`"), "{}", answer.out);
     assert_eq!(answer.code, Some(1), "{}", answer.out);
 }

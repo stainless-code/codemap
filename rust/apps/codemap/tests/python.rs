@@ -85,13 +85,10 @@ fn about_typescript(answer: &Answer) -> Value {
     fn clean(value: Value) -> Value {
         match value {
             Value::Array(rows) => {
-                let is_place = |value: &Value| {
-                    let path = value.as_str().and_then(|text| text.split(':').next());
-                    path.is_some_and(|path| path.ends_with(".py"))
-                };
+                // `app/save.py` and `app/save.py:3`
                 let is_python = |row: &Value| {
-                    row.to_string().contains(".py\"")
-                        || row.get("extended_in").is_some_and(is_place)
+                    let row = row.to_string();
+                    row.contains(".py\"") || row.contains(".py:")
                 };
                 rows.into_iter().filter(|row| !is_python(row)).map(clean).collect()
             }
