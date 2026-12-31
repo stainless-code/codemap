@@ -12,7 +12,7 @@ struct Name {
     folders: &'static [&'static str],
 }
 
-const NAMES: [Name; 7] = [
+const NAMES: [Name; 8] = [
     // Up to version 2: <https://svelte.dev/docs/kit/$lib>
     Name { framework: "@sveltejs/kit", prefix: "$lib", folders: &["src/lib"] },
     // `app` since version 4: <https://nuxt.com/docs/4.x/api/nuxt-config#alias>
@@ -22,6 +22,8 @@ const NAMES: [Name; 7] = [
     Name { framework: "nuxt", prefix: "@", folders: &["app", "."] },
     Name { framework: "nuxt", prefix: "#shared", folders: &["shared"] },
     Name { framework: "nuxt", prefix: "#server", folders: &["server"] },
+    // <https://docusaurus.io/docs/docusaurus-core#site>
+    Name { framework: "@docusaurus/core", prefix: "@site", folders: &["."] },
 ];
 
 /// Where such an import can lead, from the top of the project.

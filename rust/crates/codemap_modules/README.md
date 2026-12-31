@@ -118,7 +118,7 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **`moduleSuffixes` of a tsconfig count,** in the order of TypeScript: for each ending all suffixes.
 - **An ending leads to all that TypeScript allows:** `./Button.jsx` to `Button.tsx` or `Button.ts`, `./a.mjs` to `a.mts`, and each also to its `.d.ts`. The TypeScript version knows only `.js`, `.mjs` and `.cjs`.
 - **`import type` and `export type` of a relative path prefer `helper.d.ts` to `helper.js`.** Any other import leads to the `.js`, which is what runs. The names that only the `.d.ts` has are found in `codemap_names`.
-- **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
+- **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt, and `@site/` of Docusaurus have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
 - **`npm:@w/core`, `npm:@w/core@^1.0.0` and Yarn's `npm:^1.0.0` can mean the package of the workspace,** as pnpm and Yarn link it. There, none of them does.
 - **A build folder for one format, such as `build/modern/` or `dist/esm/`, stands for `src/`,** see `FORMAT_FOLDERS` in `own_source.rs`.
 - **`import type` from an own package leads to a declaration that somebody wrote,** if `types` names one. The source behind the build may lack these types. Every other import leads to the source.
