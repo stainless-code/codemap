@@ -102,7 +102,12 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   - `const { save } = await import(path)`: the answer names the line. For `default`, only lines in the package of the file count.
   - `(x as any)[Keys.Run]()` with `const Keys = { Run: "save" }`: the call is possible.
 
-  - what code outside of the index calls: `toJSON`, `then` and the like by JavaScript, a function with a decorator (`@Get() list() {}`), and a member of a class that has a decorator or that extends or implements something from a package (`componentDidMount`). Those of the class are only said if no certain caller is known, or most answers in a NestJS project would have them. In six projects, this concerns 278 of 14,898 answers.
+  - what code outside of the index calls. For certain: `toJSON`, `then` and the like by JavaScript, and a function with a decorator (`@Get() list() {}`). If no certain caller is known, also:
+    - a member of a class that has a decorator, or that extends or implements something from a package (`componentDidMount`)
+    - a class that a decorator gets as a type: `add(@Body() dto: OrderDto)`
+    - what a published package offers, and the exports of a file that a framework or a tool finds by its name, such as `GET` in `route.ts`
+
+    With a certain caller, nobody takes the function for unused, and most answers in a NestJS project would have such a sentence.
 
   `tests/never_complete.rs` combines 19 ways to hand out a function with 10 to get it and 23 to use it. In six projects, 274 of 14,898 answers are no longer called complete. Up to five uses of the name on unknown objects are named with their lines.
 

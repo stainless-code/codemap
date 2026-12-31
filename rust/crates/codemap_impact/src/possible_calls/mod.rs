@@ -246,19 +246,17 @@ pub(crate) fn find_possible_calls(
     let (possible_calls, placed_calls) =
         places::rank(place_rows, steps, &uses_of_names, &open.callers);
 
-    let mut uses = Vec::new();
-    let mut of_others = Vec::new();
-    for found in passed_on.into_iter().map(|(found, _)| found).chain(through_modules.uses) {
-        if steps[found.step].is_target {
-            uses.push(found);
-        } else {
-            of_others.push(StepUse { step: found.step, place: found.place });
-        }
-    }
+    let without_call = passed_on.into_iter().map(|(found, _)| found).chain(through_modules.uses);
+    let (mut uses, of_others): (Vec<_>, Vec<_>) =
+        without_call.partition(|found| steps[found.step].is_target);
+    let of_others: Vec<_> = of_others
+        .into_iter()
+        .map(|UseWithoutCall { step, place, .. }| StepUse { step, place })
+        .collect();
     let targets: Vec<_> = steps.iter().filter(|step| step.is_target).collect();
     let passed_on_from_object = names::find_passed_on_from_object(db, &targets)?;
-    let target_names = targets.iter().map(|step| &*step.name).collect();
-    let mut list = not_checked::List::new(db, steps, target_names);
+    let mut list =
+        not_checked::List::new(db, steps, targets.iter().map(|step| &*step.name).collect());
     list.same_name(uses_of_names.others(&placed_calls, &passed_on_from_object));
     list.passed_on(&of_others)?;
     let unnamed = unknown_holders::find_in_unnamed_objects(db, steps, &held)?;
@@ -278,6 +276,11 @@ pub(crate) fn find_possible_calls(
     list.in_components(&find_imports_in_components(db, &importables)?);
     list.imports_to_no_file(&find_imports_to_no_file(db, &importables)?);
 
+    let is_certain = possible_calls.places.is_empty() && uses.is_empty() && list.is_empty();
+    // Who starts a file of Python takes no name of it.
+    if is_certain && languages != Languages::Others {
+        list.outside_callers(outside_callers::find_importers(db, open, &importables)?);
+    }
     uses.retain(|found| !open.other_variables.contains(&found.symbol_id));
     Ok(Found {
         possible_calls: (!possible_calls.places.is_empty()).then_some(possible_calls),
