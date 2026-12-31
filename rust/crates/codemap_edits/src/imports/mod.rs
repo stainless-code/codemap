@@ -10,6 +10,7 @@ use codemap_text::hash;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+use crate::Problem;
 use crate::ask::Ask;
 use crate::rows::{Row, text, whole_number};
 use crate::target::Root;
@@ -29,6 +30,9 @@ pub enum For {
     Reading,
     /// It has rows that `apply` refuses, with the reason.
     Applying,
+    /// Git has the text, which can have other line ends than the one in the index.
+    /// A file without a text is an error.
+    OldCommit,
 }
 
 pub(crate) struct Fill<'a> {
@@ -41,12 +45,12 @@ pub(crate) struct Fill<'a> {
 impl Fill<'_> {
     /// Fills `before_pattern` and `after_pattern`. A statement over several
     /// lines gives a row for each line that changes.
-    pub(crate) fn rows(&self, recipe: &str, rows: Vec<Row>) -> Vec<Row> {
+    pub(crate) fn rows(&self, recipe: &str, rows: Vec<Row>) -> Result<Vec<Row>, Problem> {
         let needed: &[&str] =
             if recipe == RECIPES[0] { &["edit_kind", "edit_payload"] } else { &["before_pattern"] };
         // Rows that somebody grouped or cut are no edits any more.
         if !rows.iter().all(|row| needed.iter().all(|name| row.contains_key(*name))) {
-            return rows;
+            return Ok(rows);
         }
         let mut files: FxHashMap<String, File> = FxHashMap::default();
         let mut filled = Vec::new();
@@ -58,6 +62,11 @@ impl Fill<'_> {
             match file {
                 File::Changed(text) if self.reader == For::Applying => {
                     filled.push(refused(&row, line, text.as_deref()));
+                }
+                File::Unknown | File::Changed(_) if self.reader == For::OldCommit => {
+                    return Err(Problem::Refused(format!(
+                        "the text of `{path}` at that commit can't be read, so rows would be missing."
+                    )));
                 }
                 File::Unknown | File::Changed(_) => {}
                 File::NotEdited if self.reader == For::Applying => {}
@@ -74,7 +83,7 @@ impl Fill<'_> {
                 unused.keep_module(rows);
             }
         }
-        filled
+        Ok(filled)
     }
 
     fn open(&self, recipe: &str, path: &str) -> File {
@@ -86,7 +95,7 @@ impl Fill<'_> {
         else {
             return File::Changed(None);
         };
-        if hash(&text) != *indexed {
+        if self.reader != For::OldCommit && hash(&text) != *indexed {
             return File::Changed(Some(text));
         }
         if self.ask.unfollowed_language(path).is_some() {

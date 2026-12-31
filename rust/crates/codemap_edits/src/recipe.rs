@@ -209,7 +209,7 @@ impl<'a> LazyProject<'a> {
             Fill { ask: &ask, root: Root { named: root, real: &real }, modules: &modules, reader };
         let rows = fill.rows(recipe, rows);
         ask.finish()?;
-        Ok(rows)
+        rows
     }
 
     fn rename(

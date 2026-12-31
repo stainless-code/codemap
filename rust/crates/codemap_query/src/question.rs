@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::fmt;
+
 use codemap_answers::{Row, Rows, errors, objects_to_table, sql};
 use codemap_db::rusqlite::Connection;
 use codemap_db::rusqlite::types::Value;
@@ -35,6 +38,15 @@ pub struct Question<'a> {
     pub files: Option<&'a [String]>,
     /// A folder without a file to search is a gap, and no mistake.
     pub may_have_no_files: bool,
+    /// Set for the index of an old commit, whose folder lacks most files.
+    pub texts: Option<&'a dyn Texts>,
+}
+
+/// Where the text of files comes from that aren't on the disk.
+pub trait Texts: fmt::Debug {
+    /// Writes these files into the folder of the index. Without all of them,
+    /// an answer would lack rows.
+    fn write(&self, paths: &[&str]) -> Result<(), String>;
 }
 
 /// A question to one index, with the tables that it needs.
@@ -117,7 +129,17 @@ impl<'a> Prepared<'a> {
         if !FILLED_RECIPES.contains(&id) {
             return Ok(Found::Rows(rows));
         }
-        fill_rows(db, config, id, rows.to_objects(), For::Reading)
+        let rows = rows.to_objects();
+        let reader = match question.texts {
+            Some(texts) => {
+                let paths = rows.iter().filter_map(|row| row.get("file_path")?.as_str());
+                let paths: BTreeSet<&str> = paths.collect();
+                texts.write(&Vec::from_iter(paths))?;
+                For::OldCommit
+            }
+            None => For::Reading,
+        };
+        fill_rows(db, config, id, rows, reader)
             .map(Found::Edits)
             .map_err(|problem| self.explain(problem))
     }
