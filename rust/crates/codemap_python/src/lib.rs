@@ -15,6 +15,7 @@ mod names;
 mod offers;
 mod outline;
 mod own_names;
+mod parts;
 mod search_path;
 mod statements;
 mod symbols;
@@ -34,6 +35,7 @@ pub use imports::{Modules, NoModules};
 pub use layout::{Layout, Statement, StatementKind, layout};
 pub use offers::names_of_module;
 pub use outline::outline;
+pub use parts::{Parts, parts};
 pub use statements::{ImportStatement, NamePlace, import_statements};
 pub use uses::{
     Imported, MemberUse, NameUse, Places, When, is_keyword, is_name, places, places_with_variables,

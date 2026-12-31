@@ -9,5 +9,6 @@ mod open_aliases;
 mod open_importers;
 mod package_updates;
 mod package_users;
+mod python;
 mod repository;
 mod unknown_users;

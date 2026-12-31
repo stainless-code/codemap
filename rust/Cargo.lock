@@ -255,6 +255,7 @@ dependencies = [
  "codemap_lockfiles",
  "codemap_modules",
  "codemap_project",
+ "codemap_python",
  "codemap_query",
  "codemap_recipes",
  "codemap_search",
