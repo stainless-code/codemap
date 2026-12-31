@@ -687,6 +687,36 @@ export const quiet = () => 1;
 }
 
 #[test]
+fn a_class_that_wrangler_names_is_used() {
+    for (config, text) in [
+        (
+            "worker/wrangler.toml",
+            "[[durable_objects.bindings]]\nclass_name = \"Room\"\n# class_name = \"Old\"\n",
+        ),
+        (
+            "worker/wrangler.jsonc",
+            "{\n  \"bindings\": [{ \"class_name\": \"Room\" }],\n  // \"class_name\": \"Old\"\n}\n",
+        ),
+    ] {
+        let (_folder, root) = project(&json!({
+            "package.json": r#"{"name":"shop","private":true}"#,
+            config: text,
+            "worker/index.ts": "export class Room {}\nexport class Old {}\n",
+            "other/index.ts": "export class Room {}\n",
+            "a.test.ts": "import { test } from \"vitest\";\nimport \"./worker\";\nimport \"./other\";\ntest(\"a\", () => {});\n",
+        }));
+        assert_eq!(
+            list(&root, "unimported-exports", "include_uncertain=1", &WORDS),
+            [
+                "other/index.ts Room no no_use_found -".to_owned(),
+                "worker/index.ts Old no no_use_found -".to_owned(),
+                format!("worker/index.ts Room possibly named_in_text {config}:2"),
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_file_that_is_imported_as_text_is_used_as_a_whole() {
     let (_folder, root) = project(&json!({
         "package.json": r#"{"name":"shop","private":true}"#,
@@ -703,4 +733,64 @@ fn a_file_that_is_imported_as_text_is_used_as_a_whole() {
             "src/script.ts start unknown handed_on a.test.ts:2",
         ]
     );
+}
+
+/// The tool of the package writes `lib/index.js` with `export * from` each folder. The
+/// nearest `index.ts` is that of the tests, and it isn't what others get.
+#[test]
+fn an_entry_that_only_a_build_writes_does_not_begin_in_a_test() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop-ui","main":"lib/index.js","types":"lib/index.d.ts","files":["lib"]}"#,
+        "test/index.ts": "export const mount = () => 1;\n",
+        "src/button/index.ts": "export const buttonProps = {};\n",
+        "src/card/index.ts": "export const cardProps = {};\n",
+        "src/lang/ja.ts": "export default {};\n",
+        "src/a.test.ts": "import { test } from \"vitest\";\nimport \"./button\";\nimport \"./card\";\nimport { mount } from \"../test\";\ntest(\"a\", mount);\n",
+    }));
+    assert_eq!(list(&root, "unimported-exports", "", &WORDS[..4]), [""; 0]);
+    assert_eq!(
+        list(&root, "unimported-exports", "include_uncertain=1", &WORDS),
+        [
+            "src/button/index.ts buttonProps unknown called_from_outside package.json",
+            "src/card/index.ts cardProps unknown called_from_outside package.json",
+            "src/lang/ja.ts default unknown called_from_outside package.json",
+        ]
+    );
+    let of_files = ["file_path", "used", "why"];
+    assert_eq!(list(&root, "unreached-files", "", &of_files), [""; 0]);
+    assert_eq!(
+        list(&root, "unreached-files", "include_uncertain=1", &of_files),
+        ["src/lang/ja.ts unknown called_from_outside"]
+    );
+}
+
+/// Its own `package.json` says where it begins, and `demo/` isn't it.
+#[test]
+fn a_package_can_name_its_source() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"tiny","main":"dist/tiny.js","source":"src/index.js"}"#,
+        "src/index.js": "export { tiny } from \"./create\";\n",
+        "src/create.js": "export const tiny = 1;\nexport const more = 1;\n",
+        "demo/tiny.js": "import { tiny } from \"../src\";\ntiny;\n",
+    }));
+    let words = ["file_path", "name", "used", "why"];
+    assert_eq!(
+        list(&root, "unimported-exports", "include_uncertain=1", &words),
+        // Without the field, it would be `unknown`.
+        ["src/create.js more no no_use_found"]
+    );
+}
+
+/// `lib-commonjs/index.js` comes from `src/index.ts` like `lib/index.js` does.
+#[test]
+fn a_build_can_have_a_folder_for_each_format() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"loader","main":"./lib-commonjs/index.js","types":"./lib-dts/index.d.ts"}"#,
+        "src/index.ts": "export { load } from \"./load\";\n",
+        "src/load.ts": "export const load = () => 1;\nexport const more = () => 1;\n",
+        "src/dead.ts": "export const dead = 1;\n",
+    }));
+    let of_files = ["file_path", "used", "why"];
+    assert_eq!(list(&root, "unreached-files", "", &of_files), ["src/dead.ts no no_use_found"]);
+    assert_eq!(list(&root, "unimported-exports", "", &["name", "used"]), ["more no"]);
 }

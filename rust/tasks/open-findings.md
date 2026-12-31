@@ -36,13 +36,15 @@ Only what is above the line gets built, with a test. Order: wrong and stated as 
 
 ## Solved on 31 December 2026
 
-| Finding                                                                                                 | Projects                         |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `#name` in `imports` led nowhere if it names a build or another package of the project                  | 2, 315 imports                   |
-| `affected` and `impact` on a file that Nuxt offers said that nobody imports it, as if that were certain | 5                                |
-| `impact Shape.width` for a `type` said that no file defines it                                          | 55, 55,246 members               |
-| Several uncertain calls in one function counted as one place, with only the first line                  | Not counted                      |
-| `handler: src/server.run` in a config didn't count as a use of `run`                                    | 3 with such configs, 1 wrong row |
-| `import text from "./a.ts" with { type: "text" }`                                                       | 4, 59 imports, 1 wrong row       |
+| Finding                                                                                                                            | Projects                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `#name` in `imports` led nowhere if it names a build or another package of the project                                             | 2, 315 imports                                   |
+| `affected` and `impact` on a file that Nuxt offers said that nobody imports it, as if that were certain                            | 5                                                |
+| `impact Shape.width` for a `type` said that no file defines it                                                                     | 55, 55,246 members                               |
+| Several uncertain calls in one function counted as one place, with only the first line                                             | Not counted                                      |
+| `handler: src/server.run` in a config didn't count as a use of `run`                                                               | 3 with such configs, 1 wrong row                 |
+| A published package whose entry only its build writes began in `test/index.ts`, so its public exports were listed as unused (vant) | Being counted, 141 wrong rows in 1               |
+| `class_name = "Room"` in a Wrangler config didn't count as a use of the class                                                      | About 42,000 such configs on GitHub, 1 wrong row |
+| `import text from "./a.ts" with { type: "text" }`                                                                                  | 4, 59 imports, 1 wrong row                       |
 
 A README or `lessons.md` still called these open, and they aren't: the setup file of a test runner in `affected`, `package.json` and lock files in `affected`, and a boundary whose pattern fits no file.

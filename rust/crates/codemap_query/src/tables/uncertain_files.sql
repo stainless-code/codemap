@@ -38,25 +38,31 @@ WHERE e.name IN ('setup', 'teardown', 'globalSetup', 'globalTeardown')
   AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs');
 
 -- A package that others install begins in a file that nothing in the project is. So
--- nobody can tell which of its exports it offers. For its other entries that doesn't
--- matter as much: nobody imports the source of one, and that is a reason of its own.
+-- nobody can tell which of its exports it offers, nor which of its files (`*`) it
+-- needs. For its other entries that doesn't matter as much: nobody imports the source
+-- of one, and that is a reason of its own.
 INSERT OR IGNORE INTO temp.uncertain_uses
 WITH packages(folder, declared_in, is_open) AS (
   SELECT rtrim(declared_in, replace(declared_in, '/', '')), declared_in,
     MAX(subpath = '.' AND file_path IS NULL AND is_private = 0)
   FROM package_entries GROUP BY declared_in
+),
+in_open_packages(path, declared_in) AS MATERIALIZED (
+  SELECT f.path, p.declared_in
+  FROM packages p
+  CROSS JOIN files f ON substr(f.path, 1, length(p.folder)) = p.folder
+  WHERE p.is_open = 1
+    AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+    AND NOT EXISTS (
+      SELECT 1 FROM packages o
+      WHERE length(o.folder) > length(p.folder)
+        AND substr(f.path, 1, length(o.folder)) = o.folder
+    )
 )
-SELECT DISTINCT e.file_path, e.name, 'unknown', 'called_from_outside', p.declared_in
-FROM packages p
-CROSS JOIN files f ON substr(f.path, 1, length(p.folder)) = p.folder
-CROSS JOIN exports e ON e.file_path = f.path
-WHERE p.is_open = 1
-  AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
-  AND NOT EXISTS (
-    SELECT 1 FROM packages o
-    WHERE length(o.folder) > length(p.folder)
-      AND substr(f.path, 1, length(o.folder)) = o.folder
-  );
+SELECT DISTINCT e.file_path, e.name, 'unknown', 'called_from_outside', f.declared_in
+FROM in_open_packages f CROSS JOIN exports e ON e.file_path = f.path
+UNION
+SELECT path, '*', 'unknown', 'called_from_outside', declared_in FROM in_open_packages;
 
 -- One that names no entry, because another tool builds it: Angular, Bazel. Then these
 -- files are the likely ones, and what they pass on has a reason of its own.
