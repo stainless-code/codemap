@@ -7,6 +7,7 @@ mod names;
 mod plan;
 mod python;
 mod read;
+mod symbol;
 
 use codemap_project::{Config, fold, paths};
 use rusqlite::Connection;
@@ -34,12 +35,20 @@ pub struct MoveRequest<'a> {
     pub mode: Mode,
     /// `--commit`: files with changes of somebody else are refused.
     pub commits: bool,
+    /// `--keep-export`: the old file still exports a symbol that moved.
+    pub keeps_export: bool,
 }
 
-/// Moves a file, or says what would happen. `db` is an index that knows the files
+/// Moves a file, a folder or a symbol, or says what would happen. `db` is an index that knows the files
 /// as they are.
 pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, Problem> {
-    let MoveRequest { config, from, to, mode, commits } = *request;
+    let MoveRequest { config, from, to, mode, commits, keeps_export } = *request;
+    if let Some((file, symbols)) = symbol::split(config, from) {
+        return symbol::move_symbols(db, request, file, &symbols);
+    }
+    if keeps_export {
+        return plan::refuse("--keep-export is for a symbol, such as src/a.ts#name.");
+    }
     let _moment = db.is_autocommit().then(|| db.unchecked_transaction()).transpose()?;
     let ask = Ask::new(db);
     let root = paths::canonical(&config.root);
@@ -89,6 +98,7 @@ pub fn move_files(db: &Connection, request: &MoveRequest) -> Result<MoveAnswer, 
     let files: FxHashSet<&str> = changed.iter().map(|name| name.file_path.as_str()).collect();
     let summary = MoveSummary {
         files_moved: plan.files.len(),
+        symbols_moved: 0,
         files_changed: files.len(),
         names_changed: changed.len(),
         left_alone: left_alone.len(),
