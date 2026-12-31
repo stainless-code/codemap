@@ -488,7 +488,7 @@ Every identifier USE per [R.11], column-precise per [R.6]. `kind` in `{value, ty
 
 ### `runtime_markers` (table)
 
-Operational signals worth auditing: `console.*` calls, `debugger` statements, `throw` statements, `process.env.X` accesses. `kind` in `{console, debugger, throw, process-env}`; `detail` carries the qualifier (method name, env-var name, truncated throw expression). Powers `find-console-calls` + `env-var-audit` recipes.
+Operational signals worth auditing: `console.*` calls, `debugger` statements, `throw` statements, reads of environment variables. `kind` in `{console, debugger, throw, process-env, import-meta-env}`; `detail` carries the qualifier (method name, env-var name, truncated throw expression). Powers `find-console-calls` + `env-var-audit` recipes.
 
 ### `pr-comment` (CLI verb)
 
