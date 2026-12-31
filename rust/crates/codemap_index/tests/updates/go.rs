@@ -117,9 +117,31 @@ const CASES: &[Case] = &[
             "package store\n\nfunc (s *Store) Save() {}\n",
         ],
     },
+    Case {
+        name: "a name behind a dot import",
+        files: &[("store/store.go", STORE)],
+        user: "import . \"a.b/shop/store\"\n\nfunc f() { Save() }",
+        path: "store/save.go",
+        texts: ["package store\n", "package store\n\nfunc Save() {}\n"],
+    },
+    Case {
+        name: "a dot import of two packages",
+        files: &[("store/store.go", STORE), ("cart/cart.go", "package cart\n\nfunc Pay() {}\n")],
+        user: "import (\n\t. \"a.b/shop/cart\"\n\t. \"a.b/shop/store\"\n)\n\nfunc f() { Pay(); Save() }",
+        path: "cart/save.go",
+        texts: ["", "package cart\n\nfunc Save() {}\n"],
+    },
+    Case {
+        name: "the own package has the name of a dot import",
+        files: &[("store/store.go", "package store\n\nfunc Save() {}\n")],
+        user: "import . \"a.b/shop/store\"\n\nfunc f() { Save() }",
+        path: "save.go",
+        texts: ["package main\n", "package main\n\nfunc Save() {}\n"],
+    },
 ];
 
-const TARGET: &str = "SELECT coalesce(max(s.file_path || ' ' || s.parent_name), '') FROM calls c
+const TARGET: &str =
+    "SELECT coalesce(max(s.file_path || ' ' || coalesce(s.parent_name, '')), '') FROM calls c
     JOIN symbols s ON s.id = c.callee_symbol_id
     WHERE c.file_path = 'use.go' AND c.callee_name LIKE '%Save'";
 
