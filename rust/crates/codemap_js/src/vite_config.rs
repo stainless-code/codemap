@@ -1,6 +1,8 @@
 //! `resolve.alias` of a `vite.config.ts`, as far as it is written down: nobody runs
 //! the file. <https://vite.dev/config/shared-options#resolve-alias>
 
+use std::cell::Cell;
+
 use codemap_text::js;
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
@@ -32,13 +34,20 @@ pub fn vite_aliases(path: &str, text: &str) -> Vec<ViteAlias> {
     let Some(source) = Source::read(&arena, path, text).filter(|source| !source.has_errors) else {
         return Vec::new();
     };
-    source.walk(|program| Reader { arena: &arena, text, program }.aliases().unwrap_or_default())
+    source.walk(|program| {
+        let names_left = Cell::new(NAMES);
+        Reader { arena: &arena, text, program, names_left }.aliases().unwrap_or_default()
+    })
 }
+
+/// How many names lead to the config at most: `const a = () => a` has to end.
+const NAMES: u8 = 8;
 
 struct Reader<'a, 's> {
     arena: &'a Allocator,
     text: &'s str,
     program: &'a Program<'a>,
+    names_left: Cell<u8>,
 }
 
 impl<'a> Reader<'a, '_> {
@@ -94,10 +103,8 @@ impl<'a> Reader<'a, '_> {
                 body => self.config(body.as_expression()?),
             },
             Expression::Identifier(it) => {
-                let value = self.declared(&it.name)?;
-                // Whatever else it is, `const a = b; const b = a` has to end.
-                let is_name = matches!(unwrap_types(value), Expression::Identifier(_));
-                if is_name { None } else { self.config(value) }
+                self.names_left.set(self.names_left.get().checked_sub(1)?);
+                self.config(self.declared(&it.name)?)
             }
             _ => None,
         }
@@ -153,7 +160,7 @@ impl<'a> Reader<'a, '_> {
         }
         let Expression::CallExpression(call) = written else { return None };
         match called(call)? {
-            "fileURLToPath" => self.beside(first_argument(&call.arguments)?),
+            "fileURLToPath" => self.folder_of_url(written),
             "resolve" => {
                 let (folder, parts) = call.arguments.split_first()?;
                 if !self.is_own_folder(folder.as_expression()?) {
@@ -169,9 +176,14 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
-    /// `./src` of `new URL("./src", import.meta.url)`
-    fn beside(&self, written: &'a Expression<'a>) -> Option<String> {
-        let Expression::NewExpression(url) = unwrap_types(written) else { return None };
+    /// `./src` of `fileURLToPath(new URL("./src", import.meta.url))`
+    fn folder_of_url(&self, written: &'a Expression<'a>) -> Option<String> {
+        let Expression::CallExpression(call) = unwrap_types(written) else { return None };
+        if called(call) != Some("fileURLToPath") {
+            return None;
+        }
+        let url = first_argument(&call.arguments)?;
+        let Expression::NewExpression(url) = unwrap_types(url) else { return None };
         let [place, base] = url.arguments.as_slice() else { return None };
         let is_url = identifier(&url.callee) == Some("URL")
             && self.is_written(base.as_expression()?, "import.meta.url");
@@ -187,7 +199,7 @@ impl<'a> Reader<'a, '_> {
         self.declared("__dirname").is_none_or(|value| {
             self.is_written(value, "path.dirname(fileURLToPath(import.meta.url))")
                 || self.is_written(value, "dirname(fileURLToPath(import.meta.url))")
-                || matches!(self.place(value, true).as_deref(), Some("." | "./"))
+                || matches!(self.folder_of_url(value).as_deref(), Some("." | "./"))
         })
     }
 

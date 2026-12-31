@@ -113,3 +113,15 @@ fn what_a_place_starts_from_has_to_be_known() {
     }
     assert_eq!(with("const __dirname = process.cwd()", "", beside), [""; 0]);
 }
+
+/// Such a config can't run. Whoever writes one is in the middle of an edit.
+#[test]
+fn names_that_lead_to_themselves_end() {
+    for config in [
+        "const a = () => a;\nexport default a;",
+        "const a = defineConfig(() => b);\nconst b = defineConfig(() => a);\nexport default a;",
+        "const __dirname = path.resolve(__dirname, '.');\nexport default { resolve: { alias: { '@': path.resolve(__dirname, 'src') } } };",
+    ] {
+        assert_eq!(vite_aliases("vite.config.ts", &format!("// alias\n{config}")), []);
+    }
+}
