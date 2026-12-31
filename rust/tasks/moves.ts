@@ -6,6 +6,7 @@ import {
   realpathSync,
   renameSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
@@ -91,6 +92,8 @@ function compilerOptions(file: string): ts.CompilerOptions {
     { ...read, files: [], include: [], references: undefined },
     ts.sys,
     config ? dirname(config) : root,
+    {},
+    config,
   );
   const options = {
     ...parsed.options,
@@ -133,12 +136,11 @@ function namesIn(file: string): { line: number; name: string }[] {
   if (known?.changed === changed) return known.names;
   const whole = readFileSync(path, "utf8");
   const text = WITH_SCRIPTS.test(file) ? onlyScripts(whole) : whole;
-  const starts = ts.computeLineStarts(text);
   const names = ts
     .preProcessFile(text, true, true)
     .importedFiles.map(({ fileName, pos }) => ({
       name: fileName,
-      line: ts.computeLineAndCharacterOfPosition(starts, pos).line + 1,
+      line: text.slice(0, pos).split("\n").length,
     }));
   parsed.set(file, { changed, names });
   return names;
@@ -290,6 +292,43 @@ function move(from: string, to: string): Answer {
   } catch {
     throw new Error(`codemap move ${from} ${to}\n${stdout}${stderr}`);
   }
+}
+
+/** Corrects the paths that the answer names in a tsconfig, and says how to undo it. */
+function correctSettings(
+  { left_alone }: Answer,
+  oldPlaceOf: (file: string) => string,
+  placeOf: (path: string) => string,
+): () => void {
+  const before = new Map<string, string>();
+  for (const { file_path, line_start, text, reason } of left_alone) {
+    if (
+      !/tsconfig[^/]*\.json$/.test(file_path) ||
+      !reason.startsWith("it names ")
+    )
+      continue;
+    const path = join(root, file_path);
+    const now = readFileSync(path, "utf8");
+    if (!before.has(file_path)) before.set(file_path, now);
+    const place = placeOf(join(dirname(oldPlaceOf(file_path)), text));
+    const name = relative(dirname(file_path), place);
+    const lines = now.split("\n");
+    lines[line_start - 1] = lines[line_start - 1]!.replace(
+      text,
+      name.startsWith(".") ? name : `./${name}`,
+    );
+    writeFileSync(path, lines.join("\n"));
+  }
+  const forget = (): void => {
+    if (before.size === 0) return;
+    optionsOf.clear();
+    mixed.clear();
+  };
+  forget();
+  return () => {
+    for (const [file, text] of before) writeFileSync(join(root, file), text);
+    forget();
+  };
 }
 
 function randomMove(files: readonly string[]): [string, string] {
@@ -463,6 +502,14 @@ for (let done = 0; done < Number(count); done++) {
     answer.left_alone.map((it) => `${it.file_path}:${it.line_start}`),
   );
 
+  const undo = correctSettings(
+    answer,
+    (file) => oldPlaces.get(file) ?? file,
+    (path) =>
+      path === from || path.startsWith(`${from}/`)
+        ? to + path.slice(from.length)
+        : path,
+  );
   const after = importsNow();
   const lost = lostImports(after, placeOf, named);
   const newErrors = errorsIn(
@@ -491,10 +538,17 @@ for (let done = 0; done < Number(count); done++) {
       lost.push(`${file}:${error}`);
     }
   }
+  undo();
   if (lost.length > 0) fault(what, lost);
   if (done % Number(indexEvery) === 0) checkIndex(what);
 
+  // What the answer asks for, so that Git knows the files on the way back.
+  const forced = answer.left_alone
+    .filter(({ reason }) => reason.includes("git add --force"))
+    .map((it) => it.file_path);
+  if (forced.length > 0) git("add", "--force", "--", ...forced);
   const back = move(to, from);
+  if (forced.length > 0) git("reset", "-q");
   if (!back.applied) {
     // The old place of a file that Git tracks although a rule ignores it.
     if (back.error?.includes("Git ignores")) kinds.noWayBack++;
