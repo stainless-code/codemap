@@ -29,8 +29,10 @@ impl<'a> Walk<'a> {
             return Search::Variable;
         }
         // A decorator, a default and an annotation don't see what the function binds.
-        let is_outside = self.is_outside && here.bound.how(name).is_some();
-        let first = self.around.len() - 1 - usize::from(self.is_outside);
+        // Nor does `List = List` in a class see what it is about to bind.
+        let is_outside = self.is_outside || self.new_member == Some(name);
+        let first = self.around.len() - 1 - usize::from(is_outside);
+        let is_outside = is_outside && here.bound.how(name).is_some();
         let start = if is_outside { self.around[first].scope } else { here.scope };
         match self.binder(name, first) {
             Some(around)

@@ -164,9 +164,6 @@ impl Names {
     pub(crate) fn files_named(&self, name: &str, named_in: &str) -> Paths {
         let mut found = self.resolve(name, named_in);
         found.retain(|path| self.unlinked.contains(path) && path != named_in);
-        // Nobody names a file of Python without its ending. Its module has another
-        // name, `app.main`.
-        found.retain(|path| !has_python_ending(path) || has_python_ending(name));
         if self.is_import(name, named_in) { Paths::default() } else { found.into() }
     }
 
@@ -204,7 +201,7 @@ impl Names {
         let files = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
         let is_there =
             |path: &str| in_package.is_none_or(|package| self.package_of(path) == package);
-        files.iter().filter(|(path, _)| is_there(path)).count() == 1
+        files.iter().filter(|(path, _)| may_mean(name, path) && is_there(path)).count() == 1
     }
 
     /// Those in the same package, if one folder has them all.
@@ -292,7 +289,7 @@ impl Names {
         if found.iter().any(|file| file == path) {
             return vec![path.to_owned()];
         }
-        found.to_vec()
+        found.iter().filter(|file| may_mean(path, file)).cloned().collect()
     }
 
     fn files_ending_with(&self, path: &str) -> Vec<String> {
@@ -300,7 +297,7 @@ impl Names {
         let named = self.by_name.get(name_of(stem_of(path))).map_or(&[][..], Vec::as_slice);
         named
             .iter()
-            .filter(|(_, stem)| stem.ends_with(&end))
+            .filter(|(file, stem)| stem.ends_with(&end) && may_mean(path, file))
             .map(|(path, _)| path.clone())
             .collect()
     }
@@ -410,6 +407,12 @@ impl Names {
         }
         Ok(mentions)
     }
+}
+
+/// Nobody names a file of Python without its ending. Its module has another name,
+/// `app.main`.
+fn may_mean(name: &str, file: &str) -> bool {
+    !has_python_ending(file) || has_python_ending(name)
 }
 
 /// The same list for the same key, also if two threads look at the same time.

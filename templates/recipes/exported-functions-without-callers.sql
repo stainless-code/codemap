@@ -50,6 +50,24 @@ taken(module, name, why, place) AS MATERIALIZED (
   CROSS JOIN bindings b ON b.resolved_symbol_id = t.id
   WHERE f.language = 'python'
   UNION
+  -- An import with `# noqa` is there on purpose. And of `if windows: from .a import run`
+  -- and `else: from .b import run`, the calls lead to one.
+  SELECT i.resolved_path, p.imported_name, NULL, NULL
+  FROM files f
+  CROSS JOIN imports i ON i.file_path = f.path AND i.resolved_path IS NOT NULL
+  CROSS JOIN import_specifiers p ON p.import_id = i.id AND p.kind = 'named'
+  WHERE f.language = 'python'
+    AND (
+      EXISTS (
+        SELECT 1 FROM runtime_markers m
+        WHERE m.file_path = i.file_path AND m.kind = 'kept-import' AND m.line_start = i.line_number
+      )
+      OR EXISTS (
+        SELECT 1 FROM import_specifiers o
+        WHERE o.file_path = p.file_path AND o.local_name = p.local_name AND o.import_id <> p.import_id
+      )
+    )
+  UNION
   SELECT module, '*',
     CASE
       WHEN file_path IN (SELECT path FROM import_only_files) THEN 'not_followed'
@@ -228,7 +246,11 @@ uncalled AS MATERIALIZED (
     AND (sup.line_number = 0 OR sup.line_number = s.line_start)
   WHERE s.kind = 'function'
     AND s.body_line_count IS NOT NULL
-    AND s.is_exported = 1
+    AND (
+      s.is_exported = 1
+      -- `def _round()` in Python, which is only for its own file
+      OR s.name GLOB '_[^_]*' AND s.scope_local_id = 0 AND s.file_path GLOB '*.py'
+    )
     AND s.file_path NOT GLOB '*.pyi'
     AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix

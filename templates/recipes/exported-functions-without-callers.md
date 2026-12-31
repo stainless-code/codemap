@@ -68,7 +68,7 @@ codemap query --recipe exported-functions-without-callers --params file_path=src
 
 The first line says how many were left out, and why. The most common reasons:
 
-- **`called_from_outside`:** a package without `"private": true`, or an [entry file](unimported-exports.md#entry-files), offers it to somebody outside of the code.
+- **`called_from_outside`:** a package without `"private": true`, or an [entry file](unimported-exports.md#entry-files), offers it to somebody outside of the code. In Python the reason is `in_public_package`, and there [other signs](unimported-exports.md#is-it-a-public-package) decide. Functions with a `_` in front are in this list too: they are only for their own file, and it doesn't call them.
 - **`file_not_imported`:** nobody imports its file. [`unreached-files`](unreached-files.md) says whether anything leads to the file.
 - **`handed_on`:** the code hands on the whole module, as in `use(api)`, `{ ...api }` or `api[key]`.
 - **`called_on_unknown_object`:** a call of this name leads nowhere.

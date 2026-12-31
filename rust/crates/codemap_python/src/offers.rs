@@ -160,6 +160,11 @@ pub(crate) struct Listed<'a> {
 /// module has no such list.
 pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
     let mut listed: Option<Listed> = None;
+    add_listed(body, &mut listed);
+    listed
+}
+
+fn add_listed<'a>(body: &'a [Stmt], listed: &mut Option<Listed<'a>>) {
     for statement in body {
         let values = match statement {
             Stmt::Assign(assign) if assign.targets.iter().any(is_all) => {
@@ -181,6 +186,17 @@ pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
                 }
                 _ => continue,
             },
+            // `if HAS_AUDIO: __all__ += ["play"]`
+            Stmt::If(one) => {
+                add_listed(&one.body, listed);
+                one.elif_else_clauses.iter().for_each(|other| add_listed(&other.body, listed));
+                continue;
+            }
+            Stmt::Try(one) => {
+                add_listed(&one.body, listed);
+                add_listed(&one.orelse, listed);
+                continue;
+            }
             _ => continue,
         };
         let listed = listed.get_or_insert_with(|| Listed { names: Vec::new(), is_complete: true });
@@ -188,7 +204,6 @@ pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
             listed.is_complete &= add_texts(value, &mut listed.names);
         }
     }
-    listed
 }
 
 fn is_all(target: &Expr) -> bool {

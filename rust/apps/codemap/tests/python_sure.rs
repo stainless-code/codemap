@@ -68,6 +68,8 @@ const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
 /// Nobody imports its file, and it does nothing by itself.
 const UNREAD: &[&str] = &["possibly file_not_imported"];
 const DATA: &[&str] = &["possibly test_data"];
+const UNUSED: &[&str] = &["no no_use_found"];
+const PUBLIC: &[&str] = &["unknown in_public_package"];
 const OWN: &[&str] = &["in_own_file only_in_own_file"];
 
 #[rustfmt::skip]
@@ -130,28 +132,128 @@ const CASES: &[Sure] = &[
     ], uses: &[("PAGE_SIZE", &["possibly called_on_unknown_object"]), ("LOST_SIZE", &["possibly passed_on"]), ("lower", &["no no_use_found"])] },
     Sure { what: "the same function in several extensions", files: &[
         ("bot/games/quiz.py", "def setup(bot): pass\ndef lost(bot): pass\n"), ("bot/help.py", "def setup(bot): pass\ndef lost(bot): pass\n"),
-        ("bot/other.py", "def used(): pass\n"), ("bot/more/news.py", "def setup(bot): pass\n"),
+        ("bot/other.py", "def get(db): pass\n"), ("bot/more/news.py", "def setup(bot): pass\ndef get(db): pass\n"),
+        ("bot/more/shop.py", "def get(db): pass\n"), ("bot/more/use.py", "from .shop import get\nget(1)\n"),
         ("test_all.py", "from bot import help, other\nfrom bot.games import quiz\nfrom bot.more import news\n"),
-    ], uses: &[("setup", &["possibly same_name_in_folder"]), ("lost", &["no no_use_found"])] },
+    ], uses: &[("setup", &["possibly same_name_in_folder"]), ("lost", &["no no_use_found"]), ("get", UNUSED)] },
     Sure { what: "a command in each file of a folder", files: &[
         ("tool/commands/__init__.py", ""), ("tool/commands/a.py", "class Command: pass\ndef helper(): pass\n"),
         ("tool/commands/b.py", "class Command: pass\n"), ("tool/commands/c.py", "class Command: pass\n"),
         ("test_all.py", "from tool.commands import a, b, c\n"),
     ], uses: &[("Command", &["possibly same_name_in_folder"]), ("helper", &["no no_use_found"])] },
     Sure { what: "what a package offers", files: &[
-        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\n"),
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Topic :: Utilities\"]\n"),
+        ("docs/__init__.py", ""), ("docs/shown.py", "def shown(): pass\n"), ("docs/use.py", "from . import shown\n"),
         ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\ndef fill(): pass\nfill()\ndef _own(): pass\n"),
         ("tool/_db.py", "def lost(): pass\n"), ("tool/use.py", "from .text import *\nfrom ._db import *\njoin()\n"),
         ("tool/tests/__init__.py", ""), ("tool/tests/helpers.py", "def inner(): pass\ninner()\n"),
         ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
     ], uses: &[
-        ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
-        ("lost", &["possibly called_from_outside"]), ("inner", DATA), ("helper", DATA),
+        ("indent", PUBLIC), ("fill", PUBLIC), ("join", &[]), ("shown", UNUSED),
+        // Their names ask others to leave them alone.
+        ("lost", UNUSED), ("_own", UNUSED), ("inner", DATA), ("helper", DATA),
+    ] },
+    Sure { what: "a package that a README installs", files: &[
+        ("setup.py", "from setuptools import setup\nsetup(name='Tool.Box')\n"), ("README.rst", "Get it::\n\n  pip install -U tool-box\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/use.py", "from . import text\n"),
+    ], uses: &[("indent", PUBLIC)] },
+    Sure { what: "a package that a workflow uploads", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\n"), (".github/workflows/release.yml", "- run: uv publish --index ours\n"),
+        ("box.py", "def indent(): pass\n"), ("other.py", "def lost(): pass\n"), ("tests/test_box.py", "import box, other\n"),
+    ], uses: &[("indent", PUBLIC), ("lost", UNUSED)] },
+    Sure { what: "an app that can be built like a package", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\n"), ("README.md", "pip install -e .\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/use.py", "from . import text\n"),
+    ], uses: &[("indent", UNUSED)] },
+    Sure { what: "an app that a server runs", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\nclassifiers = [\"Topic :: Utilities\"]\n"),
+        ("Dockerfile", "CMD [\"uvicorn\", \"box.main:app\"]\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/main.py", "from . import text\napp = 1\n"),
+    ], uses: &[("indent", UNUSED), ("app", &["possibly named_in_text"])] },
+    Sure { what: "a function that is imported and never called", files: &[
+        ("shop/__init__.py", "from .notes import extend  # noqa: F401\n__all__ = []\n"), ("shop/notes.py", "def extend(): pass\ndef lost(): pass\n"),
+        ("shop/a.py", "def run(): pass\n"), ("shop/b.py", "def run(): pass\n"),
+        ("shop/use.py", "import sys\nif sys.platform == 'win32':\n    from .a import run\nelse:\n    from .b import run\nfrom .notes import lost\nrun()\n"),
+    ], uses: &[("extend", &[]), ("run", &[]), ("lost", &["no imported_not_called"])] },
+    Sure { what: "plugins below a package that the call names", files: &[
+        ("shop/__init__.py", ""), ("shop/plugins/__init__.py", ""), ("shop/plugins/flags/__init__.py", "from . import more\ndef load(app): pass\n"),
+        ("shop/plugins/flags/more.py", "def lost(): pass\n"), ("shop/plugins/mail.py", "def load(app): pass\n"), ("shop/tool.py", "def fixed(): pass\ndef lost2(): pass\n"),
+        ("shop/other.py", "from importlib import import_module\nfor name in NAMES:\n    name = '.' + name\n    import_module(name, package='shop.plugins').load(1)\nimport_module('.tool', 'shop').fixed()\n"),
+        ("test_all.py", "from shop.plugins import flags, mail\nfrom shop import other, tool\n"),
+    ], uses: &[
+        ("load", &["unknown loaded_by_computed_name"]), ("lost", UNUSED), ("fixed", &["unknown handed_on"]), ("lost2", &["unknown handed_on"]),
+    ] },
+    Sure { what: "a package without a build system, and folders without a file of their own", files: &[
+        ("pyproject.toml", "[project]\nname = \"box\"\nclassifiers = ['Topic :: Utilities']\n"), ("release.sh", "twine upload dist/*\n"),
+        ("box/__init__.py", ""), ("box/bots/mail/run.py", "def start(): pass\n"), ("box/text.py", "def indent(): pass\n"),
+        ("tests/test_all.py", "import box.text\nfrom box.bots.mail import run\n"),
+    ], uses: &[("start", PUBLIC), ("indent", PUBLIC)] },
+    Sure { what: "a website with classifiers", files: &[
+        ("pyproject.toml", "[project]\nname = \"box\"\nclassifiers = ['Topic :: Utilities']\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("tests/test_all.py", "import box.text\n"),
+    ], uses: &[("indent", UNUSED)] },
+    Sure { what: "the same name in several plugins", files: &[
+        ("bots/a/mail.py", "class Mail: pass\nBOT = Mail\nlogger = 1\n"), ("bots/b/file.py", "class File: pass\nBOT = File\nlogger = 1\n"), ("bots/c/web.py", "class Web: pass\nBOT = Web\nlogger = 1\nprint(logger)\n"),
+        ("test_all.py", "from bots.a import mail\nfrom bots.b import file\nfrom bots.c import web\nweb._hidden()\nstart(1)._shown()\n"),
+        ("bots/d.py", "def _shown(): pass\nhandler404 = 1\n"), ("test_d.py", "import bots.d\n"),
+    ], uses: &[("BOT", &["possibly same_name_in_folder"]), ("logger", &["in_own_file only_in_own_file", "no no_use_found"]), ("_shown", &["possibly called_on_unknown_object"]), ("handler404", &["unknown called_from_outside"])] },
+    Sure { what: "an addon of Odoo, and a class that asks for those below it", files: &[
+        ("cart/__manifest__.py", "{'name': 'Cart'}\n"), ("cart/__init__.py", "from . import models\n"), ("cart/models.py", "class Cart: pass\n"),
+        ("patches.py", "class Patch:\n    def run(self):\n        return [one() for one in Patch.__subclasses__()]\n"),
+        ("test_patch.py", "from patches import Patch\nclass TimePatch(Patch): pass\nPatch().run()\n"),
+        ("near.py", "def close(): pass\ndef lost(): pass\n"), ("test_near.py", "from . near import close\nclose()\n"),
+    ], uses: &[
+        ("cart/__manifest__.py", &["unknown called_from_outside"]), ("cart/__init__.py", &["unknown called_from_outside"]), ("cart/models.py", &["unknown called_from_outside"]),
+        ("TimePatch", &["possibly registered_by_base"]), ("close", &[]), ("lost", UNUSED),
+    ] },
+    Sure { what: "a package in the root", files: &[
+        ("setup.py", "from setuptools import setup\nsetup(name='box', package_dir={'box': '.'}, classifiers=['Topic :: Utilities'])\n"),
+        ("__init__.py", ""), ("text.py", "def indent(): pass\n"), ("tests/test_a.py", "import box.text\n"),
+    ], uses: &[("indent", PUBLIC)] },
+    Sure { what: "many classes below one that no code names", files: &[
+        ("shop/base.py", "class Document: pass\nclass Shape: pass\nclass ShopError(Exception): pass\n"),
+        ("shop/all.py", "from .base import Document, Shape, ShopError\nclass A(Document): pass\nclass B(Document): pass\nclass C(Document): pass\nclass D(Document): pass\nclass E(Document): pass\nclass F(Shape): pass\nclass G(ShopError): pass\nclass H(ShopError): pass\nclass I(ShopError): pass\nclass J(ShopError): pass\nclass K(ShopError): pass\n_lock = None\ndef lock():\n    global _lock\n    _lock = open('a')\nlock()\ntry:\n    from typing import NoReturn\nexcept ImportError:\n    class NoReturn: pass\ndef never() -> NoReturn: pass\n"),
+        ("test_all.py", "import shop.all\n"),
+    ], uses: &[("A", &["possibly registered_by_base"]), ("F", UNUSED), ("G", UNUSED), ("_lock", &[]), ("NoReturn", &["in_own_file only_in_own_file"])] },
+    Sure { what: "names that another language or a notebook asks for", files: &[
+        ("box/__init__.py", ""), ("box/_x.py", "_CODES = {}\ndef _gone(): pass\nclass Fare: pass\nclass Taxi: pass\n"), ("src/types.rs", "static CODES: Lazy = Lazy::new(\"box._x\", &[\"_CODES\"]);\n// \"_gone\"\n"),
+        ("docs/model.py", "class Shown: pass\nclass Lost: pass\n"), ("docs/index.qmd", "```{python}\nfrom model import Shown\n```\n"), ("docs/use.py", "import model\n"),
+        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\ndatabase = factories.make_proc()\nother = factories.make_proc()\ndef test_a(database): pass\n"),
+        ("make/shown.py", "import unittest\nclass Basic(unittest.TestCase):\n    def test_a(self): pass\ndef helper(): pass\n"),
+    ], uses: &[
+        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("database", &["possibly called_by_test_tool"]), ("other", UNUSED), ("helper", UNREAD),
+    ] },
+    Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
+        ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
+        ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
+        ("app/clean.zcml", "<subscriber handler=\".tidy._sweep\" />\n"), ("app/tidy.py", "def _sweep(event): pass\ndef _swept(event): pass\n"), ("app/__init__.py", ""),
+        ("tests/__init__.py", ""), ("tests/spaces.py", "class InShapes:\n    Circle = 1\nclass Listener: pass\nfind('InShapes.Circle', 'spaces.Listener')\nclass Holder: pass\nstart('tests.spaces:Holder.server')\nimport cProfile\ndef _work(): pass\ndef _idle(): pass\ncProfile.run('_work()')\n"), ("tests/test_b.py", "import app.tidy\nfrom tests import spaces\n"),
+        ("docs/how.rst", "Call :func:`app.words.told`.\n"), ("CHANGES.md", "- `app.words.untold` is new\n"),
+        ("tests/test_types.py", "from typing import assert_type\ndef _loads(a: int) -> None:\n    assert_type(a, int)\ndef test_c(): pass\n"), ("tests/conftest.py", "pytest_collect_file = Sybil()\n"),
+        ("app/words.py", "def told(): pass\ndef untold(): pass\nclass Many(list): pass\nclass Locale:\n    Many = Many\n"),
+    ], uses: &[
+        ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
+        ("_sweep", &["possibly named_in_text"]), ("_swept", UNUSED), ("InShapes", &["possibly named_in_text"]), ("Listener", &["possibly named_in_text"]), ("Holder", &["possibly named_in_text"]), ("_work", &[]), ("_idle", UNUSED),
+        ("told", &["possibly named_in_text"]), ("untold", UNUSED), ("_loads", &["possibly called_by_test_tool"]), ("pytest_collect_file", &["unknown called_by_test_tool"]),
+    ] },
+    Sure { what: "a text in the file that has the name", files: &[
+        ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
+        ("shop/use.py", "from .versions import answer\nanswer()\n"),
+        ("tests/data/cases/odd.py", "class A: pass\ndef test_a(): pass\n"), ("tests/test_odd.py", "def test_odd(): read('odd')\n"),
+    ], uses: &[
+        ("_answer", &["possibly named_in_text"]), ("SHOWN_AT", &["possibly named_in_text"]), ("ByName", &["possibly named_in_text"]), ("InAll", UNUSED), ("T_co", UNUSED), ("_h", &[]), ("_p", &[]), ("_a", UNUSED), ("A", DATA),
+    ] },
+    Sure { what: "names that are only for their file", files: &[
+        ("shop/__init__.py", ""), ("shop/cart.py", "import atexit\n_LIMIT = 1\ndef _gone(): pass\ndef _used(): pass\n_used()\n@atexit.register\ndef _kept(): pass\ndef _named(): pass\n__version__ = '1'\ndef _patched(): pass\n"),
+        ("shop/use.py", "from . import cart\nHOOK = 'shop.cart._named'\nprint(cart._patched, HOOK)\n"),
+    ], uses: &[
+        ("_LIMIT", UNUSED), ("_gone", UNUSED), ("_used", &[]), ("_kept", &["unknown has_decorator"]),
+        ("_named", &["possibly named_in_text"]), ("_patched", &[]),
     ] },
     Sure { what: "a package that nobody else installs", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),
         ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\n"), ("tool/use.py", "from .text import join\njoin()\n"),
-    ], uses: &[("indent", &["no no_use_found"])] },
+    ], uses: &[("indent", UNUSED)] },
     Sure { what: "a word in quotes", files: &[
         ("docs/_ext/mydocs.py", "def setup(app): pass\n"), ("docs/conf.py", "extensions = ['mydocs']\n"),
         ("shop/__init__.py", ""), ("shop/cms_apps.py", "class ParentApp: pass\nclass ChildApp: pass\ndef remove(): pass\n"),
@@ -223,7 +325,7 @@ const CASES: &[Sure] = &[
         ("docs/use.md", "Copy `contrib/hook.py` into the folder.\n"), ("lib/_vendor/dirs/api.py", "def cache(): pass\n"),
         ("lib/both.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from points import Point\nelse:\n    Point = object\ndef move(p: Point): pass\n"), ("main.py", "import lib.both, lib._vendor.dirs.api\nlib.both.move(1)\n"),
     ], uses: &[
-        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
+        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["possibly package_without_start"]),
         ("cache", &["unknown called_from_outside"]), ("Point", OWN),
     ] },
     Sure { what: "a function with two definitions", files: &[
@@ -262,7 +364,7 @@ const CASES: &[Sure] = &[
     Sure { what: "a script that nobody imports", files: &[
         ("run.py", "import helper\nhelper.go()\n"), ("helper.py", "def go(): pass\n"),
         ("dead.py", "import logging\nLOG = logging.getLogger(__name__)\ndef gone(): pass\n"),
-    ], uses: &[("run.py", &["possibly does_something_itself"]), ("helper.py", &["possibly does_something_itself"]), ("dead.py", &["no no_use_found"])] },
+    ], uses: &[("run.py", &["possibly does_something_itself"]), ("helper.py", &["possibly does_something_itself"]), ("dead.py", &["possibly package_without_start"])] },
 ];
 
 #[test]
@@ -286,6 +388,34 @@ fn nothing_is_called_unused_that_something_may_use() {
         started.into_iter().flat_map(|part| part.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn a_list_says_what_it_takes_a_package_for() {
+    let list = |classifiers: &str| {
+        let manifest = format!(
+            "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [{classifiers}]\n"
+        );
+        let (_folder, root) = project(&[
+            ("pyproject.toml", &manifest),
+            ("tool/__init__.py", "from . import text\n"),
+            ("tool/text.py", "def indent(): pass\n"),
+        ]);
+        let answer = codemap(&root, &["query", "--recipe", "unimported-exports"]);
+        (answer.out.contains("indent"), answer.err)
+    };
+    let (is_listed, said) = list("'Topic :: Utilities'");
+    assert!(!is_listed);
+    let words = "Others may install what pyproject.toml builds, so its public names are left out. If nobody does, add the classifier `Private :: Do Not Upload` there.";
+    assert!(said.contains(words), "{said}");
+
+    let (is_listed, said) = list("");
+    assert!(is_listed);
+    assert!(said.contains("pyproject.toml can build a package, but nothing here"), "{said}");
+
+    let (is_listed, said) = list("'Private :: Do Not Upload'");
+    assert!(is_listed);
+    assert!(!said.contains("pyproject.toml"), "{said}");
 }
 
 #[test]
@@ -316,6 +446,22 @@ fn unused_imports(root: &Path, params: &str) -> (Vec<String>, String) {
     (rows.iter().map(shown).collect(), answer.err)
 }
 
+/// Frappe has an `log_event.js` beside its `log_event.py`, and names it in a JSON file.
+#[test]
+fn a_module_beside_a_script_takes_no_name_away_from_it() {
+    let script = ("desk/log_event/log_event.js", "export function show() {}\n");
+    let module = ("desk/log_event/log_event.py", "class Event: pass\n");
+    let names = ("desk/form.json", "{ \"fields\": [\"log_event\"] }\n");
+    let start = [("package.json", "{ \"main\": \"app.js\" }"), ("app.js", "console.log(1);\n")];
+    let uses_with = |files: &[(&str, &str)]| {
+        let (_folder, root) = project(&[files, &start].concat());
+        uses(&lists(&root), script.0)
+    };
+    assert_eq!(uses_with(&[script]), UNUSED);
+    assert_eq!(uses_with(&[script, names]), [""; 0]);
+    assert_eq!(uses_with(&[script, names, module]), [""; 0]);
+}
+
 #[test]
 fn an_import_can_be_there_for_what_it_does() {
     let (_folder, root) = project(&[
@@ -337,6 +483,7 @@ fn an_import_can_be_there_for_what_it_does() {
             "import logging\nLOG = logging.getLogger()\nif __name__ == '__main__':\n    LOG.info(1)\n",
         ),
         ("own.py", "import quiet\ndef get(name):\n    return globals()[name]\n"),
+        ("own2.py", "import sys\nimport registry\nsys.modules[__name__] = registry\n"),
         (
             "test_gone.py",
             "import pytest, warnings\ndef test_a(self):\n    with pytest.raises(ImportError):\n        import quiet\n    with self.assertWarns(Warning) as seen, open('a'):\n        from fx import plain\n    with warnings.catch_warnings():\n        if seen:\n            import registry\n    with open('b'):\n        import quiet as lost\n",
@@ -349,11 +496,34 @@ fn an_import_can_be_there_for_what_it_does() {
         ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
         ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
         ("kept6.py", "import registry    # pyflakes:ignore\n"),
-        ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
         (
-            "generic.py",
-            "from typing import Any, List, Mapping, Sequence, Set\nclass A[T: Sequence]: pass\ndef f[U: 'Set'](one: U): pass\ntype B[V: Any] = list[V]\nclass C:\n    def g[W: Mapping](self): pass\n",
+            "kept7.py",
+            "import registry  # NOQA:f401\nfrom typing import Dict\nfrom typing import List\na = {}  # type: Dict\n",
         ),
+        (
+            "compat.py",
+            "from io import StringIO\nfrom json import dumps, loads\nif StringIO:\n    from os import sep\nelse:\n    from posixpath import sep\n",
+        ),
+        (
+            "compat_use.py",
+            "import compat\nfrom compat import StringIO, sep\nprint(StringIO, sep, compat.loads)\n",
+        ),
+        ("offers/__init__.py", "from json import dumps\n"),
+        ("setup.cfg", "[flake8]\nper-file-ignores =\n    linted.py:F401\n"),
+        ("linted.py", "from json import dumps\n"),
+        ("shapes_in.py", "class Map:\n    from json import dumps as shown\n"),
+        ("{{app}}/web.py", "from json import dumps\n"),
+        ("broken.py", "from json import dumps\ndef (:\n"),
+        (
+            "closed2/__init__.py",
+            "__all__ = []\ntry:\n    if 1 > 0:\n        __all__ += ['dumps']\nexcept ValueError: pass\nif 1 > 0:\n    from json import dumps, loads\n",
+        ),
+        ("ios/sitecustomize.py", "import _cross\n"),
+        ("kept8.py", "import registry  # noqa: the tests need it\n"),
+        ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
+        ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
+        ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
+        ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
         ("lint.py", "import registry  # pylint: disable=cyclic-import\n"),
         ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
         ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
@@ -363,36 +533,64 @@ fn an_import_can_be_there_for_what_it_does() {
             "\"\"\"\n    >>> handlers.append(1)\n\"\"\"\nfrom registry import handlers\nfrom registry import register\n",
         ),
         (
-            "types_only.py",
-            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
-        ),
-        (
             "kept.py",
             "import quiet as quiet\nfrom fx import (  # noqa: E501,F401\n    plain,\n)\nfrom registry import (\n    register,  # noqa\n)\nimport registry  # noqa: E501\n",
         ),
     ]);
     let certain = [
         r#"app.py ["quiet"] no -"#,
+        r#"closed/__init__.py ["dumps"] no -"#,
+        r#"closed2/__init__.py ["loads"] no -"#,
+        r#"compat.py ["dumps"] no -"#,
         r#"conftest.py ["plain"] no -"#,
-        r#"generic.py ["List"] no -"#,
         r#"kept.py ["registry"] no -"#,
         r#"kept2.py ["quiet"] no -"#,
+        r#"kept7.py ["List"] no -"#,
         r#"lint.py ["registry"] no -"#,
-        r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
         r#"shown.py ["register"] no -"#,
         r#"test_gone.py ["lost"] no -"#,
-        r#"types_only.py ["Dict"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
-    let left_out = r#""count":2,"why":{"runs_when_loaded":1,"test_data":1}"#;
+    let left_out =
+        r#""count":9,"why":{"passed_on":3,"test_data":3,"runs_when_loaded":2,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 13);
-    assert_eq!(rows[11], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 21);
+    assert!(
+        rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()),
+        "{rows:#?}"
+    );
+}
+
+#[test]
+fn an_import_can_be_there_for_a_type() {
+    let (_folder, root) = project(&[
+        (
+            "types_for_all.py",
+            "from typing import Any, Dict, List\nfrom json import dumps\nprint(dumps(1))\n",
+        ),
+        ("only_types.py", "from typing import Dict\nfrom json import dumps\n"),
+        (
+            "generic.py",
+            "from typing import Any, List, Mapping, Sequence, Set\nclass A[T: Sequence]: pass\ndef f[U: 'Set'](one: U): pass\ntype B[V: Any] = list[V]\nclass C:\n    def g[W: Mapping](self): pass\n",
+        ),
+        (
+            "types_only.py",
+            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\nfrom typing import Union, Any, Match\nE = Union['Any', None]\n",
+        ),
+    ]);
+    let (rows, said) = unused_imports(&root, "in_file=");
+    let certain = [
+        r#"generic.py ["List"] no -"#,
+        r#"types_only.py ["Dict"] no -"#,
+        r#"types_only.py ["Match"] no -"#,
+    ];
+    assert_eq!(rows, certain);
+    assert!(said.contains(r#""count":3,"why":{"passed_on":3}"#), "{said}");
 }
 
 #[test]
