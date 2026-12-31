@@ -455,6 +455,7 @@ dependencies = [
  "codemap_project",
  "codemap_python",
  "codemap_rust",
+ "codemap_structure",
  "codemap_text",
  "dunce",
  "indexmap",
@@ -707,6 +708,7 @@ dependencies = [
  "codemap_python",
  "codemap_recipes",
  "codemap_rust",
+ "codemap_structure",
  "codemap_text",
  "indexmap",
  "memchr",
@@ -751,6 +753,18 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tempfile",
+]
+
+[[package]]
+name = "codemap_structure"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_facts",
+ "codemap_text",
+ "rustc-hash 2.1.5",
+ "tree-sitter",
+ "tree-sitter-java",
 ]
 
 [[package]]
@@ -2897,6 +2911,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
+
+[[package]]
 name = "strum"
 version = "0.27.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3116,6 +3136,34 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "tree-sitter"
+version = "0.27.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
+dependencies = [
+ "cc",
+ "regex",
+ "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-java"
+version = "0.23.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0aa6cbcdc8c679b214e616fd3300da67da0e492e066df01bcf5a5921a71e90d6"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-language"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "triomphe"

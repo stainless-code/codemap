@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `ModifierSupport.isNotAbstract` (junit-platform-commons/src/main/java/org/junit/platform/commons/support/ModifierSupport.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ModifierSupport.isNotAbstract",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/support/ModifierSupport.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/IsTestableMethod.java#IsTestableMethod.test",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.isValidStandaloneTestClass",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/predicates/TestClassPredicates.java#TestClassPredicates.validateNestedTestClass",
+    "junit-platform-suite-engine/src/main/java/org/junit/platform/suite/engine/IsSuiteClass.java#IsSuiteClass.test",
+    "platform-tests/src/test/java/org/junit/platform/commons/support/ModifierSupportTests.java#ModifierSupportTests.isNotAbstractDelegates",
+    "platform-tests/src/test/java/org/junit/platform/commons/support/ModifierSupportTests.java#ModifierSupportTests.isNotAbstractPreconditions"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

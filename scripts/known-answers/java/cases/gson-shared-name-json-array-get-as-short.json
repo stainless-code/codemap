@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonArray.getAsShort` (gson/src/main/java/com/google/gson/JsonArray.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonArray.getAsShort",
+      "--in",
+      "gson/src/main/java/com/google/gson/JsonArray.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/JsonArrayTest.java#JsonArrayTest.testGetElementsAsShortException",
+    "gson/src/test/java/com/google/gson/JsonArrayTest.java#JsonArrayTest.testGetSingleElementAsShort"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

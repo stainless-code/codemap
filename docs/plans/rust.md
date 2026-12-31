@@ -87,6 +87,14 @@ trait Language {
 
 `Rows` has room for the lines of [#671](https://github.com/stainless-code/codemap/issues/671), so each new language gets copied code too. JavaScript and TypeScript keep oxc, CSS keeps Lightning CSS. The others start with [tree-sitter](https://tree-sitter.github.io/tree-sitter/), unless a better parser exists as a Rust library.
 
+**Measured on 31 December 2026,** with tree-sitter 0.27.3, so that nobody has to do it again:
+
+- **What a grammar adds to the program** (in brackets packed): Java 0.5 MB (0.1), C 0.7 (0.1), PHP 0.9 (0.1), Ruby 2.2 (0.2), C++ 3.5 (0.3), Kotlin 3.6 (0.4), C# 5.7 (0.4), Swift 17.7 (1.2). Those without Swift: 16.1 MB (1.5).
+- **They build for 18 of our 19 targets.** OpenHarmony wasn't tried, because the SDK was missing. The start stays below 10 ms with all of them.
+- **Files with a part that the grammar can't read:** below 1 % in Java, C# and Ruby, 3 % in Kotlin, and nearly half in C and C++, because of macros.
+- **Pure Rust instead:** only PHP has a parser that is kept up, `mago-syntax`. It is many times faster, but brings about 50 crates, among them `blake3` with C and assembler, and a second `notify`. For Java, C#, Kotlin, Swift, C++ there is none.
+- **The queries of the grammars (`tags.scm`) are too coarse:** that of Java has no enum, record, constructor or field. So each language has [a table of its own](../../rust/crates/codemap_structure/README.md).
+
 ### Levels of a language
 
 | Level            | What works                                                                                                      | What it takes                                                                                                   |

@@ -1,0 +1,50 @@
+{
+  "kind": "structure",
+  "question": "Where is a record declared?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'record'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:81",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:90",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:108",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:118",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:126",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:135",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:149",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:174",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:188",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:210",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:222",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:283",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:297",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:352",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:359",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:368",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:391",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:403",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:412",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:413",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:462",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:464",
+    "gson/src/test/java/com/google/gson/functional/Java17RecordTest.java:472",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:31",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:41",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:52",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:61",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:67",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:79",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:93",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:107",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:131",
+    "test-graal-native-image/src/test/java/com/google/gson/native_test/Java17RecordReflectionTest.java:155"
+  ],
+  "found": "javac 17's parser",
+  "with_tests": true
+}

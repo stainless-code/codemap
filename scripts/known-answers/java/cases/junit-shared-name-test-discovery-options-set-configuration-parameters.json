@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `TestDiscoveryOptions.setConfigurationParameters` (junit-platform-console/src/main/java/org/junit/platform/console/options/TestDiscoveryOptions.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TestDiscoveryOptions.setConfigurationParameters",
+      "--in",
+      "junit-platform-console/src/main/java/org/junit/platform/console/options/TestDiscoveryOptions.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-console/src/main/java/org/junit/platform/console/options/TestDiscoveryOptionsMixin.java#RuntimeConfigurationOptions.applyTo",
+    "platform-tests/src/test/java/org/junit/platform/console/command/DiscoveryRequestCreatorTests.java#DiscoveryRequestCreatorTests.convertsConfigurationParameters",
+    "platform-tests/src/test/java/org/junit/platform/console/command/DiscoveryRequestCreatorTests.java#DiscoveryRequestCreatorTests.convertsConfigurationParametersResources"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

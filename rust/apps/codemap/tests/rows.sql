@@ -34,7 +34,7 @@ UNION ALL SELECT 'markers', json_array("id", "file_path", "line_number", "kind",
 UNION ALL SELECT 'module_cycles', json_array("file_path", "cycle_id", "cycle_size", "kind", "path") FROM "module_cycles"
 UNION ALL SELECT 'package_entries', json_array("declared_in", "package_name", "is_private", "kind", "subpath", "file_path") FROM "package_entries"
 UNION ALL SELECT 'package_mentions', json_array("file_path", "package", "line_number", "word", "is_possible") FROM "package_mentions"
-UNION ALL SELECT 'parse_errors', json_array("file_path", "line", "column", "message") FROM "parse_errors"
+UNION ALL SELECT 'parse_errors', json_array("file_path", "line", "column", "message", "line_end") FROM "parse_errors"
 UNION ALL SELECT 're_export_chains', json_array("from_file", "from_name", "to_file", "to_name", "hops", "truncated") FROM "re_export_chains"
 UNION ALL SELECT 'references', json_array("id", "file_path", "name", "line_start", "column_start", "column_end", "kind", "scope_local_id", "is_write", "is_optional_member", "is_shorthand", "unindexed_scope_local_id", "is_qualifier", "taken_members", "receiver_type") FROM "references"
 UNION ALL SELECT 'runtime_markers', json_array("id", "file_path", "kind", "line_start", "column_start", "column_end", "detail", "scope_local_id") FROM "runtime_markers"

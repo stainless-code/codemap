@@ -1,0 +1,24 @@
+{
+  "kind": "text",
+  "question": "Which method of the library is around each `new MalformedJsonException(`?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "new MalformedJsonException(",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path LIKE 'gson/src/main/%.java' AND symbol_name IS NOT NULL"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java#LONG_OR_DOUBLE.parseAsDouble",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.peek",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.nextDouble",
+    "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java#JsonTreeReader.validateAscii",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.push",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.syntaxError"
+  ],
+  "found": "the text of the files, with the methods of javac 17's parser"
+}

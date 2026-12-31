@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Who calls `ToStringStyle.setArraySeparator` (src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java) or passes it on as `Type::method`, with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ToStringStyle.setArraySeparator",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/builder/ToStringStyle.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/builder/MultilineRecursiveToStringStyle.java#MultilineRecursiveToStringStyle.resetIndent",
+    "src/main/java/org/apache/commons/lang3/builder/StandardToStringStyle.java#StandardToStringStyle.setArraySeparator",
+    "src/test/java/org/apache/commons/lang3/builder/ToStringStyleTest.java#ToStringStyleTest.stringProperties",
+    [
+      "src/test/java/org/apache/commons/lang3/builder/ToStringStyleTest.java#ToStringStyleTest.testPrimitiveArrayElementFormatting",
+      "src/test/java/org/apache/commons/lang3/builder/ToStringStyleTest.java#ToStringStyleTest.testPrimitiveArrayElementFormatting.appendDetail",
+      "src/test/java/org/apache/commons/lang3/builder/ToStringStyleTest.java#testPrimitiveArrayElementFormatting.appendDetail"
+    ]
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

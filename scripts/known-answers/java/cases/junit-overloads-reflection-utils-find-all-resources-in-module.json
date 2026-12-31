@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `ReflectionUtils.findAllResourcesInModule` (junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ReflectionUtils.findAllResourcesInModule",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/support/ResourceSupport.java#ResourceSupport.findAllResourcesInModule",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java#ReflectionUtils.streamAllResourcesInModule",
+    "platform-tests/src/test/java/org/junit/platform/commons/support/ReflectionSupportTests.java#ReflectionSupportTests.findAllResourcesInModuleDelegates",
+    "platform-tests/src/test/java/org/junit/platform/commons/support/ResourceSupportTests.java#ResourceSupportTests.findAllResourcesInModuleDelegates"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

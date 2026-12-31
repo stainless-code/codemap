@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonTreeReader.getCharacterOffset` (gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonTreeReader.getCharacterOffset",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/JsonTreeReader.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/internal/bind/JsonTreeReaderTest.java#JsonTreeReaderTest.testCharacterOffset"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

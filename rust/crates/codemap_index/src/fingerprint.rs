@@ -84,7 +84,7 @@ pub(crate) fn read(
 }
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
-    let Previews { python, go, rust } = config.previews;
+    let Previews { python, go, rust, more } = config.previews;
     let languages = python.then_some(&PYTHON).into_iter().chain(go.then_some(&GO));
     let languages: Vec<&'static Language> = languages.collect();
     let project = Project {
@@ -100,6 +100,11 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
         .iter()
         .map(|language| language.name)
         .chain(rust.then_some(codemap_rust::LANGUAGE))
+        .chain(
+            more.then_some(codemap_structure::Language::ALL.map(codemap_structure::Language::name))
+                .into_iter()
+                .flatten(),
+        )
         .collect();
     read(&Settings {
         schema_version: SCHEMA_VERSION,

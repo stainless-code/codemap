@@ -168,6 +168,10 @@ pub struct Hit {
     pub cut: Option<Cut>,
     pub section: Section,
     pub symbol: Option<EnclosingSymbol>,
+    /// A part that can't be read starts here, in the function or right next to it. So
+    /// `symbol` may be wrong.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syntax_error_line: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -659,6 +663,7 @@ impl<'a> Reader<'a> {
             } else {
                 cut_line(line, column_start)
             };
+            let symbol = containers.as_ref().and_then(|all| all.at(line_start, line, column_start));
             hits.push(Hit {
                 file_path: file.path.clone(),
                 line_start,
@@ -667,7 +672,10 @@ impl<'a> Reader<'a> {
                 text,
                 cut,
                 section: file.section,
-                symbol: containers.as_ref().and_then(|all| all.at(line_start, line, column_start)),
+                syntax_error_line: containers
+                    .as_ref()
+                    .and_then(|all| all.unread_part(line_start, symbol.as_ref())),
+                symbol,
                 before: (around > 0)
                     .then(|| near(index.saturating_sub(around)..index, &lines))
                     .flatten(),

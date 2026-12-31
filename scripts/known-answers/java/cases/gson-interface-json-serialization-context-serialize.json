@@ -1,0 +1,35 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `JsonSerializationContext.serialize` of this interface (gson/src/main/java/com/google/gson/JsonSerializationContext.java), with tests? A call of a class that implements it isn't one of the interface.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonSerializationContext.serialize",
+      "--in",
+      "gson/src/main/java/com/google/gson/JsonSerializationContext.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/ParameterizedTypeFixtures.java#MyParameterizedTypeAdapter.serialize",
+    [
+      "gson/src/test/java/com/google/gson/functional/CircularReferenceTest.java#CircularReferenceTest.testSelfReferenceCustomHandlerSerialization",
+      "gson/src/test/java/com/google/gson/functional/CircularReferenceTest.java#CircularReferenceTest.testSelfReferenceCustomHandlerSerialization.serialize",
+      "gson/src/test/java/com/google/gson/functional/CircularReferenceTest.java#testSelfReferenceCustomHandlerSerialization.serialize"
+    ],
+    "gson/src/test/java/com/google/gson/functional/CustomTypeAdaptersTest.java#FooTypeAdapter.serialize",
+    "gson/src/test/java/com/google/gson/functional/NullObjectAndFieldTest.java#NullObjectAndFieldTest.testCustomTypeAdapterPassesNullSerialization",
+    "gson/src/test/java/com/google/gson/functional/TypeHierarchyAdapterTest.java#EmployeeAdapter.serialize",
+    "proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java#ProtoTypeAdapter.serialize"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

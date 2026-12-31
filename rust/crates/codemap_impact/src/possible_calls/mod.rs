@@ -25,6 +25,7 @@ pub(crate) use not_checked::ModulePassedOn;
 pub use not_checked::NotChecked;
 pub(crate) use not_checked::{Creator, OwnVersion};
 pub use outside_callers::OutsideCaller;
+pub(crate) use outside_callers::Outsider;
 pub use places::{PossibleCallPlace, PossibleCalls};
 
 /// A function of an answer whose callers were looked for.
@@ -267,8 +268,8 @@ pub(crate) fn find_possible_calls(
     objects_passed_on.extend(unknown_holders::find_defaults_passed_on(db, &unnamed)?);
     list.module_passed_on(&objects_passed_on)?;
     list.in_unnamed_objects(&unnamed)?;
+    list.outside_callers(outside_callers::find(db, open, languages)?);
     if languages != Languages::Others {
-        list.outside_callers(outside_callers::find(db, open)?);
         // Only scripts have `import(path)`.
         let from_unknown_files =
             unknown_holders::find_taken_from_unknown_files(db, &importables, &open.module_objects)?;
