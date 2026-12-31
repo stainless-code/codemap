@@ -20,14 +20,21 @@ const TARGETS: &str = concat!(
     LIMIT 1"
 );
 
+/// A method, and the interface of Go or of a well-known package that has it.
+pub(crate) fn interface_of(
+    db: &Connection,
+    ids: &[i64],
+) -> rusqlite::Result<Option<(String, String)>> {
+    let found = rows(db, TARGETS, [json(ids)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(found.into_iter().next())
+}
+
 /// Why the callers that codemap knows may not be all.
 pub(super) fn called_from_outside(
     db: &Connection,
     target_ids: &[i64],
 ) -> rusqlite::Result<Option<String>> {
-    let found: Vec<(String, String)> =
-        rows(db, TARGETS, [json(target_ids)], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    Ok(found.into_iter().next().map(|(name, interface)| {
+    Ok(interface_of(db, target_ids)?.map(|(name, interface)| {
         format!(
             "`{name}` is also a method of `{interface}`: code of Go or of a package that gets such an object may call it, and codemap doesn't see that."
         )
@@ -88,11 +95,18 @@ pub(super) fn add_texts(
 ) -> Result<(), Problem> {
     let Some(config) = project else { return Ok(()) };
     let names: Vec<String> = rows(db, METHODS, [json(target_ids)], |row| row.get(0))?;
-    for name in names {
-        let found = find_methods_by_name(config, &name)?;
-        let places =
-            found.into_iter().map(|(file_path, line_start)| Place { file_path, line_start });
-        callers.open.in_texts.extend(places);
-    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let found = find_methods_named_in_texts(config, &names)?;
+    callers.open.in_texts.extend(found.into_iter().flatten());
     Ok(())
+}
+
+/// The lines for each of the names, in their order.
+pub fn find_methods_named_in_texts(
+    config: &Config,
+    names: &[&str],
+) -> Result<Vec<Vec<Place>>, Problem> {
+    let place = |(file_path, line_start)| Place { file_path, line_start };
+    let found = find_methods_by_name(config, names)?.into_iter();
+    Ok(found.map(|places| places.into_iter().map(place).collect()).collect())
 }

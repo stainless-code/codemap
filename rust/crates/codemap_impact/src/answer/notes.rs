@@ -53,11 +53,11 @@ pub(super) fn missing_callers_warnings(calls: &PossibleCalls) -> Vec<String> {
     warnings
 }
 
-fn asked_by_name(asked: &ModulePassedOn) -> String {
+pub(super) fn asked_by_name(asked: &ModulePassedOn) -> String {
     let first = asked.places.first().map_or("", |place| place.split(',').next().unwrap_or(""));
     let lead = if asked.uses == 1 { ":" } else { ", first" };
     let lines = count(asked.uses, "line");
-    format!("{lines} may ask for it by its name, as `getattr` does{lead} {first}")
+    format!("{lines} may ask for it by its name, as `getattr` or a template does{lead} {first}")
 }
 
 /// What of `not_checked` is about the target itself. `created_by` are the

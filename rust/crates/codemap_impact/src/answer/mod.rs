@@ -1,7 +1,7 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
 mod enum_member;
-mod go;
+pub(crate) mod go;
 pub(crate) mod groups;
 mod member;
 pub(crate) mod notes;
@@ -291,12 +291,10 @@ fn answer(
 
     let mut uses = std::mem::take(&mut doubts.uses);
     add_uses_as_type(db, &target_ids, no_function.as_ref(), &rows, &mut uses)?;
-    if uses.is_empty()
-        && rows.iter().all(|row| row.direction == Direction::Down)
-        && no_function.as_ref().is_none_or(|found| found.uses.is_empty())
-    {
+    if uses.is_empty() && has_no_use(&rows, no_function.as_ref()) {
         doubts.ask_lists(db, question.lists, &target_ids)?;
     }
+    doubts.ask_templates(db, project, &target_ids, property_uses.is_some())?;
     let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
     let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
     rows.extend(uses);
@@ -350,6 +348,11 @@ fn answer(
         not_checked: doubts.not_checked,
         still_named,
     })
+}
+
+fn has_no_use(rows: &[WalkedNode], no_function: Option<&NoFunction>) -> bool {
+    rows.iter().all(|row| row.direction == Direction::Down)
+        && no_function.is_none_or(|found| found.uses.is_empty())
 }
 
 fn joined(texts: &[String]) -> Option<String> {
@@ -463,6 +466,30 @@ struct Doubts {
 }
 
 impl Doubts {
+    /// Reading them takes longer than the rest of the answer, so only if nothing is open.
+    fn ask_templates(
+        &mut self,
+        db: &Connection,
+        project: Option<&Config>,
+        target_ids: &[i64],
+        is_property: bool,
+    ) -> Result<(), Problem> {
+        if target_ids.is_empty() || !self.of_target.is_empty() {
+            return Ok(());
+        }
+        let missing = if is_property { "other use" } else { "missing caller" };
+        let asked = python::asked_by_template(db, project, target_ids)?;
+        let Some(asked) = asked else { return Ok(()) };
+        let facts = [notes::asked_by_name(&asked)];
+        self.notes.insert(0, notes::unchecked_note(&facts, false, missing));
+        self.of_target.extend(facts);
+        if self.terminated_by == Termination::Exhausted {
+            self.terminated_by = Termination::NotEverythingChecked;
+        }
+        self.not_checked.get_or_insert_default().asked_by_name.push(asked);
+        Ok(())
+    }
+
     /// For a target without a known use.
     fn ask_lists(
         &mut self,

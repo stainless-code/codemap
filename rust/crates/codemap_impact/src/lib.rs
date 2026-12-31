@@ -31,6 +31,7 @@ mod sql;
 mod still_named;
 mod subtypes;
 mod target_kind;
+mod templates;
 mod test_files;
 mod trace;
 mod untied_uses;
@@ -55,6 +56,7 @@ pub use affected::{
 pub use aliases::{
     aliases_that_may_lead_to, aliases_without_a_file, files_behind_alias, unfollowed_aliases,
 };
+pub use answer::go::find_methods_named_in_texts;
 pub use answer::{
     Callers, Folder, Impact, ImpactMatch, ImpactQuestion, MoreFolders, Summary, find_impact,
 };
@@ -76,6 +78,7 @@ pub use snippets::{Snippet, SymbolMatch, find_symbols};
 pub use sql::{CALLS_ON_UNKNOWN_CLASS, ENTRY_NAME, NAMESPACES, NOT_IMPORT_OR_EXPORT, OFFERS};
 pub use still_named::StillNamed;
 pub use target_kind::PropertyKind;
+pub use templates::find_uses_in_templates;
 pub use trace::{Hop, PathVia, Trace, TraceQuestion, TraceTruncation, trace};
 pub use untied_uses::{ListOfUses, untied_uses};
 pub use unused_lists::{Doubt, UnusedLists};

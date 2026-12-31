@@ -7,11 +7,11 @@ use std::rc::Rc;
 use codemap_db::rusqlite;
 use codemap_impact::{
     Asked, MemberUse, Place, RunBy, UnusedLists as _, find_asked_names, find_member_uses,
-    who_runs_member,
+    find_methods_named_in_texts, find_uses_in_templates, who_runs_member,
 };
 use codemap_project::{Config, Refusal};
-use codemap_query::{RulesOfLists, who_names_file};
-use codemap_text::has_python_ending;
+use codemap_query::{RulesOfLists, is_marked_for_others, who_names_file};
+use codemap_text::{has_go_ending, has_python_ending};
 use indexmap::IndexSet;
 use rustc_hash::FxHashSet;
 use schemars::JsonSchema;
@@ -68,8 +68,30 @@ pub enum Reason {
     ClassDecorator,
     /// A class above it isn't in the project.
     BaseClass,
+    /// An interface of Go or of a package has the method.
+    Interface,
     /// The lists of unused code don't call it unused.
     Lists,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Language {
+    Python,
+    Go,
+    /// TypeScript and JavaScript
+    Others,
+}
+
+impl Language {
+    fn of(path: &str) -> Self {
+        if has_python_ending(path) {
+            Self::Python
+        } else if has_go_ending(path) {
+            Self::Go
+        } else {
+            Self::Others
+        }
+    }
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "`serde` passes it like this")]
@@ -93,6 +115,8 @@ impl Doubt {
 
 pub(super) struct Search<'a> {
     pub(super) config: &'a Config,
+    /// For the files of the change as they were.
+    pub(super) config_before: &'a Config,
     pub(super) before: &'a Side<'a>,
     pub(super) now: &'a Side<'a>,
     /// The files of the change.
@@ -115,8 +139,14 @@ impl Search<'_> {
             vec![Vec::new(); removed.len()]
         };
         let (mut unused, mut open) = (Vec::new(), Vec::new());
-        for ((declaration, removed), asked_in) in removed.into_iter().zip(asked_in) {
-            let Some(doubt) = self.doubt_of(declaration, &asked_in)? else {
+        let mut doubts = Vec::new();
+        for ((declaration, _), asked_in) in removed.iter().zip(asked_in) {
+            doubts.push(self.doubt_of(declaration, &asked_in)?);
+        }
+        let declarations: Vec<&Declaration> = removed.iter().map(|(one, _)| &***one).collect();
+        self.ask_texts(&declarations, &mut doubts)?;
+        for ((_, removed), doubt) in removed.into_iter().zip(doubts) {
+            let Some(doubt) = doubt else {
                 unused.push(removed);
                 continue;
             };
@@ -128,12 +158,77 @@ impl Search<'_> {
         Ok((unused, open))
     }
 
+    /// All that is still unused goes through the files of the project at once.
+    fn ask_texts(
+        &self,
+        declarations: &[&Declaration],
+        doubts: &mut [Option<Doubt>],
+    ) -> Result<(), Problem> {
+        for language in [Language::Python, Language::Go] {
+            let wanted: Vec<(usize, &str)> = declarations
+                .iter()
+                .enumerate()
+                .filter(|(at, one)| {
+                    doubts[*at].is_none() && Language::of(&one.file_path) == language
+                })
+                .filter_map(|(at, one)| Some((at, one.name.split_once('.')?.1)))
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let names: Vec<&str> = wanted.iter().map(|(_, name)| *name).collect();
+            let found = if language == Language::Go {
+                find_methods_named_in_texts(self.config, &names)
+            } else {
+                find_uses_in_templates(self.now.db, self.config, &names)
+            };
+            let found = found.map_err(|problem| Problem::Refusal(Refusal(problem.to_string())))?;
+            for ((at, _), places) in wanted.into_iter().zip(found) {
+                if !places.is_empty() {
+                    let places = places.iter().map(Place::to_string).collect();
+                    doubts[at] = Some(Doubt { places, ..Doubt::new(Reason::AskedByName) });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A method is no member of a class here, because its type can be in another file.
+    fn doubt_in_go(&self, declaration: &Declaration) -> Result<Option<Doubt>, Problem> {
+        let Declaration { ids, file_path, name, .. } = declaration;
+        let method = name.split_once('.').map(|(_, method)| method);
+        if let Some(method) = method
+            && let Some(doubt) = self.uses_by_name(declaration, method, Language::Go)?
+        {
+            return Ok(Some(doubt));
+        }
+        let own_name = method.unwrap_or(name);
+        if let Some(doubt) = self.doubt_of_lists(file_path, own_name)? {
+            return Ok(Some(doubt));
+        }
+        let refused = |reason: String| Problem::Refusal(Refusal(reason));
+        if is_marked_for_others(self.config_before, file_path, own_name).map_err(refused)? {
+            let why = Some("called_by_other_code".to_owned());
+            return Ok(Some(Doubt { why, ..Doubt::new(Reason::Lists) }));
+        }
+        if method.is_some()
+            && let Some(RunBy::Interface(interface)) = who_runs_member(self.before.db, ids)?
+        {
+            return Ok(Some(Doubt { who: Some(interface), ..Doubt::new(Reason::Interface) }));
+        }
+        Ok(None)
+    }
+
     fn doubt_of(
         &self,
         declaration: &Declaration,
         asked_in: &[Place],
     ) -> Result<Option<Doubt>, Problem> {
-        let is_python = has_python_ending(&declaration.file_path);
+        let language = Language::of(&declaration.file_path);
+        if language == Language::Go {
+            return self.doubt_in_go(declaration);
+        }
+        let is_python = language == Language::Python;
         let run_by = if is_python && declaration.is_member {
             who_runs_member(self.before.db, &declaration.ids)?
         } else {
@@ -144,14 +239,20 @@ impl Search<'_> {
             return Ok(Some(Doubt::new(Reason::Language)));
         }
         if declaration.is_member
-            && let Some(doubt) = self.uses_of_member(declaration, is_python)?
+            && !declaration.name_in_owner.starts_with('#')
+            && let Some(doubt) =
+                self.uses_by_name(declaration, &declaration.name_in_owner, language)?
         {
             return Ok(Some(doubt));
         }
         if !is_python {
             return Ok(None);
         }
-        let of_lists = if declaration.is_member { None } else { self.doubt_of_lists(declaration)? };
+        let of_lists = if declaration.is_member {
+            None
+        } else {
+            self.doubt_of_lists(&declaration.file_path, &declaration.name)?
+        };
         if of_lists.as_ref().is_some_and(|doubt| !doubt.places.is_empty()) {
             return Ok(of_lists);
         }
@@ -167,6 +268,7 @@ impl Search<'_> {
                     RunBy::Decorator(name) => (Reason::Decorator, Some(name)),
                     RunBy::ClassDecorator(name) => (Reason::ClassDecorator, Some(name)),
                     RunBy::BaseClass(name) => (Reason::BaseClass, Some(name)),
+                    RunBy::Interface(name) => (Reason::Interface, Some(name)),
                 };
                 Doubt { who, ..Doubt::new(reason) }
             }));
@@ -176,22 +278,18 @@ impl Search<'_> {
 
     /// Lines of files that the change leaves alone are the same on both sides. Those of
     /// the others are read as they are now.
-    fn uses_of_member(
+    fn uses_by_name(
         &self,
         declaration: &Declaration,
-        is_python: bool,
+        name: &str,
+        language: Language,
     ) -> rusqlite::Result<Option<Doubt>> {
-        let Declaration { ids, kind, name_in_owner, .. } = declaration;
-        let name = name_in_owner.trim_start_matches('#');
-        if name.len() < name_in_owner.len() {
-            // Only its own class can use `#name`.
-            return Ok(None);
-        }
+        let Declaration { ids, kind, .. } = declaration;
         let (mut uses, is_cut) =
             find_member_uses(self.before.db, ids, name, kind == "setter", MOST)?;
         uses.retain(|one| {
             let file = &one.place.file_path;
-            !self.changed.contains(file) && has_python_ending(file) == is_python
+            !self.changed.contains(file) && Language::of(file) == language
         });
         let is_sure = uses.iter().any(|one| !one.by_name);
         if is_sure {
@@ -199,15 +297,20 @@ impl Search<'_> {
         }
         let mut places: Vec<String> =
             uses.iter().map(|MemberUse { place, .. }| place.to_string()).collect();
-        if is_python && !is_sure {
-            places.extend(self.reads_in_changed_files(name)?);
+        // The compiler of TypeScript says it.
+        if language != Language::Others && !is_sure {
+            places.extend(self.reads_in_changed_files(name, language)?);
         }
         let reason = if is_sure { Reason::Used } else { Reason::NameFits };
         Ok((!places.is_empty()).then(|| Doubt { places, is_cut, ..Doubt::new(reason) }))
     }
 
-    fn reads_in_changed_files(&self, name: &str) -> rusqlite::Result<Vec<String>> {
-        let files = list(self.changed.iter().filter(|file| has_python_ending(file)));
+    fn reads_in_changed_files(
+        &self,
+        name: &str,
+        language: Language,
+    ) -> rusqlite::Result<Vec<String>> {
+        let files = list(self.changed.iter().filter(|file| Language::of(file) == language));
         let sql = include_str!("reads_in_files.sql");
         let found = rows(self.now.db, sql, (files, name), |row| {
             Ok(Place { file_path: row.get(0)?, line_start: row.get(1)? })
@@ -215,8 +318,7 @@ impl Search<'_> {
         Ok(found.iter().filter(|place| !self.said.contains(place)).map(Place::to_string).collect())
     }
 
-    fn doubt_of_lists(&self, declaration: &Declaration) -> Result<Option<Doubt>, Problem> {
-        let Declaration { file_path, name, .. } = declaration;
+    fn doubt_of_lists(&self, file_path: &str, name: &str) -> Result<Option<Doubt>, Problem> {
         let lists = RulesOfLists(self.config);
         let refused = |reason: String| Problem::Refusal(Refusal(reason));
         let doubt = lists.doubt(self.before.db, file_path, name).map_err(refused)?;
@@ -253,7 +355,12 @@ impl MayBeUsed {
         let (reason, place) = match self.reason {
             Reason::Used => ("used on an object of its class".to_owned(), " in "),
             Reason::NameFits => ("only the name fits".to_owned(), " in "),
-            Reason::AskedByName => ("a text may be its name, as for `getattr`,".to_owned(), " in "),
+            Reason::AskedByName if has_go_ending(&self.removed.file_path) => {
+                ("a text names it, as in a template or `MethodByName`,".to_owned(), " in ")
+            }
+            Reason::AskedByName => {
+                ("a text may be its name, as for `getattr` or in a template,".to_owned(), " in ")
+            }
             Reason::Language => ("Python calls it by itself".to_owned(), ", see "),
             Reason::Convention => ("a package may ask for a name like this".to_owned(), ", see "),
             Reason::Decorator => (format!("the decorator {decorator} got it"), ", see "),
@@ -263,6 +370,7 @@ impl MayBeUsed {
             Reason::BaseClass => {
                 (format!("its class extends {}, which isn't in the project", code(who)), ", see ")
             }
+            Reason::Interface => (format!("{} has a method like this", code(who)), ", see "),
             Reason::Lists => self.reason_of_lists(),
         };
         let more = match (self.more_places, self.is_cut) {
@@ -281,6 +389,8 @@ impl MayBeUsed {
     fn reason_of_lists(&self) -> (String, &'static str) {
         let why = self.why.as_deref().unwrap_or_default();
         let (reason, place) = match why {
+            "called_by_other_code" => ("code that isn't Go, or the linker, may call it", ", see "),
+            "runs_when_loaded" => ("it runs when the program starts", ", see "),
             "called_by_test_tool" => ("a test tool may find it by its name", ", see "),
             "called_from_outside" => ("a tool may ask for it by its name", ", see "),
             "file_not_imported" => {

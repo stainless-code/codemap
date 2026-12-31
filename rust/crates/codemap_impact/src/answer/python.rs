@@ -1,14 +1,17 @@
 //! Functions of Python that run although no code names them: the language calls them,
 //! or a decorator has them.
 
+use codemap_project::Config;
 use codemap_text::{Dunder, PLAIN_DECORATORS};
 use rusqlite::Connection;
 
+use crate::Problem;
 use crate::asked_names::{Asked, find_asked_names};
 use crate::place::Place;
 use crate::possible_calls::ModulePassedOn;
 use crate::removed_member::RunBy;
 use crate::sql::{json, rows};
+use crate::templates::find_uses_in_templates;
 use crate::test_files::find_test_files;
 
 const TARGETS: &str = "
@@ -57,7 +60,29 @@ pub(super) fn asked_by_name(
     let asked: Vec<_> =
         members.iter().map(|(name, class)| Asked { name, class: Some(class) }).collect();
     let Some(name) = asked.first().map(|one| one.name.to_owned()) else { return Ok(None) };
-    let mut places: Vec<Place> = find_asked_names(db, &asked)?.into_iter().flatten().collect();
+    let places = find_asked_names(db, &asked)?.into_iter().flatten().collect();
+    asked_in(db, name, places)
+}
+
+/// The same for templates.
+pub(super) fn asked_by_template(
+    db: &Connection,
+    project: Option<&Config>,
+    target_ids: &[i64],
+) -> Result<Option<ModulePassedOn>, Problem> {
+    let members: Vec<String> = rows(db, MEMBERS, [json(target_ids)], |row| row.get(0))?;
+    let (Some(config), Some(name)) = (project, members.into_iter().next()) else {
+        return Ok(None);
+    };
+    let places = find_uses_in_templates(db, config, &[&name])?.into_iter().flatten().collect();
+    Ok(asked_in(db, name, places)?)
+}
+
+fn asked_in(
+    db: &Connection,
+    name: String,
+    mut places: Vec<Place>,
+) -> rusqlite::Result<Option<ModulePassedOn>> {
     places.sort_by(Place::compare);
     places.dedup();
     if places.is_empty() {

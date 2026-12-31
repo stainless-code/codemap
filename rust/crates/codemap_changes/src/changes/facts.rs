@@ -243,6 +243,7 @@ pub(super) fn describe_change(
     let still_called = find_still_called(&now, &changes)?;
     let search = Search {
         config,
+        config_before: &base.config,
         before: &before,
         now: &now,
         changed: &paths,
