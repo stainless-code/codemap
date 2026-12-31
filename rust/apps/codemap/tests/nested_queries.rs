@@ -13,8 +13,6 @@ use regex::Regex;
 const RECIPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../templates/recipes");
 const SCHEMA: &str = include_str!("../../../crates/codemap_db/src/schema/tables.sql");
 const MOST: usize = 600;
-/// Nobody has made it smaller yet.
-const LARGER: [(&str, usize); 1] = [("call-path", 950)];
 
 /// The parts that a query can name, each with the parts that it can name itself.
 type Known = BTreeMap<String, usize>;
@@ -118,8 +116,7 @@ fn every_bundled_recipe_stays_far_below_the_limit() {
         }
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
         let count = counter.count(&without_texts(&fs::read_to_string(&path).unwrap()), &known);
-        let own = LARGER.iter().find(|(recipe, _)| *recipe == name);
-        if count > own.map_or(MOST, |(_, most)| *most) {
+        if count > MOST {
             too_large.push(format!("{name} has {count} subqueries"));
         }
     }
