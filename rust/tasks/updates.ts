@@ -3,7 +3,7 @@
  * Changes a project at random, step by step. After each step, the updated
  * index has to have the same rows as a new one.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -36,7 +36,8 @@ The project is copied first. "small" is a workspace of a few files, where each
 step takes little time, and "small-go" is the same in Go. A project gets the
 steps for the language that most of its files have. UPDATES=<n> compares only
 after n updates, for large projects. KEEP=<folder> keeps the state before and
-after a step that went wrong. ONLY=<regex> takes only the steps with such a name.`;
+after a step that went wrong. SERVER=<port> asks a server instead of a new command
+each time, which has to know by itself that something has changed. ONLY=<regex> takes only the steps with such a name.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -569,6 +570,32 @@ for (const name of ["updated", "new"]) {
   );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
+/** The server answers only when its index has all that was written before. */
+const SERVER = process.env["SERVER"];
+const askServer = async (): Promise<string> => {
+  const answer = await fetch(`http://127.0.0.1:${SERVER}/tool/query`, {
+    method: "POST",
+    body: JSON.stringify({ sql: "SELECT count(*) FROM files" }),
+  });
+  const text = await answer.text();
+  if (!answer.ok) throw new Error(`the server: ${answer.status} ${text}`);
+  return text;
+};
+const server = SERVER
+  ? spawn(PROGRAM, ["--root", root, "serve", "--port", SERVER], {
+      env: { ...process.env, CODEMAP_STATE_DIR: stateOf("updated") },
+      stdio: "ignore",
+    })
+  : undefined;
+for (let tries = 0; server; tries++) {
+  const isUp = await fetch(`http://127.0.0.1:${SERVER}/health`).then(
+    (answer) => answer.ok,
+    () => false,
+  );
+  if (isUp) break;
+  if (tries > 100) throw new Error("the server doesn't start");
+  await new Promise((done) => setTimeout(done, 100));
+}
 const end = performance.now() + Number(seconds) * 1000;
 let steps = 0;
 let updates = 0;
@@ -586,7 +613,9 @@ try {
       history.push(`${name}: ${STEPS[name]!()}`);
     }
     const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
-    const said = run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
+    const said = SERVER
+      ? await askServer()
+      : run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
     if (/Incremental/.test(said) && !/full rebuild/.test(said)) updates++;
     if (++steps % UPDATES !== 0 && performance.now() < end) continue;
     run(PROGRAM, ["--root", root, "--full"], stateOf("new"));
@@ -600,6 +629,7 @@ try {
     break;
   }
 } finally {
+  server?.kill();
   rmSync(folder, { recursive: true, force: true });
 }
 console.log(`seed ${seedText}: ${steps} steps, ${updates} updates`);
