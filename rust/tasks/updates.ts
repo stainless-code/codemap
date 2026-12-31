@@ -25,7 +25,7 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
-import { COMPONENT_VARIANTS } from "./component-variants";
+import COMPONENT_VARIANTS from "../crates/codemap_index/tests/updates/components.json";
 
 const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | components> <seed> <seconds> [program]
 
@@ -104,7 +104,12 @@ const isCode = (path: string) =>
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
-    .filter((path) => path !== "" && existsSync(at(path)));
+    .filter(
+      (path) =>
+        path !== "" &&
+        // A deleted file can be a folder by now.
+        statSync(at(path), { throwIfNoEntry: false })?.isDirectory() === false,
+    );
 const codeFiles = () => files().filter(isCode);
 const pathTo = (from: string, to: string) => {
   const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
