@@ -152,7 +152,7 @@ const ONLY_IN_TYPES: &str = r#"
           AND r.column_start BETWEEN s.column_start AND s.column_end)
     )"#;
 
-/// Without `reads_uses`, no name is known to be only in types.
+/// A name can come twice. Without `reads_uses`, no name is known to be only in types.
 pub(crate) fn brought_names<'a>(
     db: &Connection,
     importers: impl Iterator<Item = &'a str>,
@@ -167,7 +167,7 @@ pub(crate) fn brought_names<'a>(
          LEFT JOIN import_specifiers s ON s.import_id = i.id
          WHERE i.is_type_only = 0 AND i.kind <> 'lazy' AND i.resolved_path IS NOT NULL
            AND s.is_type_only IS NOT 1
-         UNION
+         UNION ALL
          SELECT e.file_path, e.re_export_resolved_path, e.re_export_imported_name, 0
          FROM importer CROSS JOIN exports e ON e.file_path = importer.path
          WHERE e.is_re_export = 1 AND e.is_type_only = 0

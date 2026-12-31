@@ -427,6 +427,7 @@ impl ModuleLinks {
             .collect::<rusqlite::Result<_>>()?;
         let mut brought = brought_names(db, std::iter::once(path), true)?;
         brought.sort_unstable();
+        brought.dedup();
         Ok(Self { edges, brought, specifiers })
     }
 }
