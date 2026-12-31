@@ -15,6 +15,7 @@ import { Claims } from "./sweep-claims";
 import {
   editProject,
   oddQuestions,
+  SCRIPT,
   questionsAbout,
   readProject,
 } from "./sweep-questions";
@@ -41,7 +42,7 @@ the made ones: ${Object.keys(MADE).join(", ")}.
 "made" stands for all of them, "tiny" for those with up to five files. A
 repository is cloned and deleted afterwards. A folder is copied, and never
 changed. Nothing of a project is run, and its own settings of codemap are left
-out, because they can be code.
+out, because they can be code. Only a made one keeps them.
 
 Exit code 1 if something was found. <folder>/<project>.json has every call.`;
 
@@ -225,6 +226,8 @@ function isWanted({ args, is }: Call): boolean {
     args.includes("find-dynamic-imports") ||
     // codemap_impact: a path that was never there is no unused file.
     (command === "affected" && is.err.includes("there is no file `")) ||
+    // It is new here.
+    (command === "apply" && asked === "remove-export-keyword") ||
     (command === "explore" && asked === "")
   );
 }
@@ -239,7 +242,9 @@ function problemsOf(call: Call): [kind: string, text: string][] {
   }
   // Each recipe is asked with what it needs, so it has no reason to refuse.
   const isOfRecipe = call.args[0] === "apply" || call.args.includes("--recipe");
-  if (!crashed && isOfRecipe && is.out.startsWith('{"error"')) {
+  // A comma in a value, as in `target=src/{a,b}.ts`, begins another parameter.
+  const isSplit = call.args.some((arg) => arg.includes(","));
+  if (!crashed && isOfRecipe && !isSplit && is.out.startsWith('{"error"')) {
     found.push(["a recipe fails", is.out.slice(0, 600)]);
   }
   if (!isAfterChange && is.indexed !== undefined) {
@@ -338,7 +343,7 @@ const askAmount = (): Question => ({
 
 async function sweep(
   name: string,
-  { out, seed, old, onlyTwice }: Options,
+  { out, seed, onlyTwice, ...options }: Options,
 ): Promise<number> {
   const place = realpathSync(mkdtempSync(join(tmpdir(), "codemap-sweep-")));
   const problems: { kind: string; call: string; text: string }[] = [];
@@ -350,7 +355,9 @@ async function sweep(
       console.log(`\n${name}: not fetched, ${failure.trim()}`);
       return 1;
     }
-    deleteSettings(ours);
+    if (!(name in MADE)) deleteSettings(ours);
+    // Only settings of this version have something to say, such as `python`.
+    const old = options.old && !existsSync(join(ours, ".codemap"));
     if (old) copy(ours, theirs);
     const other = old ? theirs : undefined;
 
@@ -400,10 +407,14 @@ async function sweep(
       calls.push(...(await askAll("after an edit", questions, ours, other)));
       compareRows("after an edit");
     }
+    const isScriptLeft = [...project.files, ...edits].some(
+      (path) => SCRIPT.test(path) && existsSync(join(ours, path)),
+    );
     const isWithoutGit = !existsSync(join(ours, ".git"));
     if (
       !onlyTwice &&
       edits.length > 0 &&
+      isScriptLeft &&
       (isWithoutGit || run("git", ["status"], ours).status === 0)
     ) {
       rmSync(join(ours, ".codemap"), { recursive: true, force: true });

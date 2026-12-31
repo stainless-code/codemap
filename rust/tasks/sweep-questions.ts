@@ -168,6 +168,9 @@ export const oddQuestions = (): Question[] =>
     ODD.map((asked) => ({ args: [command, asked], folder: "." })),
   );
 
+/** The files that `updates.ts` can edit. */
+export const SCRIPT = /\.[cm]?[jt]sx?$/;
+
 /** The same edits for the same seed. Gives the files that it wrote. */
 export function editProject(
   { files }: Project,
@@ -175,16 +178,24 @@ export function editProject(
   seed: number,
 ): string[] {
   const random = createRandom(seed + 1);
-  const code = files.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
+  const code = files.filter((path) => SCRIPT.test(path) || isPython(path));
   if (code.length === 0) return [];
   const [edited, gone, near] = [0, 1, 2].map(() => pick(random, code));
   const text = readFileSync(join(root, edited!), "utf8");
-  const added = join(dirname(near!), "added by the sweep.ts");
-  writeFileSync(
-    join(root, edited!),
-    `${text}\nexport function addedBySweep() { return 1; }\n`,
-  );
+  const more = isPython(edited!)
+    ? "\ndef added_by_sweep():\n    return 1\n"
+    : "\nexport function addedBySweep() { return 1; }\n";
+  writeFileSync(join(root, edited!), `${text}${more}`);
   if (gone !== edited) rmSync(join(root, gone!));
-  writeFileSync(join(root, added), "export const alsoAdded = 1;\n");
+  const added = join(
+    dirname(near!),
+    isPython(near!) ? "added_by_the_sweep.py" : "added by the sweep.ts",
+  );
+  const other = isPython(near!)
+    ? "also_added = 1\n"
+    : "export const alsoAdded = 1;\n";
+  writeFileSync(join(root, added), other);
   return [edited!, gone!, added];
 }
+
+const isPython = (path: string) => path.endsWith(".py");

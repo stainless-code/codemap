@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 
 const SAME =
   'const version = "19.0.0";\nexport const shared = version;\nshared.a;\n';
+const SAME_IN_PYTHON =
+  '__version__ = "19.0.0"\n\n\ndef shared():\n    return __version__\n';
+const WITH_PYTHON = { ".codemap/config.json": '{ "python": true }' };
 
 /**
  * Projects of up to five files, as somebody has who tries codemap for the first
@@ -47,11 +50,33 @@ const FILES: Record<string, Record<string, string>> = {
     "a.js": "export const a = 1;\n",
   },
   "tiny-python": {
+    ...WITH_PYTHON,
     "main.py": "from tools import add\n\nprint(add(1, 2))\n",
     "tools.py":
       '__all__ = ["add"]\n\n\ndef add(a, b):\n    return a + b\n\n\ndef unused():\n    pass\n',
     "test_tools.py":
       "from tools import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n",
+  },
+  "tiny-python-same-names": {
+    ...WITH_PYTHON,
+    "a.py": SAME_IN_PYTHON,
+    "b.py": SAME_IN_PYTHON,
+    "c.py": `from a import *\n${SAME_IN_PYTHON}`,
+  },
+  "tiny-python-package": {
+    ...WITH_PYTHON,
+    "pyproject.toml":
+      '[project]\nname = "tiny"\n\n[project.scripts]\ntiny = "tiny.cli:main"\n',
+    "tiny/__init__.py": 'from .cli import main\n\n__all__ = ["main"]\n',
+    "tiny/cli.py":
+      "import argparse\n\n\ndef main():\n    argparse.ArgumentParser().parse_args()\n",
+  },
+  "tiny-both-languages": {
+    ...WITH_PYTHON,
+    "package.json": '{ "name": "tiny", "main": "index.js" }',
+    "index.js":
+      'const { spawn } = require("child_process");\nspawn("python", ["run.py"]);\n',
+    "run.py": 'print("hello")\n',
   },
   "tiny-types": {
     "types.d.ts":
