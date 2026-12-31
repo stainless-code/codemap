@@ -79,8 +79,6 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
   codemap affected: `$lib/APIClient` in src/lib/components/NavMenu.svelte and 14 more imports lead to no file, and may mean ones that this change reaches, so tests may be missing.
   ```
 
-  Imports of own packages of Deno are named in the same way, because nothing reads `deno.json` yet. In denoland/std, 440 test files import `@std/assert`.
-
 - **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
 
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:

@@ -1,7 +1,8 @@
 //! Which of the changed files can be compared, and why the others can't.
 
 use codemap_commits::ChangedFile;
-use codemap_db::rusqlite::{self, Connection};
+use codemap_db::{UNREAD_MANIFESTS, rusqlite};
+use codemap_modules::is_manifest;
 use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -33,23 +34,6 @@ struct Indexed {
     is_broken: bool,
 }
 
-pub(crate) fn is_manifest(path: &str) -> bool {
-    path == "package.json" || path.ends_with("/package.json")
-}
-
-/// Manifests that are indexed but that nobody could read.
-fn find_broken_manifests(db: &Connection) -> rusqlite::Result<FxHashSet<String>> {
-    let broken = rows(
-        db,
-        "SELECT path FROM files
-         WHERE (path = 'package.json' OR path GLOB '*/package.json')
-           AND path NOT IN (SELECT declared_in FROM package_entries)",
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(broken.into_iter().collect())
-}
-
 fn read_indexed(side: &Side, paths: &[&str]) -> rusqlite::Result<FxHashMap<String, Indexed>> {
     let found: Vec<(String, bool)> = rows(
         side.db,
@@ -58,8 +42,8 @@ fn read_indexed(side: &Side, paths: &[&str]) -> rusqlite::Result<FxHashMap<Strin
         [list(paths)],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let broken = if paths.iter().any(|path| is_manifest(path)) {
-        find_broken_manifests(side.db)?
+    let broken: FxHashSet<String> = if paths.iter().any(|path| is_manifest(path)) {
+        rows(side.db, UNREAD_MANIFESTS, [], |row| row.get(0))?.into_iter().collect()
     } else {
         FxHashSet::default()
     };

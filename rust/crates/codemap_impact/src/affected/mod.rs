@@ -38,7 +38,7 @@ pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_wit
 const DEFAULT_MAX_DEPTH: u32 = 50;
 
 /// These alone are tests with `test_glob_only`.
-const TEST_ENDINGS: [&str; 16] = [
+const TEST_ENDINGS: [&str; 22] = [
     ".test.ts",
     ".test.tsx",
     ".spec.ts",
@@ -47,6 +47,11 @@ const TEST_ENDINGS: [&str; 16] = [
     ".spec.js",
     ".test.jsx",
     ".spec.jsx",
+    // `deno test` looks for these.
+    "_test.ts",
+    "_test.tsx",
+    "_test.js",
+    "_test.jsx",
     ".test.mts",
     ".spec.mts",
     ".test.cts",
@@ -55,6 +60,8 @@ const TEST_ENDINGS: [&str; 16] = [
     ".spec.mjs",
     ".test.cjs",
     ".spec.cjs",
+    "_test.mts",
+    "_test.mjs",
 ];
 
 pub fn has_test_name(path: &str) -> bool {
@@ -189,7 +196,7 @@ impl TestFilter<'_> {
         let is_named = match self.glob {
             Some(glob) => glob::matches(glob, file),
             // The endings with `c` and `m` count only with `test_glob_only`.
-            None => TEST_ENDINGS[..8].iter().any(|end| file.ends_with(end)),
+            None => TEST_ENDINGS[..12].iter().any(|end| file.ends_with(end)),
         };
         Ok(is_named || has_suite()?)
     }

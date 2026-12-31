@@ -95,6 +95,12 @@ impl OwnSources {
         only_one(paths.collect())
     }
 
+    pub(crate) fn exported_by_deno(&self, package: &Manifest, subpath: &str) -> Option<String> {
+        let (entry, _) = entry_of(package.field("exports")?, subpath);
+        let path = join(&package.folder, entry?.as_str()?);
+        (is_in_folder(&package.folder, &path) && self.is_file(&path)).then_some(path)
+    }
+
     fn is_file(&self, path: &str) -> bool {
         codemap_disk::is_file(&self.root.join(path))
     }

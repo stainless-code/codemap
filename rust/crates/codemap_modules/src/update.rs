@@ -306,7 +306,7 @@ impl Modules {
         if moves.have_files_moved()
             || moves.are_packages_installed
             || moves.other_commit.is_some_and(|commit| commit.has_other_lockfile)
-            || files.iter().any(|path| name_of(path) == "package.json")
+            || files.iter().any(|path| packages::is_manifest(path))
         {
             db.execute_batch(
                 "DELETE FROM package_entries; DELETE FROM declared_packages;

@@ -3,6 +3,7 @@
 mod barrels;
 mod coverage;
 mod cycles;
+mod deno;
 mod dependents;
 mod disk_spelling;
 mod disk_state;
@@ -48,6 +49,7 @@ use codemap_text::js;
 use rusqlite::Connection;
 
 pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, most_frequent};
+pub use deno::compared_fields;
 pub use dependents::{Dependents, NamedImport, PackageDependents};
 pub use export_graph::ExportGraph;
 pub use fingerprint::{Boundary, ChurnSettings, Fingerprint, Rule, Settings};
@@ -60,7 +62,7 @@ pub use loading_links::Brought;
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
-pub use packages::imported_name;
+pub use packages::{imported_name, is_manifest};
 pub use python::{PackageOfModule, PythonModules, Target};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;

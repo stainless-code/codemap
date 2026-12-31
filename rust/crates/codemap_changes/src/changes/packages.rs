@@ -1,9 +1,9 @@
-//! Packages that a `package.json` gained or lost, and who imports them.
+//! Packages that a `package.json` or a `deno.json` gained or lost, and who imports them.
 
 use codemap_commits::ChangedFile;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::Place;
-use codemap_modules::imported_name;
+use codemap_modules::{imported_name, is_manifest};
 use codemap_project::paths::is_below;
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
@@ -12,7 +12,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::compare::Side;
-use super::files::is_manifest;
 use super::unread::{Sought, Unread};
 use super::{Problem, builtin};
 use crate::sql::{list, rows};

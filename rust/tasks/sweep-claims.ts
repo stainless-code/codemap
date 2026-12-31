@@ -26,7 +26,7 @@ const LOADED = /\b(?:require|import)\s*\(\s*["']([^"'\n]+)["']/g;
 const NOT_CODE = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$|`(?:[^`\\]|\\[\s\S])*`/gm;
 const CODE = /\.[cm]?[jt]sx?$/;
 const ENDINGS = [".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mts", ".mjs", ".cjs"];
-const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST = /(?:\.(?:test|spec)|_test)\.[cm]?[jt]sx?$/;
 
 /**
  * Looks for the opposite of what codemap claims, with a plain search in the
@@ -39,11 +39,15 @@ export class Claims {
   readonly #texts = new Map<string, string>();
   readonly #files: Set<string>;
   readonly #functions: { name: string; file: string }[];
+  /** Constants, types, enums and the like. */
+  readonly #values: { name: string; file: string }[];
   readonly #nowhere: { file: string; source: string }[];
   /** `<file> <name>` of all that the index itself links to an import. */
   readonly #linked: Map<string, string>;
   readonly #imports: Import[] = [];
   readonly #importers = new Map<string, Import[]>();
+  /** `@std/assert/equals` and the file that a `deno.json` names for it. */
+  readonly #exported = new Map<string, string>();
 
   constructor(root: string, seed: number, ask: Ask) {
     this.#ask = ask;
@@ -51,10 +55,21 @@ export class Claims {
     using db = new Database(join(root, ".codemap/index.db"));
     const all = db.query<{ path: string }, []>("SELECT path FROM files").all();
     this.#files = new Set(all.map(({ path }) => path));
+    for (const { path } of all) {
+      if (path.split("/").at(-1) === "deno.json") this.#readExports(root, path);
+    }
     this.#functions = db
       .query<{ name: string; file: string }, []>(
         `SELECT name, file_path AS file FROM symbols
          WHERE kind = 'function' AND parent_name IS NULL AND is_exported = 1
+         GROUP BY name HAVING COUNT(*) = 1 ORDER BY file_path, name`,
+      )
+      .all();
+    this.#values = db
+      .query<{ name: string; file: string }, []>(
+        `SELECT name, file_path AS file FROM symbols
+         WHERE kind IN ('const', 'let', 'var', 'type', 'interface', 'enum')
+           AND parent_name IS NULL AND is_exported = 1
          GROUP BY name HAVING COUNT(*) = 1 ORDER BY file_path, name`,
       )
       .all();
@@ -99,14 +114,30 @@ export class Claims {
       ...this.#isUnreached(),
       ...this.#isUnused(),
       ...this.#hasNoCaller(),
+      ...this.#hasNoUse(),
       ...this.#hasNoImporter(),
       ...this.#hasNoTest(),
       ...this.#isInNoCycle(),
     ];
   }
 
+  #readExports(root: string, path: string): void {
+    let config: { name?: string; exports?: string | Record<string, string> };
+    try {
+      config = JSON.parse(readFileSync(join(root, path), "utf8"));
+    } catch {
+      return;
+    }
+    const { name, exports = {} } = config;
+    if (name === undefined) return;
+    const entries = typeof exports === "string" ? { ".": exports } : exports;
+    for (const [entry, file] of Object.entries(entries)) {
+      this.#exported.set(name + entry.slice(1), join(dirname(path), file));
+    }
+  }
+
   #fileOf(from: string, source: string): string | undefined {
-    if (!source.startsWith(".")) return undefined;
+    if (!source.startsWith(".")) return this.#exported.get(source);
     const named = join(dirname(from), source.split("?")[0]!);
     const stem = named.replace(CODE, "");
     return [
@@ -223,6 +254,20 @@ export class Claims {
         ? []
         : [`impact ${name} knows of no caller, and ${found} seems to have one`];
     });
+  }
+
+  #hasNoUse(): string[] {
+    const taken = this.#values.flatMap(({ name, file }) => {
+      const found = this.#importersOf(file).find(
+        (one) => !one.isPassedOn && one.names.includes(name),
+      );
+      return found === undefined ? [] : [{ name, from: found.from }];
+    });
+    return this.#some(taken).flatMap(({ name, from }) =>
+      this.#sureAnswer(name)?.includes("no use")
+        ? [`impact ${name} knows of no use, and ${from} takes it`]
+        : [],
+    );
   }
 
   #hasNoImporter(): string[] {

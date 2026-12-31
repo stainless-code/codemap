@@ -1,13 +1,15 @@
-//! The folders of a workspace, as `package.json` and `pnpm-workspace.yaml` list them.
+//! The folders of a workspace, as `package.json`, `pnpm-workspace.yaml` and
+//! `deno.json` list them.
 
 use std::path::Path;
 
 use codemap_disk::Kind;
-use codemap_text::js;
+use codemap_text::{DENO_CONFIGS, js};
 use fast_glob::glob_match;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
 
+use crate::deno;
 use crate::json;
 use crate::paths::folder_of;
 
@@ -15,7 +17,11 @@ use crate::paths::folder_of;
 pub fn workspace_folders(root: &Path) -> Vec<String> {
     let mut folders = Vec::new();
     let mut excluded = FxHashSet::default();
-    for pattern in manifest_patterns(root).into_iter().chain(pnpm_patterns(root)) {
+    let patterns = manifest_patterns(root)
+        .into_iter()
+        .chain(pnpm_patterns(root))
+        .chain(deno::workspace_patterns(root));
+    for pattern in patterns {
         match pattern.strip_prefix('!') {
             Some(pattern) => excluded.extend(expand(root, pattern)),
             None => folders.extend(expand(root, &pattern)),
@@ -118,7 +124,7 @@ fn expand(root: &Path, pattern: &str) -> Vec<String> {
     let pattern = pattern.strip_prefix("./").unwrap_or(pattern).trim_end_matches('/');
     let base = pattern.strip_suffix("/*");
     if base.unwrap_or(pattern).contains(['*', '?', '[', '{']) {
-        return find_manifests(root, &format!("{pattern}/package.json"));
+        return find_manifests(root, pattern);
     }
     let Some(base) = base else {
         return if codemap_disk::exists(&root.join(pattern)) {
@@ -134,14 +140,20 @@ fn expand(root: &Path, pattern: &str) -> Vec<String> {
         .collect()
 }
 
-/// Follows no link, except for the folder in which the pattern starts.
+/// The folders that a pattern means and that have a manifest. Follows no link,
+/// except for the folder in which the pattern starts.
 fn find_manifests(root: &Path, pattern: &str) -> Vec<String> {
+    let names = std::iter::once("package.json").chain(DENO_CONFIGS);
+    let files: Vec<_> = names.map(|name| (name, format!("{pattern}/{name}"))).collect();
+    let is_meant = |name: &str, path: &str| {
+        files.iter().any(|(file, pattern)| *file == name && glob_match(pattern, path))
+    };
     let is_plain = |part: &&str| !part.contains(['*', '?', '[', '{', '(', '!', '\\']);
     let start = pattern.split('/').take_while(is_plain).collect::<Vec<_>>().join("/");
     let deepest = if pattern.contains("**") || pattern.contains('{') {
         usize::MAX
     } else {
-        pattern.split('/').count()
+        pattern.split('/').count() + 1
     };
     let mut found = Vec::new();
     let mut open = vec![start];
@@ -152,7 +164,7 @@ fn find_manifests(root: &Path, pattern: &str) -> Vec<String> {
                 if name != "node_modules" && path.split('/').count() < deepest {
                     open.push(path);
                 }
-            } else if kind != Kind::Link && name == "package.json" && glob_match(pattern, &path) {
+            } else if kind != Kind::Link && is_meant(&name, &path) {
                 found.push(folder_of(&path).to_owned());
             }
         }

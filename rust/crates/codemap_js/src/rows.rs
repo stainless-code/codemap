@@ -115,6 +115,7 @@ texts!(TestKind {
 
 texts!(Framework {
     BunTest = "bun-test",
+    Deno = "deno",
     Jest = "jest",
     Mocha = "mocha",
     NodeTest = "node-test",
