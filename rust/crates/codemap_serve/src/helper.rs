@@ -201,6 +201,7 @@ impl Helper {
                 .wait_timeout(state, LOOK)
                 .map_or_else(|poisoned| poisoned.into_inner().0, |(state, _)| state);
         }
+        drop(state);
     }
 
     fn start(&self, state: &mut State, work: Work, turn: runs::Run) -> Result<(), Failure> {

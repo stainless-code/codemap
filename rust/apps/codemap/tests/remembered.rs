@@ -61,7 +61,7 @@ impl World {
     /// From now on, every start of Git is a byte in the file that this gives.
     fn count_git(&mut self) -> PathBuf {
         let (path, starts) = (env::var("PATH").unwrap(), self.at("starts"));
-        let count = format!("echo >> '{}'", starts.display());
+        let count = format!("echo \"$*\" >> '{}'", starts.display());
         self.write("tools/git", &format!("#!/bin/sh\n{count}\nPATH='{path}' exec git \"$@\"\n"));
         fs::set_permissions(self.at("tools/git"), Permissions::from_mode(0o755)).unwrap();
         self.variables.push(("PATH", format!("{}:{path}", self.at("tools").display())));
@@ -234,9 +234,12 @@ fn settings_in_the_null_device_never_change() {
     }
 }
 
-/// How often `work` starts Git.
-fn starts_during(starts: &Path, work: impl FnOnce()) -> usize {
-    let count = || fs::read(starts).map_or(0, |starts| starts.len());
+/// How often `work` asks Git for all files.
+fn looks_during(starts: &Path, work: impl FnOnce()) -> usize {
+    let count = || {
+        let starts = fs::read_to_string(starts).unwrap_or_default();
+        starts.split('\n').filter(|start| start.starts_with("ls-files ")).count()
+    };
     // What was written before is old then.
     thread::sleep(Duration::from_millis(30));
     let before = count();
@@ -257,9 +260,9 @@ fn after_an_edit_a_server_looks_as_often_as_a_command() {
         thread::sleep(Duration::from_millis(30));
     }
     world.write("app/src/a.ts", "export const other = 1;\n");
-    let of_server = starts_during(&starts, || drop(server.files()));
+    let of_server = looks_during(&starts, || drop(server.files()));
     world.write("app/src/a.ts", "export const another = 1;\n");
-    let of_command = starts_during(&starts, || drop(world.files()));
+    let of_command = looks_during(&starts, || drop(world.files()));
     assert!(of_command > 0);
     assert!(of_server <= of_command, "{of_server}, but {of_command} for a command");
 }
@@ -276,9 +279,9 @@ fn a_file_that_was_written_as_it_was_starts_one_run() {
         thread::sleep(Duration::from_millis(30));
     }
     world.write(TWO[0].0, TWO[0].1);
-    assert!(starts_during(&starts, || drop(server.files())) > 0);
-    assert!(starts_during(&starts, || drop(server.files())) > 0);
-    assert_eq!(starts_during(&starts, || drop(server.files())), 0);
+    assert!(looks_during(&starts, || drop(server.files())) > 0);
+    assert!(looks_during(&starts, || drop(server.files())) > 0);
+    assert_eq!(looks_during(&starts, || drop(server.files())), 0);
 }
 
 #[test]
@@ -288,9 +291,9 @@ fn questions_at_the_same_time_look_once() {
     world.files();
     let starts = world.count_git();
     let mut server = world.serve();
-    let of_one = starts_during(&starts, || drop(server.files()));
+    let of_one = looks_during(&starts, || drop(server.files()));
     let mut server = world.serve();
-    let of_six = starts_during(&starts, || {
+    let of_six = looks_during(&starts, || {
         (0..6).for_each(|_| server.ask());
         let answers: Vec<String> = (0..6).map(|_| server.answer()).collect();
         assert!(answers.iter().all(|answer| *answer == answers[0]));

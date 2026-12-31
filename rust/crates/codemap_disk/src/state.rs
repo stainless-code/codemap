@@ -270,6 +270,9 @@ mod tests {
     #[test]
     fn every_change_is_noticed() {
         let project = Project::new();
+        let remembered = project.remembered();
+        project.write("in/a", "4");
+        assert_eq!(remembered.changed(), [project.at("in/a")]);
         let at = |path| project.at(path);
         let changes: [(&str, &dyn Fn()); 13] = [
             ("another content", &|| project.write("in/a", "2")),
@@ -304,9 +307,6 @@ mod tests {
             change();
             assert!(!remembered.is_same(), "{name}");
         }
-        let remembered = project.remembered();
-        project.write("in/a", "4");
-        assert_eq!(remembered.changed(), [project.at("in/a")]);
     }
 
     #[test]

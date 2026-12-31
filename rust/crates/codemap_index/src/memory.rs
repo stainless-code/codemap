@@ -194,6 +194,7 @@ impl Memory {
             };
             let moment = Some(Arc::new(moment));
             last.moment.clone_from(&moment);
+            drop(last);
             return Ok(Some(current((db, commit), moment)));
         }
         Ok(Some(current((db, commit), None)))
