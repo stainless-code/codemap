@@ -1,0 +1,44 @@
+{
+  "resolution_coverage": {"total":14,"resolved":9,"external":0,"not_indexed":0,"unresolved":5,"unresolved_ratio":0.357,"top_unresolved":[{"specifier":"#lib","count":1},{"specifier":"#meta","count":1},{"specifier":"#none","count":1},{"specifier":"#two","count":1},{"specifier":"#unknown","count":1}],"top_not_indexed":[]},
+  "import_folders": [
+    "dist",
+    "src",
+    ".",
+    "src/runtime/internal",
+    "src/runtime/internal/deep",
+    "src/lib/dist",
+    "code"
+  ],
+  "imports": [
+    [1,"inner/b.ts","#meta","import",0,null],
+    [2,"src/a.ts","#meta","import",0,"src/_meta.ts"],
+    [3,"src/a.ts","#run/task","import",0,"src/runtime/internal/task.ts"],
+    [4,"src/a.ts","#run/deep/hooks","import",0,"src/runtime/internal/deep/hooks.ts"],
+    [5,"src/a.ts","#run/task","import",1,"src/runtime/internal/task.ts"],
+    [6,"src/a.ts","#typed/part","import",0,"src/part.ts"],
+    [7,"src/a.ts","#own","import",0,"src/own.ts"],
+    [8,"src/a.ts","#lib","import",0,null],
+    [9,"src/a.ts","#none","import",0,null],
+    [10,"src/a.ts","#two","import",0,null],
+    [11,"src/a.ts","#kept","import",0,"src/kept.ts"],
+    [12,"src/a.ts","#out/given","import",0,"code/given.ts"],
+    [13,"src/a.ts","#unknown","import",0,null],
+    [14,"src/a.ts","#typed/part","require",0,"src/part.ts"]
+  ],
+  "exports": [
+    [1,"src/a.ts","*",1,0,"#run/task",null,"src/runtime/internal/task.ts"]
+  ],
+  "dynamic_imports": [
+    [1,"src/a.ts","literal","#meta","src/_meta.ts"]
+  ],
+  "dependencies": [
+    ["src/a.ts","code/given.ts","static"],
+    ["src/a.ts","src/_meta.ts","static"],
+    ["src/a.ts","src/kept.ts","static"],
+    ["src/a.ts","src/own.ts","static"],
+    ["src/a.ts","src/part.ts","static"],
+    ["src/a.ts","src/runtime/internal/deep/hooks.ts","static"],
+    ["src/a.ts","src/runtime/internal/task.ts","static"]
+  ],
+  "re_export_chains": []
+}

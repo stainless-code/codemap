@@ -288,3 +288,19 @@ fn a_test_is_known_by_its_name_alone() {
         assert!(answer.out.contains(&format!("{name}\t")), "{name}: {}", answer.out);
     }
 }
+
+/// The members of a `type` are no symbols, and somebody asks for them all the same.
+#[test]
+fn a_member_of_a_type_is_known() {
+    let (_folder, root) = project();
+    let types = "export type Shape = {\n  width?: number;\n};\n";
+    fs::write(root.join("types.ts"), types).unwrap();
+    let show = codemap(&root, &["show", "Shape.width"]);
+    let expected = "`Shape.width` is a member of the type in types.ts:2: `width: number`. Show the whole type with the name `Shape`.\n";
+    assert!(show.err.ends_with(expected), "{}", show.err);
+    let trace = codemap(&root, &["trace", "--from", "Shape.width", "--to", "Shape"]);
+    let expected = "is a member of the type in types.ts:2, which has no callers";
+    assert!((trace.err + &trace.out).contains(expected));
+    let impact = codemap(&root, &["impact", "Shape.width"]);
+    assert!(impact.out.starts_with("`Shape.width` is a member of a type"), "{}", impact.out);
+}

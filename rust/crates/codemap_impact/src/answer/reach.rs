@@ -208,6 +208,7 @@ impl Reach<'_> {
             PropertyKind::Setter => "setter",
             PropertyKind::GetterAndSetter => "getter and a setter",
             PropertyKind::EnumMember => "member of an enum",
+            PropertyKind::TypeMember => "member of a type",
         };
         let private = if target.is_private { "private " } else { "" };
         let what = format!("`{}` is a {private}{kind}", self.name());

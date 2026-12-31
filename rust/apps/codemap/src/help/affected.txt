@@ -53,8 +53,11 @@ Flags:
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
                         could not be read, or when nobody knows what an updated
-                        package reaches, else "exhausted". package_updates has
-                        the packages, their versions and who imports them.
+                        package reaches, "unfollowed" when only the files in
+                        unfollowed_files are open, because codemap doesn't
+                        follow who uses them, else "exhausted".
+                        package_updates has the packages, their versions and
+                        who imports them.
   --help, -h            Show this help.
 
 Examples:
