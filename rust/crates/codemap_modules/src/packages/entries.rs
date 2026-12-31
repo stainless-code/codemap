@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::ManifestFile;
 use crate::json::texts;
+use crate::own_source::FORMAT_FOLDERS;
 use crate::paths::{folder_of, join, normalize};
 
 const EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -72,6 +73,11 @@ fn sources_of<'a>(
     if let Some(rest) = BUILD_FOLDERS.iter().find_map(|build| relative.strip_prefix(build)) {
         candidates.push(format!("src/{rest}"));
         candidates.push(rest.to_owned());
+        if let Some((_, rest)) =
+            rest.split_once('/').filter(|(format, _)| FORMAT_FOLDERS.contains(format))
+        {
+            candidates.push(format!("src/{rest}"));
+        }
     }
     if relative.contains('*') {
         let patterns: Vec<String> =

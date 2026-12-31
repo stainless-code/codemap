@@ -17,7 +17,8 @@ const JAVASCRIPT: [&str; 4] = [".js", ".jsx", ".mjs", ".cjs"];
 /// The longer ones first.
 const COMPILED: [&str; 9] =
     [".d.ts", ".d.mts", ".d.cts", ".js", ".cjs", ".mjs", ".jsx", ".cjsx", ".mjsx"];
-const FORMAT_FOLDERS: [&str; 11] =
+/// What a build writes once for each kind of reader: `dist/esm`, `build/modern`.
+pub(crate) const FORMAT_FOLDERS: [&str; 11] =
     ["esm", "cjs", "es", "mjs", "types", "dev", "prod", "modern", "legacy", "module", "commonjs"];
 
 type Files = Rc<[String]>;

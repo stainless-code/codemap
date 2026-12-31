@@ -12,5 +12,20 @@
     ["apps/web/a.ts","packages/query/src/index.ts","static"],
     ["apps/web/a.ts","packages/query/src/split.node.ts","static"],
     ["apps/web/a.ts","packages/query/src/tools.ts","static"]
+  ],
+  "package_entries": [
+    ["apps/web/package.json","web",0,"package",null,null],
+    ["package.json",null,1,"package",null,null],
+    ["packages/named/package.json","@w/named",0,"export",".","packages/named/code/main.ts"],
+    ["packages/named/package.json","@w/named",0,"export","./both","packages/named/code/a.ts"],
+    ["packages/named/package.json","@w/named",0,"export","./both","packages/named/code/b.ts"],
+    ["packages/named/package.json","@w/named",0,"package",null,null],
+    ["packages/query/package.json","@w/query",0,"export",".","packages/query/src/index.ts"],
+    ["packages/query/package.json","@w/query",0,"export",".","packages/query/src/index.ts"],
+    ["packages/query/package.json","@w/query",0,"export",".","packages/query/src/index.ts"],
+    ["packages/query/package.json","@w/query",0,"export","./split","packages/query/src/split.browser.ts"],
+    ["packages/query/package.json","@w/query",0,"export","./split","packages/query/src/split.node.ts"],
+    ["packages/query/package.json","@w/query",0,"export","./tools","packages/query/src/tools.ts"],
+    ["packages/query/package.json","@w/query",0,"package",null,null]
   ]
 }
