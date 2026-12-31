@@ -148,7 +148,7 @@ pub(super) fn npm_copies(manifests: &[ProjectManifest]) -> Vec<NpmCopy<'_>> {
             declared.flat_map(Map::iter).map(|(name, range)| (name.as_str(), range)).collect();
         for (name, range) in declared {
             let mut own = versions.get(name).into_iter().flatten();
-            if own.any(|version| !links_own_package(Some(range), *version)) {
+            if own.any(|version| !links_own_package(name, Some(range), *version)) {
                 copies.push((folder.as_str(), name));
             }
         }

@@ -10,6 +10,7 @@ use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use crate::Modules;
+use crate::framework_names;
 use crate::json::{self, Object};
 use crate::memo::Memo;
 use crate::paths::{extension, folder_of, folders_up_from, inside, join};
@@ -139,6 +140,11 @@ impl GonePaths<'_> {
         let aliased =
             in_project(mapped.into_iter().find(|paths| !paths.is_empty()).unwrap_or_default());
 
+        let named =
+            framework_names::places_of(self.modules.resolver.packages(), importer, specifier);
+        if aliased.is_empty() && !named.is_empty() {
+            return explained(named);
+        }
         if specifier.starts_with('#') {
             if let Some(package) = self.private_imports(folder)
                 && let Some(imports) = &package.imports

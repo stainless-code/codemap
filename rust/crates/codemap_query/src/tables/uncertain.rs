@@ -30,6 +30,7 @@ pub(super) fn fill(
 ) -> Result<(), Problem> {
     db.execute_batch(UNCERTAIN_USES)?;
     db.execute_batch(FILES)?;
+    db.execute_batch(include_str!("loaded_files.sql"))?;
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_lost_imports(db, config)?;
     if !config.python {

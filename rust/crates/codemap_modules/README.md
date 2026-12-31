@@ -132,7 +132,11 @@ Better than the TypeScript version. None of the six projects has it, so a compar
 - **An import without an ending never leads to a stylesheet, and to JSON last,** after a folder with code: `./Widget` leads to `Widget/index.tsx`, not to `Widget.css` or `Widget.json` beside it. The TypeScript version takes both before the folder. Only `require` in JavaScript takes `Widget.json` first, as Node does.
 - **With React Native, an import reaches the files of all platforms.** If a `package.json` around the importer names `react-native`, `expo`, `metro` or `react-native-web`, `./Menu` leads to `Menu.tsx` in `resolved_path`, or to the first of `.native`, `.ios`, `.android`, `.web`, `.windows` and `.macos` if there is no plain file. The others are only in `dependencies`. `importers-of-file` and `unimported-exports` look there too. `suffixes.rs` has the list.
 - **`moduleSuffixes` of a tsconfig count,** in the order of TypeScript: for each ending all suffixes.
-- **`./View.jsx` leads to `View.tsx`,** as in TypeScript: with `"jsx": "preserve"`, that is the name of the compiled file. In the TypeScript version it leads nowhere.
+- **An ending leads to all that TypeScript allows:** `./Button.jsx` to `Button.tsx` or `Button.ts`, `./a.mjs` to `a.mts`, and each also to its `.d.ts`. The TypeScript version knows only `.js`, `.mjs` and `.cjs`.
+- **`import type` and `export type` of a relative path prefer `helper.d.ts` to `helper.js`.** Any other import leads to the `.js`, which is what runs. The names that only the `.d.ts` has are found in `codemap_names`.
+- **`$lib` of SvelteKit and `~/`, `@/`, `~~/`, `@@/`, `#shared/` and `#server/` of Nuxt, and `@site/` of Docusaurus have their folder without an install,** see `framework_names.rs`. Only the generated `.svelte-kit/tsconfig.json` or `.nuxt/tsconfig.json` names them, so before the first build they lead nowhere in the TypeScript version.
+- **`npm:@w/core`, `npm:@w/core@^1.0.0` and Yarn's `npm:^1.0.0` can mean the package of the workspace,** as pnpm and Yarn link it. There, none of them does.
+- **A build folder for one format, such as `build/modern/` or `dist/esm/`, stands for `src/`,** see `FORMAT_FOLDERS` in `own_source.rs`.
 - **`import type` from an own package leads to a declaration that somebody wrote,** if `types` names one. The source behind the build may lack these types. Every other import leads to the source.
 - `import_folders` lists the `@scopes` of a folder in alphabetical order, as Node does. Bun takes them as the disk has them.
 

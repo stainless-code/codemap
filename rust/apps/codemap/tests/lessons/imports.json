@@ -125,5 +125,41 @@
         "is": []
       }
     ]
+  },
+  {
+    "name": "a .d.ts beside a .js has the types, and its other exports are in use with those of the .js",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\", \"main\": \"src/index.ts\"}",
+      "src/index.ts": "import { greet, type Greeting } from \"./greet.js\";\nconst text: Greeting = greet();\nconsole.log(text);\n",
+      "src/greet.js": "export function greet() {}\nexport function lost() {}\n",
+      "src/greet.d.ts": "export type Greeting = string;\nexport declare function greet(): Greeting;\nexport declare function lost(): Greeting;\nexport type Lost = string;\n"
+    },
+    "asks": [
+      {
+        "recipe": "find-symbol-references",
+        "params": "name=Greeting,file_path=src/greet.d.ts",
+        "columns": ["file_path", "line_start"],
+        "is": [
+          "src/greet.d.ts 2",
+          "src/greet.d.ts 3",
+          "src/index.ts 1",
+          "src/index.ts 2"
+        ]
+      },
+      {
+        "recipe": "unimported-exports",
+        "columns": ["file_path", "name", "used", "why"],
+        "is": [
+          "src/greet.d.ts Lost no no_use_found",
+          "src/greet.d.ts lost no no_use_found",
+          "src/greet.js lost no no_use_found"
+        ]
+      },
+      {
+        "recipe": "exported-functions-without-callers",
+        "columns": ["file_path", "name", "why"],
+        "is": ["src/greet.js lost no_use_found"]
+      }
+    ]
   }
 ]
