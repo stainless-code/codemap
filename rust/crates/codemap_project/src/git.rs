@@ -378,29 +378,39 @@ pub fn changed_between(folder: &Path, from: &str, to: &str) -> Option<Vec<String
 }
 
 /// Those of these paths that a rule of Git ignores, also if they aren't there yet
-/// or if Git tracks them all the same.
-pub fn ignored(root: &Path, paths: &[&str]) -> Vec<String> {
+/// or if Git tracks them all the same. Each with the file that has the rule, if
+/// that is below `root`, which is a real path.
+pub fn ignored(root: &Path, paths: &[&str]) -> FxHashMap<String, Option<String>> {
     ask_what_is_ignored(root, paths).unwrap_or_default()
 }
 
-fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<Vec<String>> {
+fn ask_what_is_ignored(root: &Path, paths: &[&str]) -> Option<FxHashMap<String, Option<String>>> {
     if !may_have_repository(root) {
         return None;
     }
+    let top = find_top(root).map(|top| paths::canonical(&top));
     let mut git = command(root);
-    let git = git.args(["check-ignore", "--no-index", "-z", "--stdin"]);
+    let git = git.args(["check-ignore", "--no-index", "-v", "-z", "--stdin"]);
     let git = git.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut started = git.spawn().ok()?;
     let mut stdin = started.stdin.take()?;
-    let paths = paths.join("\0");
+    let input = paths.join("\0");
     // Git answers while it still reads.
     let output = thread::scope(|scope| {
-        scope.spawn(move || drop(stdin.write_all(paths.as_bytes())));
+        scope.spawn(move || drop(stdin.write_all(input.as_bytes())));
         started.wait_with_output()
     });
-    let output = output.ok()?.stdout;
-    let paths = output.split(|byte| *byte == 0).filter(|path| !path.is_empty());
-    Some(paths.map(|path| String::from_utf8_lossy(path).into_owned()).collect())
+    let output = String::from_utf8_lossy(&output.ok()?.stdout).into_owned();
+    let parts: Vec<&str> = output.split('\0').collect();
+    let below = |file: &str| {
+        let file =
+            top.as_ref()?.join(file).strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/");
+        Some(file)
+    };
+    // The file with the rule, its line, the rule and the path. `!` takes one back.
+    let (ignored, _) = parts.as_chunks();
+    let ignored = ignored.iter().filter(|[_, _, rule, _]| !rule.starts_with('!'));
+    Some(ignored.map(|[file, _, _, path]| ((*path).to_owned(), below(file))).collect())
 }
 
 /// What a file below `folder` holds in a commit, as Git has stored it.

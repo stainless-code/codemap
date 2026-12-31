@@ -103,17 +103,17 @@ impl Plan {
     /// Nobody would find a file there again. One that Git tracks although a rule
     /// ignores it can go to another such place.
     fn check_ignored(&mut self, root: &Path) -> Result<(), Problem> {
+        let old: Vec<&str> = self.files.iter().map(|file| &*file.from).collect();
         let new: Vec<&str> = self.files.iter().map(|file| &*file.to).collect();
-        let ignored = git::ignored(root, &new);
-        if ignored.is_empty() {
-            return Ok(());
-        }
-        let ignored: FxHashSet<&str> = ignored.iter().map(String::as_str).collect();
-        let files = self.files.iter().filter(|file| ignored.contains(&*file.to));
-        let files: Vec<&MovedFile> = files.collect();
-        let old: Vec<&str> = files.iter().map(|file| &*file.from).collect();
-        let before = git::ignored(root, &old);
-        if let Some(file) = files.iter().find(|file| !before.contains(&file.from)) {
+        let (before, after) = (git::ignored(root, &old), git::ignored(root, &new));
+        let moved: FxHashSet<&str> = old.into_iter().collect();
+        // A `.gitignore` in the folder says the same at its new place.
+        let is_ignored = |file: &&MovedFile| {
+            let rule = before.get(&file.from).and_then(Option::as_deref);
+            after.contains_key(&file.to) || rule.is_some_and(|rule| moved.contains(rule))
+        };
+        let files: Vec<&MovedFile> = self.files.iter().filter(is_ignored).collect();
+        if let Some(file) = files.iter().find(|file| !before.contains_key(&file.from)) {
             return refuse(format!("Git ignores {}, so the file would be lost there.", file.to));
         }
         self.named.extend(files.into_iter().map(|file| LeftAlone {

@@ -767,6 +767,14 @@ fn a_folder_that_has_no_place_does_not_move() {
     // Without this, Git and the index don't know it at its new place.
     git(&kept.project, &["add", "--force", "src/built/x.ts"]);
     let project = kept.project.check_move("src/built/x.ts", "built/x.ts").project;
+    // The rule moves along.
+    project.write("app/.gitignore", "public/*\n!public/b.ts\n");
+    project.write("app/public/a.ts", "export {};\n");
+    project.write("app/public/b.ts", "export {};\n");
+    git(&project, &["add", "--force", "app"]);
+    let moved = project.check_move("app", "web");
+    assert_eq!(moved.left_alone(), ["web/public/a.ts:1 a.ts"]);
+    let project = moved.project;
     // Every file has a free place beside those that are there.
     let merged = project.check_move("src/new/c.ts", "src/old/c.ts").project;
     let merged = merged.check_move("src/old", "src/new/old").project;
