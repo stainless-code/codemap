@@ -7,7 +7,7 @@ use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
 use codemap_project::Previews;
 use codemap_text::{CloneTokens, Marker};
 
-use crate::python::PythonProject;
+use crate::projects::Projects;
 use crate::rows::{add_script, add_script_parts, add_stylesheet, add_test_suites};
 
 pub(crate) trait Language: Sync {
@@ -32,15 +32,19 @@ pub(crate) struct SourceFile<'a> {
     pub(crate) path: &'a str,
     pub(crate) source: &'a str,
     pub(crate) wants_clone_tokens: bool,
-    /// With the setting `python`. Without it, only what the file says itself.
-    pub(crate) python: Option<&'a PythonProject>,
+    /// What the other files say, for the languages that the config asks for.
+    pub(crate) projects: &'a Projects,
     /// Adds its row in `files`, which has to be the first one.
     pub(crate) add_to: &'a dyn Fn(&mut Rows, HasSideEffects) -> Cell,
 }
 
 impl SourceFile<'_> {
     fn modules(&self) -> impl codemap_python::Modules {
-        self.python.map(|project| project.seen_from(self.path))
+        self.projects.python.as_ref().map(|project| project.seen_from(self.path))
+    }
+
+    fn packages(&self) -> impl codemap_go::Packages {
+        self.projects.go.as_ref().map(|project| project.seen_from(self.path))
     }
 }
 
@@ -213,25 +217,13 @@ impl Language for Go {
     }
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
-        (file.add_to)(rows, false);
-        codemap_go::extract(
-            file.source,
-            file.path,
-            rows,
-            file.wants_clone_tokens,
-            &codemap_go::NoPackages,
-        )
-        .into()
+        let SourceFile { source, path, wants_clone_tokens, add_to, .. } = *file;
+        codemap_go::extract(source, path, rows, add_to, wants_clone_tokens, &file.packages()).into()
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
-        codemap_go::add_imports_and_tests(
-            file.source,
-            file.path,
-            rows,
-            place,
-            &codemap_go::NoPackages,
-        );
+        let SourceFile { source, path, .. } = file;
+        codemap_go::add_imports_and_tests(source, path, rows, place, &file.packages());
     }
 }
 

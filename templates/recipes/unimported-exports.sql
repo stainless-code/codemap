@@ -288,6 +288,8 @@ unimported AS (
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
     AND e.file_path NOT IN (SELECT path FROM structure_only_files)
+    -- Of Go, nobody has compared this list yet.
+    AND e.file_path NOT GLOB '*.go'
     AND e.file_path NOT IN (SELECT path FROM ignored_files)
     AND s.id IS NULL
     AND substr(e.file_path, 1, length(p.path_prefix)) = p.path_prefix

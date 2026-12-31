@@ -195,6 +195,46 @@ fn a_new_name_of_a_barrel_that_calls_it_through_another_file() {
     come_and_go(&[("use.ts", barrel), ("api.ts", api)], ["lib.ts", LIB, WITH_MORE]);
 }
 
+/// `protoc` writes such pairs. What a stub has isn't in the module itself.
+#[test]
+fn a_new_name_in_the_stub_beside_a_module() {
+    let module = ("lib.py", "def __getattr__(name):\n    pass\n");
+    let user = ("use.py", "from lib import run\nrun()\n");
+    let [without, with] = ["def other(): ...\n", "def run(): ...\n"];
+    come_and_go(&[module, user], ["lib.pyi", without, with]);
+}
+
+/// `widgets` is a package from elsewhere, until something shows that the project has
+/// a folder of that name. The import leads to no file in both cases.
+#[test]
+fn a_name_that_becomes_a_folder_of_the_project() {
+    let on_path =
+        "import os, sys\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), 'lib'))\n";
+    let use_it = "def later():\n    import widgets.parts\n    widgets.parts.Box()\n";
+    let cases = [
+        // Without it, `shop` is a folder of scripts, and each looks beside itself.
+        ("shop/widgets/__init__.py", "shop/run.py", ["shop/__init__.py", ""], false),
+        ("tests/lib/widgets/__init__.py", "tests/run.py", ["tests/conftest.py", on_path], true),
+    ];
+    for (folder, user, [decides, text], is_own) in cases {
+        let project = Project::empty();
+        project.write(folder, "");
+        project.write(user, use_it);
+        project.run(Way::Update);
+        for is_there in [true, false, true] {
+            if is_there {
+                project.write(decides, text);
+            } else {
+                project.remove(decides);
+            }
+            project.run(Way::Update);
+            project.assert_is_like_new(&format!("{decides}: {is_there}"));
+            let kind: String = project.ask("SELECT callee_resolution_kind FROM calls");
+            assert_eq!(kind == "unresolved", is_there == is_own, "{decides}: {is_there}");
+        }
+    }
+}
+
 /// The import leads to the `.py`, and the name stands in the `.pyi`.
 #[test]
 fn a_stub_comes_and_goes_beside_a_module() {

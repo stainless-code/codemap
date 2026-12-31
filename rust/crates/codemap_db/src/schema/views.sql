@@ -13,5 +13,5 @@ CREATE TEMP VIEW IF NOT EXISTS calls AS
 CREATE TEMP VIEW IF NOT EXISTS "references" AS
   SELECT "references".id, path AS file_path, name, line_start, column_start, column_end,
     kind, scope_local_id, is_write, is_optional_member, is_shorthand,
-    unindexed_scope_local_id, is_qualifier, taken_members
+    unindexed_scope_local_id, is_qualifier, taken_members, receiver_type
   FROM main."references" LEFT JOIN main.file_numbers ON file_numbers.id = file;

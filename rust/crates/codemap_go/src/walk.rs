@@ -14,7 +14,7 @@ use crate::complexity::{Complexity, changes_in, is_logic, logic_of};
 use crate::imports::Packages;
 use crate::names::Package;
 use crate::parse::Places;
-use crate::values::Way;
+use crate::values::{Way, element_behind, key_behind};
 
 /// The file, a function, or a function in another one that has a name.
 pub(crate) struct Around {
@@ -41,10 +41,13 @@ pub(crate) struct OpenFunction<'a> {
 pub(crate) enum Local {
     /// With the way to what it holds, if somebody knows it.
     Variable(Way),
-    /// A function or a type, so a symbol.
-    Declared,
+    /// It has a symbol. The way is its type.
+    Function(Way),
+    /// With what it is made of. Nothing for a while, until that is known.
+    Type(Way),
 }
 
+#[expect(clippy::struct_excessive_bools, reason = "each is a state of its own")]
 pub(crate) struct Walk<'a> {
     pub(crate) source: &'a str,
     pub(crate) lines: &'a Lines,
@@ -63,11 +66,15 @@ pub(crate) struct Walk<'a> {
     /// it writes them.
     pub(crate) taken: Vec<(usize, &'a str, &'a str)>,
     pub(crate) used: FxHashSet<(usize, &'a str)>,
+    /// Names of the own package that the file uses.
+    pub(crate) own_names: FxHashSet<&'a str>,
     pub(crate) project: &'a dyn Packages,
     /// Where only a type can stand.
     pub(crate) is_type: bool,
     /// Left of a `=`
     pub(crate) is_write: bool,
+    /// Something of the next expression is taken or called.
+    pub(crate) goes_on: bool,
     /// Go runs tests only in these.
     pub(crate) is_test_file: bool,
 }
@@ -93,9 +100,11 @@ impl<'a> Walk<'a> {
             packages: FxHashMap::default(),
             taken: Vec::new(),
             used: FxHashSet::default(),
+            own_names: FxHashSet::default(),
             project,
             is_type: false,
             is_write: false,
+            goes_on: false,
             is_test_file: path.ends_with("_test.go"),
         };
         walk.push("module", None, None, (1, lines.count()));
@@ -122,7 +131,10 @@ impl<'a> Walk<'a> {
             }
         }
         self.add_imported_names();
+        self.split_imports();
+        self.add_dependencies(&file.pkg_name.name);
         self.add_exports();
+        self.add_embedded_files();
         self.facts
     }
 
@@ -392,13 +404,10 @@ impl<'a> Walk<'a> {
         self.block(|walk| {
             let is_new = one.op.as_ref().is_some_and(|(_, op)| *op == Operator::Define);
             let all = walk.way_to(&one.expr);
-            for (target, part) in one
-                .key
-                .iter()
-                .map(|key| (key, "{}"))
-                .chain(one.value.iter().map(|value| (value, "[]")))
-            {
-                let way = all.as_ref().map(|all| format!("{all}{part}").into());
+            let key = one.key.iter().map(|key| (key, key_behind as fn(String) -> String));
+            let value = one.value.iter().map(|value| (value, element_behind as _));
+            for (target, part) in key.chain(value) {
+                let way = all.as_ref().map(|all| part(all.as_ref().to_owned()).into());
                 walk.assign_to(target, is_new, way);
             }
             walk.body(&one.body);
@@ -470,6 +479,7 @@ impl<'a> Walk<'a> {
             }
             Expression::Selector(selector) => {
                 let first = self.facts.references.len();
+                self.goes_on = true;
                 self.expression(target);
                 // Behind all that stands in front of it.
                 if let Some(last) = self.facts.references[first..].last_mut() {
@@ -501,13 +511,14 @@ impl<'a> Walk<'a> {
 
     /// Types are expressions too.
     pub(crate) fn expression(&mut self, expression: &Expression) {
+        let goes_on = std::mem::take(&mut self.goes_on);
         match expression {
             Expression::Ident(name) => self.name(name),
             Expression::BasicLit(_) => {}
             Expression::Call(call) => self.call(call),
             Expression::FuncLit(function) => self.unnamed_literal(function),
             Expression::Operation(operation) => self.operation(operation, false),
-            Expression::Selector(selector) => self.selector(selector),
+            Expression::Selector(selector) => self.selector(selector, goes_on),
             Expression::Index(index) => {
                 self.expression(&index.left);
                 self.expression(&index.index);
@@ -535,7 +546,10 @@ impl<'a> Walk<'a> {
             Expression::Ellipsis(dots) => self.expressions(dots.elt.as_deref()),
             Expression::Range(range) => self.expression(&range.right),
             Expression::Star(star) => self.expression(&star.right),
-            Expression::Paren(inner) => self.expression(&inner.expr),
+            Expression::Paren(inner) => {
+                self.goes_on = goes_on;
+                self.expression(&inner.expr);
+            }
             Expression::List(list) => self.expressions(list),
             Expression::TypeMap(map) => {
                 self.typ(&map.key);

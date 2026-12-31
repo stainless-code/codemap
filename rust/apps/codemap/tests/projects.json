@@ -2574,11 +2574,11 @@
         },
         {
           "table": "references",
-          "row": "[1,\".codemap/config.js\",\"exports\",1,7,14,\"member\",0,1,0,0,null,0,null]"
+          "row": "[1,\".codemap/config.js\",\"exports\",1,7,14,\"member\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\".codemap/config.js\",\"module\",1,0,6,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\".codemap/config.js\",\"module\",1,0,6,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -3706,439 +3706,439 @@
         },
         {
           "table": "references",
-          "row": "[1,\"packages/app/src/legacy.cjs\",\"start\",1,8,13,\"member\",0,1,0,0,null,0,null]"
+          "row": "[1,\"packages/app/src/legacy.cjs\",\"start\",1,8,13,\"member\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"packages/app/src/main.ts\",\"size\",1,15,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[10,\"packages/app/src/main.ts\",\"size\",1,15,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[100,\"packages/core/src/shapes.ts\",\"items\",8,46,51,\"value\",3,1,0,0,null,0,null]"
+          "row": "[100,\"packages/core/src/shapes.ts\",\"items\",8,46,51,\"value\",3,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[101,\"packages/core/src/shapes.ts\",\"T\",8,53,54,\"type\",3,0,0,0,null,0,null]"
+          "row": "[101,\"packages/core/src/shapes.ts\",\"T\",8,53,54,\"type\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[102,\"packages/core/src/shapes.ts\",\"count\",8,70,75,\"member\",3,0,0,0,null,0,null]"
+          "row": "[102,\"packages/core/src/shapes.ts\",\"count\",8,70,75,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[103,\"packages/core/src/shapes.ts\",\"count\",8,70,75,\"member\",3,1,0,0,null,0,null]"
+          "row": "[103,\"packages/core/src/shapes.ts\",\"count\",8,70,75,\"member\",3,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[104,\"packages/core/src/shapes.ts\",\"Base\",8,65,69,\"value\",3,0,0,0,null,0,null]"
+          "row": "[104,\"packages/core/src/shapes.ts\",\"Base\",8,65,69,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[105,\"packages/core/src/shapes.ts\",\"area\",9,22,26,\"value\",4,0,0,0,null,0,null]"
+          "row": "[105,\"packages/core/src/shapes.ts\",\"area\",9,22,26,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[106,\"packages/core/src/shapes.ts\",\"by\",10,17,19,\"value\",2,0,0,0,2,0,null]"
+          "row": "[106,\"packages/core/src/shapes.ts\",\"by\",10,17,19,\"value\",2,0,0,0,2,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[107,\"packages/core/src/shapes.ts\",\"Shape\",10,30,35,\"type\",2,0,0,0,null,0,null]"
+          "row": "[107,\"packages/core/src/shapes.ts\",\"Shape\",10,30,35,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[108,\"packages/core/src/shapes.ts\",\"Round\",12,19,24,\"value\",0,0,0,0,0,0,null]"
+          "row": "[108,\"packages/core/src/shapes.ts\",\"Round\",12,19,24,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[109,\"packages/core/src/shapes.ts\",\"Square\",12,26,32,\"value\",0,0,0,0,0,0,null]"
+          "row": "[109,\"packages/core/src/shapes.ts\",\"Square\",12,26,32,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"packages/app/src/main.ts\",\"Shape\",1,26,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[11,\"packages/app/src/main.ts\",\"Shape\",1,26,31,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"packages/app/src/main.ts\",\"extra\",2,7,12,\"value\",0,0,0,0,null,0,null]"
+          "row": "[12,\"packages/app/src/main.ts\",\"extra\",2,7,12,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"packages/app/src/main.ts\",\"tools\",3,12,17,\"value\",0,0,0,0,null,0,null]"
+          "row": "[13,\"packages/app/src/main.ts\",\"tools\",3,12,17,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"packages/app/src/main.ts\",\"gone\",5,9,13,\"value\",0,0,0,0,null,0,null]"
+          "row": "[14,\"packages/app/src/main.ts\",\"gone\",5,9,13,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"packages/app/src/main.ts\",\"Base\",6,18,22,\"value\",1,0,0,0,null,0,null]"
+          "row": "[15,\"packages/app/src/main.ts\",\"Base\",6,18,22,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"packages/app/src/main.ts\",\"by\",7,8,10,\"value\",2,0,0,0,null,0,null]"
+          "row": "[16,\"packages/app/src/main.ts\",\"by\",7,8,10,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"packages/app/src/main.ts\",\"Shape\",7,21,26,\"type\",2,0,0,0,null,0,null]"
+          "row": "[17,\"packages/app/src/main.ts\",\"Shape\",7,21,26,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"packages/app/src/main.ts\",\"Box\",7,40,43,\"value\",2,0,0,0,null,0,null]"
+          "row": "[18,\"packages/app/src/main.ts\",\"Box\",7,40,43,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"packages/app/src/main.ts\",\"width\",7,49,54,\"member\",2,0,0,0,null,0,null]"
+          "row": "[19,\"packages/app/src/main.ts\",\"width\",7,49,54,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"packages/app/src/legacy.cjs\",\"exports\",1,0,7,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"packages/app/src/legacy.cjs\",\"exports\",1,0,7,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"packages/app/src/main.ts\",\"by\",7,57,59,\"value\",2,0,0,0,null,0,null]"
+          "row": "[20,\"packages/app/src/main.ts\",\"by\",7,57,59,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"packages/app/src/main.ts\",\"box\",9,6,9,\"value\",0,1,0,0,null,0,null]"
+          "row": "[21,\"packages/app/src/main.ts\",\"box\",9,6,9,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"packages/app/src/main.ts\",\"Box\",9,16,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[22,\"packages/app/src/main.ts\",\"Box\",9,16,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"packages/app/src/main.ts\",\"log\",10,8,11,\"member\",0,0,0,0,null,0,null]"
+          "row": "[23,\"packages/app/src/main.ts\",\"log\",10,8,11,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"packages/app/src/main.ts\",\"console\",10,0,7,\"value\",0,0,0,0,null,0,null]"
+          "row": "[24,\"packages/app/src/main.ts\",\"console\",10,0,7,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"packages/app/src/main.ts\",\"size\",10,12,16,\"value\",0,0,0,0,null,0,null]"
+          "row": "[25,\"packages/app/src/main.ts\",\"size\",10,12,16,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"packages/app/src/main.ts\",\"box\",10,17,20,\"value\",0,0,0,0,null,0,null]"
+          "row": "[26,\"packages/app/src/main.ts\",\"box\",10,17,20,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[27,\"packages/app/src/main.ts\",\"extra\",10,23,28,\"value\",0,0,0,0,null,0,null]"
+          "row": "[27,\"packages/app/src/main.ts\",\"extra\",10,23,28,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[28,\"packages/app/src/main.ts\",\"run\",10,42,45,\"member\",0,0,0,0,null,0,null]"
+          "row": "[28,\"packages/app/src/main.ts\",\"run\",10,42,45,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[29,\"packages/app/src/main.ts\",\"tools\",10,36,41,\"value\",0,0,0,0,null,0,null]"
+          "row": "[29,\"packages/app/src/main.ts\",\"tools\",10,36,41,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"packages/app/src/legacy.cjs\",\"start\",1,25,30,\"value\",1,0,0,0,0,0,null]"
+          "row": "[3,\"packages/app/src/legacy.cjs\",\"start\",1,25,30,\"value\",1,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[30,\"packages/app/src/main.ts\",\"scale\",10,56,61,\"member\",3,0,0,0,null,0,null]"
+          "row": "[30,\"packages/app/src/main.ts\",\"scale\",10,56,61,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[31,\"packages/app/src/main.ts\",\"box\",10,52,55,\"value\",3,0,0,0,null,0,null]"
+          "row": "[31,\"packages/app/src/main.ts\",\"box\",10,52,55,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[32,\"packages/app/src/main.ts\",\"gone\",10,67,71,\"value\",0,0,0,0,null,0,null]"
+          "row": "[32,\"packages/app/src/main.ts\",\"gone\",10,67,71,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[33,\"packages/app/src/main.ts\",\"later\",11,13,18,\"value\",0,1,0,0,null,0,null]"
+          "row": "[33,\"packages/app/src/main.ts\",\"later\",11,13,18,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[34,\"packages/app/src/main.ts\",\"legacy\",12,6,12,\"value\",0,1,0,0,null,0,null]"
+          "row": "[34,\"packages/app/src/main.ts\",\"legacy\",12,6,12,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[35,\"packages/app/src/main.ts\",\"require\",12,15,22,\"value\",0,0,0,0,null,0,null]"
+          "row": "[35,\"packages/app/src/main.ts\",\"require\",12,15,22,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[36,\"packages/app/src/main.ts\",\"start\",13,7,12,\"member\",0,0,0,0,null,0,null]"
+          "row": "[36,\"packages/app/src/main.ts\",\"start\",13,7,12,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[37,\"packages/app/src/main.ts\",\"legacy\",13,0,6,\"value\",0,0,0,0,null,0,null]"
+          "row": "[37,\"packages/app/src/main.ts\",\"legacy\",13,0,6,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[38,\"packages/app/src/main.ts\",\"MODE\",13,25,29,\"member\",0,0,0,0,null,0,null]"
+          "row": "[38,\"packages/app/src/main.ts\",\"MODE\",13,25,29,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[39,\"packages/app/src/main.ts\",\"env\",13,21,24,\"member\",0,0,0,0,null,0,null]"
+          "row": "[39,\"packages/app/src/main.ts\",\"env\",13,21,24,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"packages/app/src/legacy.cjs\",\"mode\",1,31,35,\"value\",1,0,0,0,null,0,null]"
+          "row": "[4,\"packages/app/src/legacy.cjs\",\"mode\",1,31,35,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[40,\"packages/app/src/main.ts\",\"process\",13,13,20,\"value\",0,0,0,0,null,0,null]"
+          "row": "[40,\"packages/app/src/main.ts\",\"process\",13,13,20,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[41,\"packages/app/src/tools.test.ts\",\"describe\",1,9,17,\"value\",0,0,0,0,null,0,null]"
+          "row": "[41,\"packages/app/src/tools.test.ts\",\"describe\",1,9,17,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[42,\"packages/app/src/tools.test.ts\",\"expect\",1,19,25,\"value\",0,0,0,0,null,0,null]"
+          "row": "[42,\"packages/app/src/tools.test.ts\",\"expect\",1,19,25,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[43,\"packages/app/src/tools.test.ts\",\"it\",1,27,29,\"value\",0,0,0,0,null,0,null]"
+          "row": "[43,\"packages/app/src/tools.test.ts\",\"it\",1,27,29,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[44,\"packages/app/src/tools.test.ts\",\"vi\",1,31,33,\"value\",0,0,0,0,null,0,null]"
+          "row": "[44,\"packages/app/src/tools.test.ts\",\"vi\",1,31,33,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[45,\"packages/app/src/tools.test.ts\",\"run\",2,9,12,\"value\",0,0,0,0,null,0,null]"
+          "row": "[45,\"packages/app/src/tools.test.ts\",\"run\",2,9,12,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[46,\"packages/app/src/tools.test.ts\",\"describe\",3,0,8,\"value\",0,0,0,0,null,0,null]"
+          "row": "[46,\"packages/app/src/tools.test.ts\",\"describe\",3,0,8,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[47,\"packages/app/src/tools.test.ts\",\"skip\",4,5,9,\"member\",1,0,0,0,null,0,null]"
+          "row": "[47,\"packages/app/src/tools.test.ts\",\"skip\",4,5,9,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[48,\"packages/app/src/tools.test.ts\",\"it\",4,2,4,\"value\",1,0,0,0,null,0,null]"
+          "row": "[48,\"packages/app/src/tools.test.ts\",\"it\",4,2,4,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[49,\"packages/app/src/tools.test.ts\",\"toBe\",4,66,70,\"member\",2,0,0,0,null,0,null]"
+          "row": "[49,\"packages/app/src/tools.test.ts\",\"toBe\",4,66,70,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"packages/app/src/legacy.cjs\",\"mode\",1,56,60,\"value\",1,0,0,0,null,0,null]"
+          "row": "[5,\"packages/app/src/legacy.cjs\",\"mode\",1,56,60,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[50,\"packages/app/src/tools.test.ts\",\"expect\",4,33,39,\"value\",2,0,0,0,null,0,null]"
+          "row": "[50,\"packages/app/src/tools.test.ts\",\"expect\",4,33,39,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[51,\"packages/app/src/tools.test.ts\",\"run\",4,46,49,\"value\",2,0,0,0,null,0,null]"
+          "row": "[51,\"packages/app/src/tools.test.ts\",\"run\",4,46,49,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[52,\"packages/app/src/tools.test.ts\",\"each\",5,5,9,\"member\",1,0,0,0,null,0,null]"
+          "row": "[52,\"packages/app/src/tools.test.ts\",\"each\",5,5,9,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[53,\"packages/app/src/tools.test.ts\",\"it\",5,2,4,\"value\",1,0,0,0,null,0,null]"
+          "row": "[53,\"packages/app/src/tools.test.ts\",\"it\",5,2,4,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[54,\"packages/app/src/tools.test.ts\",\"n\",5,29,30,\"value\",4,0,0,0,null,0,null]"
+          "row": "[54,\"packages/app/src/tools.test.ts\",\"n\",5,29,30,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[55,\"packages/app/src/tools.test.ts\",\"fn\",5,40,42,\"member\",4,0,0,0,null,0,null]"
+          "row": "[55,\"packages/app/src/tools.test.ts\",\"fn\",5,40,42,\"member\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[56,\"packages/app/src/tools.test.ts\",\"vi\",5,37,39,\"value\",4,0,0,0,null,0,null]"
+          "row": "[56,\"packages/app/src/tools.test.ts\",\"vi\",5,37,39,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[57,\"packages/app/src/tools.ts\",\"later\",1,9,14,\"value\",0,0,0,0,null,0,null]"
+          "row": "[57,\"packages/app/src/tools.ts\",\"later\",1,9,14,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[58,\"packages/app/src/tools.ts\",\"work\",2,23,27,\"value\",1,0,0,0,null,0,null]"
+          "row": "[58,\"packages/app/src/tools.ts\",\"work\",2,23,27,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[59,\"packages/app/src/tools.ts\",\"T\",2,35,36,\"type\",1,0,0,0,null,0,null]"
+          "row": "[59,\"packages/app/src/tools.ts\",\"T\",2,35,36,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"packages/app/src/legacy.cjs\",\"stop\",2,15,19,\"member\",0,1,0,0,null,0,null]"
+          "row": "[6,\"packages/app/src/legacy.cjs\",\"stop\",2,15,19,\"member\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[60,\"packages/app/src/tools.ts\",\"T\",2,39,40,\"type\",1,0,0,0,null,0,null]"
+          "row": "[60,\"packages/app/src/tools.ts\",\"T\",2,39,40,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[61,\"packages/app/src/tools.ts\",\"work\",2,56,60,\"value\",1,0,0,0,null,0,null]"
+          "row": "[61,\"packages/app/src/tools.ts\",\"work\",2,56,60,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[62,\"packages/app/src/tools.ts\",\"error\",2,73,78,\"value\",2,0,0,0,null,0,null]"
+          "row": "[62,\"packages/app/src/tools.ts\",\"error\",2,73,78,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[63,\"packages/app/src/tools.ts\",\"error\",2,90,95,\"member\",2,0,0,0,null,0,null]"
+          "row": "[63,\"packages/app/src/tools.ts\",\"error\",2,90,95,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[64,\"packages/app/src/tools.ts\",\"console\",2,82,89,\"value\",2,0,0,0,null,0,null]"
+          "row": "[64,\"packages/app/src/tools.ts\",\"console\",2,82,89,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[65,\"packages/app/src/tools.ts\",\"error\",2,96,101,\"value\",2,0,0,0,null,0,null]"
+          "row": "[65,\"packages/app/src/tools.ts\",\"error\",2,96,101,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[66,\"packages/app/src/tools.ts\",\"error\",2,110,115,\"value\",2,0,0,0,null,0,null]"
+          "row": "[66,\"packages/app/src/tools.ts\",\"error\",2,110,115,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[67,\"packages/app/src/tools.ts\",\"later\",2,129,134,\"value\",1,0,0,0,null,0,null]"
+          "row": "[67,\"packages/app/src/tools.ts\",\"later\",2,129,134,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[68,\"packages/core/src/area.ts\",\"Shape\",1,14,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[68,\"packages/core/src/area.ts\",\"Shape\",1,14,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[69,\"packages/core/src/area.ts\",\"shape\",2,21,26,\"value\",1,0,0,0,null,0,null]"
+          "row": "[69,\"packages/core/src/area.ts\",\"shape\",2,21,26,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"packages/app/src/legacy.cjs\",\"exports\",2,7,14,\"member\",0,0,0,0,null,0,null]"
+          "row": "[7,\"packages/app/src/legacy.cjs\",\"exports\",2,7,14,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[70,\"packages/core/src/area.ts\",\"Shape\",2,28,33,\"type\",1,0,0,0,null,0,null]"
+          "row": "[70,\"packages/core/src/area.ts\",\"Shape\",2,28,33,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[71,\"packages/core/src/area.ts\",\"height\",3,13,19,\"member\",1,0,0,0,null,0,null]"
+          "row": "[71,\"packages/core/src/area.ts\",\"height\",3,13,19,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[72,\"packages/core/src/area.ts\",\"shape\",3,7,12,\"value\",1,0,0,0,null,0,null]"
+          "row": "[72,\"packages/core/src/area.ts\",\"shape\",3,7,12,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[73,\"packages/core/src/area.ts\",\"Error\",3,31,36,\"value\",1,0,0,0,null,0,null]"
+          "row": "[73,\"packages/core/src/area.ts\",\"Error\",3,31,36,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[74,\"packages/core/src/area.ts\",\"width\",4,15,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[74,\"packages/core/src/area.ts\",\"width\",4,15,20,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[75,\"packages/core/src/area.ts\",\"shape\",4,9,14,\"value\",1,0,0,0,null,0,null]"
+          "row": "[75,\"packages/core/src/area.ts\",\"shape\",4,9,14,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[76,\"packages/core/src/area.ts\",\"height\",4,29,35,\"member\",1,0,0,0,null,0,null]"
+          "row": "[76,\"packages/core/src/area.ts\",\"height\",4,29,35,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[77,\"packages/core/src/area.ts\",\"shape\",4,23,28,\"value\",1,0,0,0,null,0,null]"
+          "row": "[77,\"packages/core/src/area.ts\",\"shape\",4,23,28,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[78,\"packages/core/src/area.ts\",\"twice\",6,13,18,\"value\",0,1,0,0,null,0,null]"
+          "row": "[78,\"packages/core/src/area.ts\",\"twice\",6,13,18,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[79,\"packages/core/src/area.ts\",\"shape\",6,28,33,\"value\",2,0,0,0,null,0,null]"
+          "row": "[79,\"packages/core/src/area.ts\",\"shape\",6,28,33,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"packages/app/src/legacy.cjs\",\"module\",2,0,6,\"value\",0,0,0,0,null,0,null]"
+          "row": "[8,\"packages/app/src/legacy.cjs\",\"module\",2,0,6,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[80,\"packages/core/src/area.ts\",\"Shape\",6,35,40,\"type\",2,0,0,0,null,0,null]"
+          "row": "[80,\"packages/core/src/area.ts\",\"Shape\",6,35,40,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[81,\"packages/core/src/area.ts\",\"one\",6,58,61,\"value\",3,1,0,0,null,0,null]"
+          "row": "[81,\"packages/core/src/area.ts\",\"one\",6,58,61,\"value\",3,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[82,\"packages/core/src/area.ts\",\"shape\",6,66,71,\"value\",3,0,0,0,null,0,null]"
+          "row": "[82,\"packages/core/src/area.ts\",\"shape\",6,66,71,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[83,\"packages/core/src/area.ts\",\"resolve\",6,90,97,\"member\",3,0,0,0,null,0,null]"
+          "row": "[83,\"packages/core/src/area.ts\",\"resolve\",6,90,97,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[84,\"packages/core/src/area.ts\",\"Promise\",6,82,89,\"value\",3,0,0,0,null,0,null]"
+          "row": "[84,\"packages/core/src/area.ts\",\"Promise\",6,82,89,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[85,\"packages/core/src/area.ts\",\"area\",6,98,102,\"value\",3,0,0,0,null,0,null]"
+          "row": "[85,\"packages/core/src/area.ts\",\"area\",6,98,102,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[86,\"packages/core/src/area.ts\",\"one\",6,103,106,\"value\",3,0,0,0,null,0,null]"
+          "row": "[86,\"packages/core/src/area.ts\",\"one\",6,103,106,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[87,\"packages/core/src/extra.ts\",\"unit\",2,30,34,\"value\",2,0,0,0,null,0,null]"
+          "row": "[87,\"packages/core/src/extra.ts\",\"unit\",2,30,34,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[88,\"packages/core/src/extra.ts\",\"Unit\",2,36,40,\"type\",2,0,0,0,null,0,null]"
+          "row": "[88,\"packages/core/src/extra.ts\",\"Unit\",2,36,40,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[89,\"packages/core/src/extra.ts\",\"Unit\",2,43,47,\"type\",2,0,0,0,null,0,null]"
+          "row": "[89,\"packages/core/src/extra.ts\",\"Unit\",2,43,47,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"packages/app/src/main.ts\",\"Base\",1,9,13,\"value\",0,0,0,0,null,0,null]"
+          "row": "[9,\"packages/app/src/main.ts\",\"Base\",1,9,13,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[90,\"packages/core/src/extra.ts\",\"unit\",2,57,61,\"value\",2,0,0,0,null,0,null]"
+          "row": "[90,\"packages/core/src/extra.ts\",\"unit\",2,57,61,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[91,\"packages/core/src/index.ts\",\"area\",2,9,13,\"value\",0,0,0,0,0,0,\"[]\"]"
+          "row": "[91,\"packages/core/src/index.ts\",\"area\",2,9,13,\"value\",0,0,0,0,0,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[92,\"packages/core/src/index.ts\",\"size\",2,17,21,\"value\",0,0,0,0,0,0,null]"
+          "row": "[92,\"packages/core/src/index.ts\",\"size\",2,17,21,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[93,\"packages/core/src/index.ts\",\"Unit\",3,14,18,\"value\",0,0,0,0,0,0,\"[]\"]"
+          "row": "[93,\"packages/core/src/index.ts\",\"Unit\",3,14,18,\"value\",0,0,0,0,0,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[94,\"packages/core/src/shapes.ts\",\"area\",1,9,13,\"value\",0,0,0,0,null,0,null]"
+          "row": "[94,\"packages/core/src/shapes.ts\",\"area\",1,9,13,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[95,\"packages/core/src/shapes.ts\",\"by\",4,72,74,\"value\",1,0,0,0,1,0,null]"
+          "row": "[95,\"packages/core/src/shapes.ts\",\"by\",4,72,74,\"value\",1,0,0,0,1,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[96,\"packages/core/src/shapes.ts\",\"Shape\",4,85,90,\"type\",1,0,0,0,null,0,null]"
+          "row": "[96,\"packages/core/src/shapes.ts\",\"Shape\",4,85,90,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[97,\"packages/core/src/shapes.ts\",\"Shape\",5,41,46,\"type\",2,0,0,0,null,0,null]"
+          "row": "[97,\"packages/core/src/shapes.ts\",\"Shape\",5,41,46,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[98,\"packages/core/src/shapes.ts\",\"width\",8,21,26,\"value\",3,0,0,0,null,0,null]"
+          "row": "[98,\"packages/core/src/shapes.ts\",\"width\",8,21,26,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[99,\"packages/core/src/shapes.ts\",\"items\",8,46,51,\"value\",3,0,0,0,null,0,null]"
+          "row": "[99,\"packages/core/src/shapes.ts\",\"items\",8,46,51,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "runtime_markers",
@@ -5239,7 +5239,7 @@
         },
         {
           "table": "references",
-          "row": "[1,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"src/go.ts\",\"go\",1,13,15,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -5513,75 +5513,75 @@
         },
         {
           "table": "references",
-          "row": "[1,\"a.ts\",\"Injectable\",1,9,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"a.ts\",\"Injectable\",1,9,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"a.ts\",\"Param\",6,30,35,\"value\",3,0,0,0,null,0,null]"
+          "row": "[10,\"a.ts\",\"Param\",6,30,35,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"a.ts\",\"Query\",6,55,60,\"value\",3,0,0,0,null,0,null]"
+          "row": "[11,\"a.ts\",\"Query\",6,55,60,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"a.ts\",\"page\",6,65,69,\"value\",3,0,0,1,null,0,null]"
+          "row": "[12,\"a.ts\",\"page\",6,65,69,\"value\",3,0,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"a.ts\",\"one\",6,105,108,\"member\",3,0,0,0,null,0,null]"
+          "row": "[13,\"a.ts\",\"one\",6,105,108,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"a.ts\",\"Inject\",7,15,21,\"value\",4,0,0,0,null,0,null]"
+          "row": "[14,\"a.ts\",\"Inject\",7,15,21,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"a.ts\",\"Service\",7,22,29,\"value\",4,0,0,0,null,0,null]"
+          "row": "[15,\"a.ts\",\"Service\",7,22,29,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"a.ts\",\"other\",7,40,45,\"value\",4,0,0,0,null,0,null]"
+          "row": "[16,\"a.ts\",\"other\",7,40,45,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"a.ts\",\"Service\",7,47,54,\"type\",4,0,0,0,null,0,null]"
+          "row": "[17,\"a.ts\",\"Service\",7,47,54,\"type\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"a.ts\",\"Inject\",1,21,27,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"a.ts\",\"Inject\",1,21,27,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"a.ts\",\"Injectable\",2,1,11,\"value\",1,0,0,0,null,0,null]"
+          "row": "[3,\"a.ts\",\"Injectable\",2,1,11,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"a.ts\",\"Inject\",4,3,9,\"value\",1,0,0,0,null,0,null]"
+          "row": "[4,\"a.ts\",\"Inject\",4,3,9,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"a.ts\",\"Inject\",5,3,9,\"value\",2,0,0,0,null,0,null]"
+          "row": "[5,\"a.ts\",\"Inject\",5,3,9,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"a.ts\",\"value\",5,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[6,\"a.ts\",\"value\",5,23,28,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"a.ts\",\"Get\",6,3,6,\"value\",3,0,0,0,null,0,null]"
+          "row": "[7,\"a.ts\",\"Get\",6,3,6,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"a.ts\",\"Auth\",6,13,17,\"value\",3,0,0,0,null,0,null]"
+          "row": "[8,\"a.ts\",\"Auth\",6,13,17,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"a.ts\",\"id\",6,42,44,\"value\",3,0,0,0,null,0,null]"
+          "row": "[9,\"a.ts\",\"id\",6,42,44,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -5646,11 +5646,11 @@
       {
         "before": {
           "table": "references",
-          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",5,0,0,0,null,0,null]"
+          "row": "[18,\"a.ts\",\"tag\",9,16,19,\"value\",5,0,0,0,null,0,null,null]"
         }
       },
       {
@@ -6066,143 +6066,143 @@
         },
         {
           "table": "references",
-          "row": "[1,\"button.tsx\",\"memo\",1,9,13,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"button.tsx\",\"memo\",1,9,13,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"button.tsx\",\"on\",5,9,11,\"value\",2,1,0,0,null,0,null]"
+          "row": "[10,\"button.tsx\",\"on\",5,9,11,\"value\",2,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"button.tsx\",\"setOn\",5,13,18,\"value\",2,1,0,0,null,0,null]"
+          "row": "[11,\"button.tsx\",\"setOn\",5,13,18,\"value\",2,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"button.tsx\",\"useState\",5,22,30,\"value\",2,0,0,0,null,0,null]"
+          "row": "[12,\"button.tsx\",\"useState\",5,22,30,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"button.tsx\",\"Box\",6,15,18,\"member\",2,0,0,0,null,0,null]"
+          "row": "[13,\"button.tsx\",\"Box\",6,15,18,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"button.tsx\",\"UI\",6,12,14,\"jsx\",2,0,0,0,null,0,null]"
+          "row": "[14,\"button.tsx\",\"UI\",6,12,14,\"jsx\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"button.tsx\",\"on\",6,25,27,\"value\",2,0,0,1,null,0,null]"
+          "row": "[15,\"button.tsx\",\"on\",6,25,27,\"value\",2,0,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"button.tsx\",\"setOn\",6,59,64,\"value\",3,0,0,0,null,0,null]"
+          "row": "[16,\"button.tsx\",\"setOn\",6,59,64,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"button.tsx\",\"on\",6,66,68,\"value\",3,0,0,0,null,0,null]"
+          "row": "[17,\"button.tsx\",\"on\",6,66,68,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"button.tsx\",\"label\",6,84,89,\"value\",2,0,0,0,null,0,null]"
+          "row": "[18,\"button.tsx\",\"label\",6,84,89,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"button.tsx\",\"Box\",6,99,102,\"member\",2,0,0,0,null,0,null]"
+          "row": "[19,\"button.tsx\",\"Box\",6,99,102,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"button.tsx\",\"useState\",1,15,23,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"button.tsx\",\"useState\",1,15,23,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"button.tsx\",\"UI\",6,96,98,\"jsx\",2,0,0,0,null,0,null]"
+          "row": "[20,\"button.tsx\",\"UI\",6,96,98,\"jsx\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"button.tsx\",\"svg\",6,104,107,\"jsx\",2,0,0,0,null,0,null]"
+          "row": "[21,\"button.tsx\",\"svg\",6,104,107,\"jsx\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"button.tsx\",\"path\",6,108,112,\"jsx\",2,0,0,0,null,0,null]"
+          "row": "[22,\"button.tsx\",\"path\",6,108,112,\"jsx\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"button.tsx\",\"Button\",8,41,47,\"jsx\",4,0,0,0,null,0,null]"
+          "row": "[23,\"button.tsx\",\"Button\",8,41,47,\"jsx\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"button.tsx\",\"undefined\",8,69,78,\"value\",4,0,0,0,null,0,null]"
+          "row": "[24,\"button.tsx\",\"undefined\",8,69,78,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"button.tsx\",\"Input\",9,13,18,\"value\",0,1,0,0,null,0,null]"
+          "row": "[25,\"button.tsx\",\"Input\",9,13,18,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"button.tsx\",\"forwardRef\",9,21,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[26,\"button.tsx\",\"forwardRef\",9,21,31,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[27,\"button.tsx\",\"HTMLInputElement\",9,32,48,\"type\",0,0,0,0,null,0,null]"
+          "row": "[27,\"button.tsx\",\"HTMLInputElement\",9,32,48,\"type\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[28,\"button.tsx\",\"props\",9,51,56,\"value\",5,0,0,0,null,0,null]"
+          "row": "[28,\"button.tsx\",\"props\",9,51,56,\"value\",5,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[29,\"button.tsx\",\"ref\",9,58,61,\"value\",5,0,0,0,null,0,null]"
+          "row": "[29,\"button.tsx\",\"ref\",9,58,61,\"value\",5,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"button.tsx\",\"forwardRef\",1,25,35,\"value\",0,0,0,0,null,0,null]"
+          "row": "[3,\"button.tsx\",\"forwardRef\",1,25,35,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[30,\"button.tsx\",\"ref\",9,78,81,\"value\",5,0,0,0,null,0,null]"
+          "row": "[30,\"button.tsx\",\"ref\",9,78,81,\"value\",5,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[31,\"button.tsx\",\"props\",9,87,92,\"value\",5,0,0,0,null,0,null]"
+          "row": "[31,\"button.tsx\",\"props\",9,87,92,\"value\",5,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[32,\"ui.jsx\",\"children\",1,22,30,\"value\",1,0,0,1,null,0,null]"
+          "row": "[32,\"ui.jsx\",\"children\",1,22,30,\"value\",1,0,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[33,\"ui.jsx\",\"rest\",1,35,39,\"value\",1,0,0,0,null,0,null]"
+          "row": "[33,\"ui.jsx\",\"rest\",1,35,39,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[34,\"ui.jsx\",\"rest\",1,61,65,\"value\",1,0,0,0,null,0,null]"
+          "row": "[34,\"ui.jsx\",\"rest\",1,61,65,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[35,\"ui.jsx\",\"children\",1,68,76,\"value\",1,0,0,0,null,0,null]"
+          "row": "[35,\"ui.jsx\",\"children\",1,68,76,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"button.tsx\",\"UI\",2,12,14,\"value\",0,0,0,0,null,0,null]"
+          "row": "[4,\"button.tsx\",\"UI\",2,12,14,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"button.tsx\",\"Button\",4,13,19,\"value\",0,1,0,0,null,0,null]"
+          "row": "[5,\"button.tsx\",\"Button\",4,13,19,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"button.tsx\",\"memo\",4,22,26,\"value\",0,0,0,0,null,0,null]"
+          "row": "[6,\"button.tsx\",\"memo\",4,22,26,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"button.tsx\",\"label\",4,30,35,\"value\",2,0,0,1,null,0,null]"
+          "row": "[7,\"button.tsx\",\"label\",4,30,35,\"value\",2,0,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"button.tsx\",\"onPress\",4,37,44,\"value\",2,0,0,1,null,0,null]"
+          "row": "[8,\"button.tsx\",\"onPress\",4,37,44,\"value\",2,0,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"button.tsx\",\"Props\",4,48,53,\"type\",2,0,0,0,null,0,null]"
+          "row": "[9,\"button.tsx\",\"Props\",4,48,53,\"type\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -6633,19 +6633,19 @@
         },
         {
           "table": "references",
-          "row": "[1,\"good.ts\",\"a\",1,13,14,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"good.ts\",\"a\",1,13,14,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"twice.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[2,\"twice.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"twice.ts\",\"a\",2,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[3,\"twice.ts\",\"a\",2,6,7,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"twice.ts\",\"a\",3,9,10,\"value\",0,0,0,0,null,0,\"[]\"]"
+          "row": "[4,\"twice.ts\",\"a\",3,9,10,\"value\",0,0,0,0,null,0,\"[]\",null]"
         },
         {
           "table": "scopes",
@@ -6849,7 +6849,7 @@
         },
         {
           "table": "references",
-          "row": "[1,\"good.ts\",\"a\",1,13,14,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"good.ts\",\"a\",1,13,14,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -7239,107 +7239,107 @@
         },
         {
           "table": "references",
-          "row": "[1,\"bom.ts\",\"é\",1,14,15,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"bom.ts\",\"é\",1,14,15,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"lines.ts\",\"a\",1,23,24,\"value\",0,0,0,0,null,0,null]"
+          "row": "[10,\"lines.ts\",\"a\",1,23,24,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"lines.ts\",\"c\",1,32,33,\"value\",0,1,0,0,null,0,null]"
+          "row": "[11,\"lines.ts\",\"c\",1,32,33,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"lines.ts\",\"b\",1,36,37,\"value\",0,0,0,0,null,0,null]"
+          "row": "[12,\"lines.ts\",\"b\",1,36,37,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"lines.ts\",\"d\",1,45,46,\"value\",0,1,0,0,null,0,null]"
+          "row": "[13,\"lines.ts\",\"d\",1,45,46,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"lines.ts\",\"c\",1,49,50,\"value\",0,0,0,0,null,0,null]"
+          "row": "[14,\"lines.ts\",\"c\",1,49,50,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"shebang.mjs\",\"fs\",2,7,9,\"value\",0,0,0,0,null,0,null]"
+          "row": "[15,\"shebang.mjs\",\"fs\",2,7,9,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"shebang.mjs\",\"readFileSync\",3,3,15,\"member\",0,0,0,0,null,0,null]"
+          "row": "[16,\"shebang.mjs\",\"readFileSync\",3,3,15,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"shebang.mjs\",\"fs\",3,0,2,\"value\",0,0,0,0,null,0,null]"
+          "row": "[17,\"shebang.mjs\",\"fs\",3,0,2,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"wide.ts\",\"日本\",1,6,8,\"value\",0,1,0,0,null,0,null]"
+          "row": "[18,\"wide.ts\",\"日本\",1,6,8,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"wide.ts\",\"é\",1,25,26,\"value\",0,1,0,0,null,0,null]"
+          "row": "[19,\"wide.ts\",\"é\",1,25,26,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"crlf.ts\",\"a\",2,13,14,\"value\",0,1,0,0,null,0,null]"
+          "row": "[2,\"crlf.ts\",\"a\",2,13,14,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"wide.ts\",\"日本\",1,29,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[20,\"wide.ts\",\"日本\",1,29,31,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"wide.ts\",\"x\",1,33,34,\"value\",0,1,0,0,null,0,null]"
+          "row": "[21,\"wide.ts\",\"x\",1,33,34,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"wide.ts\",\"é\",1,37,38,\"value\",0,0,0,0,null,0,null]"
+          "row": "[22,\"wide.ts\",\"é\",1,37,38,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"wide.ts\",\"log\",1,57,60,\"member\",0,0,0,0,null,0,null]"
+          "row": "[23,\"wide.ts\",\"log\",1,57,60,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"wide.ts\",\"console\",1,49,56,\"value\",0,0,0,0,null,0,null]"
+          "row": "[24,\"wide.ts\",\"console\",1,49,56,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"wide.ts\",\"x\",1,61,62,\"value\",0,0,0,0,null,0,null]"
+          "row": "[25,\"wide.ts\",\"x\",1,61,62,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"zero-byte.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[26,\"zero-byte.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"crlf.ts\",\"a\",7,9,10,\"value\",1,0,0,0,null,0,null]"
+          "row": "[3,\"crlf.ts\",\"a\",7,9,10,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"escape.ts\",\"ab\",1,13,20,\"value\",0,1,0,0,null,0,null]"
+          "row": "[4,\"escape.ts\",\"ab\",1,13,20,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"escape.ts\",\"ab\",1,33,35,\"value\",0,0,0,0,null,0,null]"
+          "row": "[5,\"escape.ts\",\"ab\",1,33,35,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"escape.ts\",\"ab\",2,9,11,\"value\",0,0,0,0,null,0,\"[]\"]"
+          "row": "[6,\"escape.ts\",\"ab\",2,9,11,\"value\",0,0,0,0,null,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[7,\"invalid.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[7,\"invalid.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"lines.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null]"
+          "row": "[8,\"lines.ts\",\"a\",1,6,7,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"lines.ts\",\"b\",1,19,20,\"value\",0,1,0,0,null,0,null]"
+          "row": "[9,\"lines.ts\",\"b\",1,19,20,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "runtime_markers",
@@ -7846,67 +7846,67 @@
         },
         {
           "table": "references",
-          "row": "[1,\"UPPER.TS\",\"upper\",1,13,18,\"value\",0,1,0,0,null,0,null]"
+          "row": "[1,\"UPPER.TS\",\"upper\",1,13,18,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"new.mts\",\"all\",1,12,15,\"value\",0,0,0,0,0,0,null]"
+          "row": "[10,\"new.mts\",\"all\",1,12,15,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"ring-a.ts\",\"b\",1,9,10,\"value\",0,0,0,0,null,0,null]"
+          "row": "[11,\"ring-a.ts\",\"b\",1,9,10,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"ring-a.ts\",\"a\",1,43,44,\"value\",0,1,0,0,null,0,null]"
+          "row": "[12,\"ring-a.ts\",\"a\",1,43,44,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"ring-a.ts\",\"b\",1,53,54,\"value\",1,0,0,0,null,0,null]"
+          "row": "[13,\"ring-a.ts\",\"b\",1,53,54,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"ring-b.ts\",\"a\",1,9,10,\"value\",0,0,0,0,null,0,null]"
+          "row": "[14,\"ring-b.ts\",\"a\",1,9,10,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"ring-b.ts\",\"b\",1,43,44,\"value\",0,1,0,0,null,0,null]"
+          "row": "[15,\"ring-b.ts\",\"b\",1,43,44,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"ring-b.ts\",\"a\",1,53,54,\"value\",1,0,0,0,null,0,null]"
+          "row": "[16,\"ring-b.ts\",\"a\",1,53,54,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"cli.js\",\"name\",2,33,37,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"cli.js\",\"name\",2,33,37,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"cli.js\",\"name\",2,52,56,\"value\",0,0,0,0,null,0,null]"
+          "row": "[3,\"cli.js\",\"name\",2,52,56,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"in.ts\",\"data\",1,7,11,\"value\",0,0,0,0,null,0,null]"
+          "row": "[4,\"in.ts\",\"data\",1,7,11,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"in.ts\",\"old\",2,7,10,\"value\",0,0,0,0,null,0,null]"
+          "row": "[5,\"in.ts\",\"old\",2,7,10,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"in.ts\",\"self\",3,7,11,\"value\",0,0,0,0,null,0,null]"
+          "row": "[6,\"in.ts\",\"self\",3,7,11,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"in.ts\",\"b\",4,9,10,\"value\",0,0,0,0,null,0,null]"
+          "row": "[7,\"in.ts\",\"b\",4,9,10,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"in.ts\",\"data\",5,15,19,\"value\",0,0,0,0,null,0,null]"
+          "row": "[8,\"in.ts\",\"data\",5,15,19,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"in.ts\",\"old\",5,30,33,\"value\",0,0,0,0,null,0,null]"
+          "row": "[9,\"in.ts\",\"old\",5,30,33,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -8500,239 +8500,239 @@
         },
         {
           "table": "references",
-          "row": "[1,\"api.ts\",\"id\",1,27,29,\"value\",2,0,0,0,null,0,null]"
+          "row": "[1,\"api.ts\",\"id\",1,27,29,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"api.ts\",\"Client\",4,43,49,\"type\",8,0,0,0,null,0,null]"
+          "row": "[10,\"api.ts\",\"Client\",4,43,49,\"type\",8,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"barrel.ts\",\"api\",1,9,12,\"value\",0,0,0,0,0,0,\"[]\"]"
+          "row": "[11,\"barrel.ts\",\"api\",1,9,12,\"value\",0,0,0,0,0,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[12,\"barrel.ts\",\"makeClient\",1,14,24,\"value\",0,0,0,0,0,0,\"[]\"]"
+          "row": "[12,\"barrel.ts\",\"makeClient\",1,14,24,\"value\",0,0,0,0,0,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[13,\"barrel.ts\",\"make\",1,28,32,\"value\",0,0,0,0,0,0,null]"
+          "row": "[13,\"barrel.ts\",\"make\",1,28,32,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"barrel.ts\",\"all\",3,12,15,\"value\",0,0,0,0,0,0,null]"
+          "row": "[14,\"barrel.ts\",\"all\",3,12,15,\"value\",0,0,0,0,0,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"use.ts\",\"api\",1,9,12,\"value\",0,0,0,0,null,0,null]"
+          "row": "[15,\"use.ts\",\"api\",1,9,12,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"use.ts\",\"make\",1,14,18,\"value\",0,0,0,0,null,0,null]"
+          "row": "[16,\"use.ts\",\"make\",1,14,18,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"use.ts\",\"Client\",1,20,26,\"value\",0,0,0,0,null,0,null]"
+          "row": "[17,\"use.ts\",\"Client\",1,20,26,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"use.ts\",\"all\",1,28,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[18,\"use.ts\",\"all\",1,28,31,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"use.ts\",\"Store\",1,38,43,\"value\",0,0,0,0,null,0,null]"
+          "row": "[19,\"use.ts\",\"Store\",1,38,43,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"api.ts\",\"id\",1,48,50,\"value\",2,0,0,0,null,0,null]"
+          "row": "[2,\"api.ts\",\"id\",1,48,50,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"use.ts\",\"load\",2,4,8,\"member\",0,0,0,0,null,0,null]"
+          "row": "[20,\"use.ts\",\"load\",2,4,8,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"use.ts\",\"api\",2,0,3,\"value\",0,0,0,0,null,0,null]"
+          "row": "[21,\"use.ts\",\"api\",2,0,3,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"use.ts\",\"save\",2,21,25,\"member\",0,0,0,0,null,0,null]"
+          "row": "[22,\"use.ts\",\"save\",2,21,25,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"use.ts\",\"deep\",2,16,20,\"member\",0,0,0,0,null,0,null]"
+          "row": "[23,\"use.ts\",\"deep\",2,16,20,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"use.ts\",\"api\",2,12,15,\"value\",0,0,0,0,null,0,null]"
+          "row": "[24,\"use.ts\",\"api\",2,12,15,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"use.ts\",\"load\",2,36,40,\"member\",0,0,0,0,null,0,null]"
+          "row": "[25,\"use.ts\",\"load\",2,36,40,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"use.ts\",\"make\",2,29,33,\"value\",0,0,0,0,null,0,null]"
+          "row": "[26,\"use.ts\",\"make\",2,29,33,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[27,\"use.ts\",\"load\",2,67,71,\"member\",0,0,0,0,null,0,null]"
+          "row": "[27,\"use.ts\",\"load\",2,67,71,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[28,\"use.ts\",\"inner\",2,61,66,\"member\",0,0,0,0,null,0,null]"
+          "row": "[28,\"use.ts\",\"inner\",2,61,66,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[29,\"use.ts\",\"open\",2,54,58,\"member\",0,0,0,0,null,0,null]"
+          "row": "[29,\"use.ts\",\"open\",2,54,58,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"api.ts\",\"Client\",1,81,87,\"value\",3,0,0,0,null,0,null]"
+          "row": "[3,\"api.ts\",\"Client\",1,81,87,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[30,\"use.ts\",\"Client\",2,47,53,\"value\",0,0,0,0,null,0,null]"
+          "row": "[30,\"use.ts\",\"Client\",2,47,53,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[31,\"use.ts\",\"load\",2,86,90,\"member\",0,0,0,0,null,0,null]"
+          "row": "[31,\"use.ts\",\"load\",2,86,90,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[32,\"use.ts\",\"api\",2,82,85,\"member\",0,0,0,0,null,0,null]"
+          "row": "[32,\"use.ts\",\"api\",2,82,85,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[33,\"use.ts\",\"all\",2,78,81,\"value\",0,0,0,0,null,0,null]"
+          "row": "[33,\"use.ts\",\"all\",2,78,81,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[34,\"use.ts\",\"store\",3,21,26,\"value\",1,0,0,0,null,0,null]"
+          "row": "[34,\"use.ts\",\"store\",3,21,26,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[35,\"use.ts\",\"Store\",3,28,33,\"type\",1,0,0,0,null,0,null]"
+          "row": "[35,\"use.ts\",\"Store\",3,28,33,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[36,\"use.ts\",\"key\",3,35,38,\"value\",1,0,0,0,null,0,null]"
+          "row": "[36,\"use.ts\",\"key\",3,35,38,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[37,\"use.ts\",\"key\",3,35,38,\"value\",1,1,0,0,null,0,null]"
+          "row": "[37,\"use.ts\",\"key\",3,35,38,\"value\",1,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[38,\"use.ts\",\"load\",3,70,74,\"member\",1,0,0,0,null,0,null]"
+          "row": "[38,\"use.ts\",\"load\",3,70,74,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[39,\"use.ts\",\"get\",3,61,64,\"member\",1,0,0,0,null,0,null]"
+          "row": "[39,\"use.ts\",\"get\",3,61,64,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"api.ts\",\"Client\",1,118,124,\"value\",4,0,0,0,null,0,null]"
+          "row": "[4,\"api.ts\",\"Client\",1,118,124,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[40,\"use.ts\",\"store\",3,55,60,\"value\",1,0,0,0,null,0,null]"
+          "row": "[40,\"use.ts\",\"store\",3,55,60,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[41,\"use.ts\",\"key\",3,65,68,\"value\",1,0,0,0,null,0,null]"
+          "row": "[41,\"use.ts\",\"key\",3,65,68,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[42,\"use.ts\",\"key\",3,75,78,\"value\",1,0,0,0,null,0,null]"
+          "row": "[42,\"use.ts\",\"key\",3,75,78,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[43,\"use.ts\",\"Client\",4,18,24,\"value\",2,0,0,0,null,0,null]"
+          "row": "[43,\"use.ts\",\"Client\",4,18,24,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[44,\"use.ts\",\"id\",4,32,34,\"value\",3,0,0,0,null,0,null]"
+          "row": "[44,\"use.ts\",\"id\",4,32,34,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[45,\"use.ts\",\"load\",4,59,63,\"member\",3,0,0,0,null,0,null]"
+          "row": "[45,\"use.ts\",\"load\",4,59,63,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[46,\"use.ts\",\"id\",4,64,66,\"value\",3,0,0,0,null,0,null]"
+          "row": "[46,\"use.ts\",\"id\",4,64,66,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[47,\"use.ts\",\"other\",4,75,80,\"member\",3,0,0,0,null,0,null]"
+          "row": "[47,\"use.ts\",\"other\",4,75,80,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[48,\"use.ts\",\"load\",5,10,14,\"member\",0,0,0,0,null,0,null]"
+          "row": "[48,\"use.ts\",\"load\",5,10,14,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[49,\"use.ts\",\"Own\",5,4,7,\"value\",0,0,0,0,null,0,null]"
+          "row": "[49,\"use.ts\",\"Own\",5,4,7,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"api.ts\",\"api\",2,13,16,\"value\",0,1,0,0,null,0,null]"
+          "row": "[5,\"api.ts\",\"api\",2,13,16,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[50,\"use.ts\",\"join\",6,19,23,\"member\",0,0,0,0,null,0,null]"
+          "row": "[50,\"use.ts\",\"join\",6,19,23,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[51,\"use.ts\",\"map\",6,7,10,\"member\",0,0,0,0,null,0,null]"
+          "row": "[51,\"use.ts\",\"map\",6,7,10,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[52,\"use.ts\",\"String\",6,11,17,\"value\",0,0,0,0,null,0,null]"
+          "row": "[52,\"use.ts\",\"String\",6,11,17,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[53,\"use.ts\",\"parse\",6,32,37,\"member\",0,0,0,0,null,0,null]"
+          "row": "[53,\"use.ts\",\"parse\",6,32,37,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[54,\"use.ts\",\"JSON\",6,27,31,\"value\",0,0,0,0,null,0,null]"
+          "row": "[54,\"use.ts\",\"JSON\",6,27,31,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[55,\"use.ts\",\"load\",6,49,53,\"member\",0,0,0,0,null,0,null]"
+          "row": "[55,\"use.ts\",\"load\",6,49,53,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[56,\"use.ts\",\"api\",6,44,47,\"value\",0,0,0,0,null,0,\"[\\\"load\\\"]\"]"
+          "row": "[56,\"use.ts\",\"api\",6,44,47,\"value\",0,0,0,0,null,0,\"[\\\"load\\\"]\",null]"
         },
         {
           "table": "references",
-          "row": "[57,\"use.ts\",\"load\",6,67,71,\"value\",0,1,0,1,null,0,null]"
+          "row": "[57,\"use.ts\",\"load\",6,67,71,\"value\",0,1,0,1,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[58,\"use.ts\",\"api\",6,76,79,\"value\",0,0,0,0,null,0,\"[\\\"load\\\"]\"]"
+          "row": "[58,\"use.ts\",\"api\",6,76,79,\"value\",0,0,0,0,null,0,\"[\\\"load\\\"]\",null]"
         },
         {
           "table": "references",
-          "row": "[59,\"use.ts\",\"load\",6,81,85,\"value\",0,0,0,0,null,0,null]"
+          "row": "[59,\"use.ts\",\"load\",6,81,85,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"api.ts\",\"Client\",3,30,36,\"type\",7,0,0,0,null,0,null]"
+          "row": "[6,\"api.ts\",\"Client\",3,30,36,\"type\",7,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"api.ts\",\"open\",3,53,57,\"member\",7,0,0,0,null,0,null]"
+          "row": "[7,\"api.ts\",\"open\",3,53,57,\"member\",7,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"api.ts\",\"Client\",3,46,52,\"value\",7,0,0,0,null,0,null]"
+          "row": "[8,\"api.ts\",\"Client\",3,46,52,\"value\",7,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"api.ts\",\"key\",4,29,32,\"value\",8,0,0,0,8,0,null]"
+          "row": "[9,\"api.ts\",\"key\",4,29,32,\"value\",8,0,0,0,8,0,null,null]"
         },
         {
           "table": "scopes",
@@ -9299,247 +9299,247 @@
         },
         {
           "table": "references",
-          "row": "[1,\"src/a.ts\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[1,\"src/a.ts\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"src/a.ts\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[10,\"src/a.ts\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"src/a.ts\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[11,\"src/a.ts\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"src/a.ts\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[12,\"src/a.ts\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"src/a.ts\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[13,\"src/a.ts\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"src/a.ts\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[14,\"src/a.ts\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"src/a.ts\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[15,\"src/a.ts\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"src/a.ts\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[16,\"src/a.ts\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"src/a.ts\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[17,\"src/a.ts\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"src/a.ts\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[18,\"src/a.ts\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"src/a.ts\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[19,\"src/a.ts\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"src/a.ts\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[2,\"src/a.ts\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"src/a.ts\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[20,\"src/a.ts\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[21,\"src/b.tsx\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[21,\"src/b.tsx\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[22,\"src/b.tsx\",\"start\",2,2,7,\"value\",1,0,0,0,null,0,null]"
+          "row": "[22,\"src/b.tsx\",\"start\",2,2,7,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"src/b.tsx\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[23,\"src/b.tsx\",\"rows\",3,8,12,\"value\",1,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"src/b.tsx\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[24,\"src/b.tsx\",\"filter\",6,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"src/b.tsx\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[25,\"src/b.tsx\",\"map\",5,5,8,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"src/b.tsx\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[26,\"src/b.tsx\",\"filter\",4,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[27,\"src/b.tsx\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[27,\"src/b.tsx\",\"orders\",3,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         },
         {
           "table": "references",
-          "row": "[28,\"src/b.tsx\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[28,\"src/b.tsx\",\"order\",4,13,18,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[29,\"src/b.tsx\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[29,\"src/b.tsx\",\"status\",4,29,35,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"src/a.ts\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[3,\"src/a.ts\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[30,\"src/b.tsx\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[30,\"src/b.tsx\",\"order\",4,23,28,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[31,\"src/b.tsx\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[31,\"src/b.tsx\",\"order\",5,10,15,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[32,\"src/b.tsx\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[32,\"src/b.tsx\",\"id\",5,33,35,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[33,\"src/b.tsx\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[33,\"src/b.tsx\",\"order\",5,27,32,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[34,\"src/b.tsx\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[34,\"src/b.tsx\",\"length\",5,56,62,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[35,\"src/b.tsx\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[35,\"src/b.tsx\",\"lines\",5,50,55,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[36,\"src/b.tsx\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[36,\"src/b.tsx\",\"order\",5,44,49,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[37,\"src/b.tsx\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[37,\"src/b.tsx\",\"row\",6,13,16,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[38,\"src/b.tsx\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[38,\"src/b.tsx\",\"total\",6,25,30,\"member\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[39,\"src/b.tsx\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[39,\"src/b.tsx\",\"row\",6,21,24,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"src/a.ts\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[4,\"src/a.ts\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[40,\"src/b.tsx\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[40,\"src/b.tsx\",\"length\",7,14,20,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[41,\"src/b.tsx\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[41,\"src/b.tsx\",\"rows\",7,9,13,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null]"
+          "row": "[42,\"src/same.js\",\"orders\",1,18,24,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null]"
+          "row": "[43,\"src/same.js\",\"rows\",2,8,12,\"value\",1,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[44,\"src/same.js\",\"filter\",5,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null]"
+          "row": "[45,\"src/same.js\",\"map\",4,5,8,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[46,\"src/same.js\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[47,\"src/same.js\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         },
         {
           "table": "references",
-          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[48,\"src/same.js\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[49,\"src/same.js\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"src/a.ts\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null]"
+          "row": "[5,\"src/a.ts\",\"filter\",3,5,11,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[50,\"src/same.js\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null]"
+          "row": "[51,\"src/same.js\",\"order\",4,10,15,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null]"
+          "row": "[52,\"src/same.js\",\"id\",4,33,35,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null]"
+          "row": "[53,\"src/same.js\",\"order\",4,27,32,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null]"
+          "row": "[54,\"src/same.js\",\"length\",4,56,62,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null]"
+          "row": "[55,\"src/same.js\",\"lines\",4,50,55,\"member\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null]"
+          "row": "[56,\"src/same.js\",\"order\",4,44,49,\"value\",3,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null]"
+          "row": "[57,\"src/same.js\",\"row\",5,13,16,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null]"
+          "row": "[58,\"src/same.js\",\"total\",5,25,30,\"member\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null]"
+          "row": "[59,\"src/same.js\",\"row\",5,21,24,\"value\",4,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"src/a.ts\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\"]"
+          "row": "[6,\"src/a.ts\",\"orders\",2,15,21,\"value\",1,0,0,0,null,0,\"[\\\"filter\\\"]\",null]"
         },
         {
           "table": "references",
-          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null]"
+          "row": "[60,\"src/same.js\",\"length\",6,14,20,\"member\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null]"
+          "row": "[61,\"src/same.js\",\"rows\",6,9,13,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"src/a.ts\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null]"
+          "row": "[7,\"src/a.ts\",\"order\",3,13,18,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"src/a.ts\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null]"
+          "row": "[8,\"src/a.ts\",\"status\",3,29,35,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"src/a.ts\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null]"
+          "row": "[9,\"src/a.ts\",\"order\",3,23,28,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -9848,15 +9848,15 @@
         },
         {
           "table": "references",
-          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"a.ts\",\"g\",2,0,1,\"value\",0,0,0,0,null,0,null]"
+          "row": "[2,\"a.ts\",\"g\",2,0,1,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"a.ts\",\"f\",3,0,1,\"value\",0,0,0,0,null,0,null]"
+          "row": "[3,\"a.ts\",\"f\",3,0,1,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -9970,7 +9970,7 @@
         },
         {
           "table": "references",
-          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"a.ts\",\"f\",1,0,1,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -10189,71 +10189,71 @@
         },
         {
           "table": "references",
-          "row": "[1,\"a.ts\",\"Shop\",1,9,13,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"a.ts\",\"Shop\",1,9,13,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null]"
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null]"
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null]"
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null]"
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"a.ts\",\"late\",20,9,13,\"value\",2,0,0,0,null,0,null]"
+          "row": "[17,\"a.ts\",\"late\",20,9,13,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"a.ts\",\"flag\",3,22,26,\"value\",2,0,0,0,null,0,null]"
+          "row": "[2,\"a.ts\",\"flag\",3,22,26,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"a.ts\",\"save\",4,2,6,\"value\",2,0,0,0,null,0,null]"
+          "row": "[3,\"a.ts\",\"save\",4,2,6,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"a.ts\",\"flag\",5,6,10,\"value\",2,0,0,0,null,0,null]"
+          "row": "[4,\"a.ts\",\"flag\",5,6,10,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null]"
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null]"
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",
@@ -10476,121 +10476,121 @@
       {
         "before": {
           "table": "references",
-          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",5,0,0,0,null,0,null]"
+          "row": "[10,\"a.ts\",\"shop\",11,4,8,\"value\",5,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",6,1,0,0,null,0,null]"
+          "row": "[11,\"a.ts\",\"shop\",14,10,14,\"value\",6,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null]"
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",6,0,0,0,null,0,null]"
+          "row": "[12,\"a.ts\",\"open\",15,9,13,\"member\",6,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",6,0,0,0,null,0,null]"
+          "row": "[13,\"a.ts\",\"shop\",15,4,8,\"value\",6,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null]"
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",5,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",8,1,0,0,null,0,null]"
+          "row": "[14,\"a.ts\",\"x\",17,13,14,\"value\",8,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null]"
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",5,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",8,1,0,0,null,0,null]"
+          "row": "[15,\"a.ts\",\"late\",18,8,12,\"value\",8,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null]"
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",5,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",8,0,0,0,null,0,null]"
+          "row": "[16,\"a.ts\",\"x\",18,15,16,\"value\",8,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",3,1,0,0,null,0,null]"
+          "row": "[5,\"a.ts\",\"save\",6,10,14,\"value\",3,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null]"
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",3,0,0,0,null,0,null]"
+          "row": "[6,\"a.ts\",\"save\",7,4,8,\"value\",3,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null]"
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",2,1,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",5,1,0,0,null,0,null]"
+          "row": "[7,\"a.ts\",\"shop\",10,10,14,\"value\",5,1,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null]"
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",5,0,0,0,null,0,null]"
+          "row": "[8,\"a.ts\",\"Shop\",10,21,25,\"value\",5,0,0,0,null,0,null,null]"
         }
       },
       {
         "before": {
           "table": "references",
-          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null]"
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",2,0,0,0,null,0,null,null]"
         },
         "after": {
           "table": "references",
-          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",5,0,0,0,null,0,null]"
+          "row": "[9,\"a.ts\",\"open\",11,9,13,\"member\",5,0,0,0,null,0,null,null]"
         }
       },
       {
@@ -11081,135 +11081,135 @@
         },
         {
           "table": "references",
-          "row": "[1,\"db.ts\",\"Client\",1,9,15,\"value\",0,0,0,0,null,0,null]"
+          "row": "[1,\"db.ts\",\"Client\",1,9,15,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[10,\"db.ts\",\"id\",22,6,8,\"value\",0,1,0,0,null,0,null]"
+          "row": "[10,\"db.ts\",\"id\",22,6,8,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[11,\"db.ts\",\"Id\",22,10,12,\"type\",0,0,0,0,null,0,null]"
+          "row": "[11,\"db.ts\",\"Id\",22,10,12,\"type\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[12,\"db.ts\",\"Box\",23,4,7,\"value\",0,0,0,0,null,0,null]"
+          "row": "[12,\"db.ts\",\"Box\",23,4,7,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[13,\"db.ts\",\"user\",24,21,25,\"value\",9,0,0,0,null,0,null]"
+          "row": "[13,\"db.ts\",\"user\",24,21,25,\"value\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[14,\"db.ts\",\"User\",24,27,31,\"type\",9,0,0,0,null,0,null]"
+          "row": "[14,\"db.ts\",\"User\",24,27,31,\"type\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[15,\"db.ts\",\"name\",25,7,11,\"member\",9,0,0,0,null,0,null]"
+          "row": "[15,\"db.ts\",\"name\",25,7,11,\"member\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[16,\"db.ts\",\"user\",25,2,6,\"value\",9,0,0,0,null,0,null]"
+          "row": "[16,\"db.ts\",\"user\",25,2,6,\"value\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[17,\"db.ts\",\"age\",26,7,10,\"member\",9,0,0,0,null,0,null]"
+          "row": "[17,\"db.ts\",\"age\",26,7,10,\"member\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[18,\"db.ts\",\"user\",26,2,6,\"value\",9,0,0,0,null,0,null]"
+          "row": "[18,\"db.ts\",\"user\",26,2,6,\"value\",9,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[19,\"db.ts\",\"prisma\",28,15,21,\"value\",0,0,0,0,null,0,null]"
+          "row": "[19,\"db.ts\",\"prisma\",28,15,21,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[2,\"db.ts\",\"Client\",4,12,18,\"type\",0,0,0,0,null,0,null]"
+          "row": "[2,\"db.ts\",\"Client\",4,12,18,\"type\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[20,\"db.ts\",\"prisma\",29,9,15,\"value\",0,0,0,0,null,0,\"[]\"]"
+          "row": "[20,\"db.ts\",\"prisma\",29,9,15,\"value\",0,0,0,0,null,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[21,\"db.ts\",\"id\",29,17,19,\"value\",0,0,0,0,null,0,\"[]\"]"
+          "row": "[21,\"db.ts\",\"id\",29,17,19,\"value\",0,0,0,0,null,0,\"[]\",null]"
         },
         {
           "table": "references",
-          "row": "[22,\"use.ts\",\"db\",1,7,9,\"value\",0,0,0,0,null,0,null]"
+          "row": "[22,\"use.ts\",\"db\",1,7,9,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[23,\"use.ts\",\"Box\",1,13,16,\"value\",0,0,0,0,null,0,null]"
+          "row": "[23,\"use.ts\",\"Box\",1,13,16,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[24,\"use.ts\",\"load\",1,18,22,\"value\",0,0,0,0,null,0,null]"
+          "row": "[24,\"use.ts\",\"load\",1,18,22,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[25,\"use.ts\",\"prisma\",1,24,30,\"value\",0,0,0,0,null,0,null]"
+          "row": "[25,\"use.ts\",\"prisma\",1,24,30,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[26,\"use.ts\",\"User\",1,37,41,\"value\",0,0,0,0,null,0,null]"
+          "row": "[26,\"use.ts\",\"User\",1,37,41,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[27,\"use.ts\",\"find\",2,3,7,\"member\",0,0,0,0,null,0,null]"
+          "row": "[27,\"use.ts\",\"find\",2,3,7,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[28,\"use.ts\",\"db\",2,0,2,\"value\",0,0,0,0,null,0,null]"
+          "row": "[28,\"use.ts\",\"db\",2,0,2,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[29,\"use.ts\",\"find\",3,7,11,\"member\",0,0,0,0,null,0,null]"
+          "row": "[29,\"use.ts\",\"find\",3,7,11,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[3,\"db.ts\",\"prisma\",12,6,12,\"value\",0,1,0,0,null,0,null]"
+          "row": "[3,\"db.ts\",\"prisma\",12,6,12,\"value\",0,1,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[30,\"use.ts\",\"prisma\",3,0,6,\"value\",0,0,0,0,null,0,null]"
+          "row": "[30,\"use.ts\",\"prisma\",3,0,6,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[31,\"use.ts\",\"load\",4,0,4,\"value\",0,0,0,0,null,0,null]"
+          "row": "[31,\"use.ts\",\"load\",4,0,4,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[32,\"use.ts\",\"Box\",5,19,22,\"value\",1,0,0,0,null,0,null]"
+          "row": "[32,\"use.ts\",\"Box\",5,19,22,\"value\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[33,\"use.ts\",\"User\",5,34,38,\"type\",1,0,0,0,null,0,null]"
+          "row": "[33,\"use.ts\",\"User\",5,34,38,\"type\",1,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[4,\"db.ts\",\"Client\",12,19,25,\"value\",0,0,0,0,null,0,null]"
+          "row": "[4,\"db.ts\",\"Client\",12,19,25,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[5,\"db.ts\",\"find\",13,7,11,\"member\",0,0,0,0,null,0,null]"
+          "row": "[5,\"db.ts\",\"find\",13,7,11,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[6,\"db.ts\",\"prisma\",13,0,6,\"value\",0,0,0,0,null,0,null]"
+          "row": "[6,\"db.ts\",\"prisma\",13,0,6,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[7,\"db.ts\",\"find\",14,5,9,\"member\",0,0,0,0,null,0,null]"
+          "row": "[7,\"db.ts\",\"find\",14,5,9,\"member\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[8,\"db.ts\",\"only\",14,0,4,\"value\",0,0,0,0,null,0,null]"
+          "row": "[8,\"db.ts\",\"only\",14,0,4,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "references",
-          "row": "[9,\"db.ts\",\"load\",21,0,4,\"value\",0,0,0,0,null,0,null]"
+          "row": "[9,\"db.ts\",\"load\",21,0,4,\"value\",0,0,0,0,null,0,null,null]"
         },
         {
           "table": "scopes",

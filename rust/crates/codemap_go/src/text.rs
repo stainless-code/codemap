@@ -76,9 +76,38 @@ pub(crate) fn on_one_line(text: &str) -> String {
     text.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The same for a type, whose fields can stand on a line each: `struct { a int; b string }`.
+pub(crate) fn type_on_one_line(text: &str) -> String {
+    if !text.contains('\n') {
+        return on_one_line(text);
+    }
+    let lines = text.split('\n').map(|line| line.split("//").next().unwrap_or_default());
+    let lines = lines.map(on_one_line).filter(|line| !line.is_empty());
+    lines.fold(String::new(), |mut whole, line| {
+        let goes_on = whole.is_empty() || whole.ends_with(['{', '(', ',', ';', '[']);
+        if !goes_on && !line.starts_with(['}', ')']) {
+            whole.push(';');
+        }
+        if !whole.is_empty() {
+            whole.push(' ');
+        }
+        whole + line.trim_ascii()
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::unquote;
+    use super::{type_on_one_line, unquote};
+
+    #[test]
+    fn a_type_keeps_its_fields_apart() {
+        let text = "[]struct {\n\t\tin   Event // comes\n\n\t\twant string\n\t}";
+        assert_eq!(type_on_one_line(text), "[]struct { in Event; want string }");
+        assert_eq!(
+            type_on_one_line("func(\n\ta int,\n\tb int,\n) error"),
+            "func( a int, b int, ) error"
+        );
+    }
 
     #[test]
     fn a_text_is_what_go_makes_of_it() {
