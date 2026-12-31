@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use super::read;
 use crate::answer::{Answer, Failure};
+use crate::checkout::{Call, Checkout};
 use crate::index::to_write;
-use crate::server::{Call, Server};
 
 #[derive(Deserialize)]
 struct Args {
@@ -19,10 +19,10 @@ struct Args {
     strip_prefix: Option<String>,
 }
 
-pub(super) fn answer(server: &'static Server, args: Value, call: &Call) -> Result<Answer, Failure> {
+pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<Answer, Failure> {
     let Args { path, runtime, strip_prefix } = read(args)?;
     let config = &call.config;
-    let open = server.index.open_any(config, "ingest_coverage", call)?;
+    let open = checkout.index.open_any(config, "ingest_coverage", call)?;
     let mut db = to_write(config)?;
     let request = Request {
         path: Path::new(&path),

@@ -1,0 +1,27 @@
+{
+  "kind": "uses",
+  "question": "Which tests and fixtures ask pytest for the fixture `tls_certificate_authority` (tests/conftest.py)?",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "impact",
+      "tls_certificate_authority",
+      "--in",
+      "tests/conftest.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tests/conftest.py#tls_certificate",
+    "tests/conftest.py#client_ssl_ctx",
+    "tests/conftest.py#tls_ca_certificate_pem_path",
+    "tests/test_client_functional.py#create_server_for_url_and_handler"
+  ],
+  "found": "Python's ast with pytest's rule for fixtures: the own class, the own file, then conftest.py in the folders above; compared with git grep -w"
+}

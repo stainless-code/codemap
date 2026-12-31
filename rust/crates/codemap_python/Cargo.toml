@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 codemap_db.workspace = true
 codemap_text.workspace = true
+indexmap.workspace = true
 ruff_python_ast.workspace = true
 ruff_python_parser.workspace = true
 ruff_text_size.workspace = true

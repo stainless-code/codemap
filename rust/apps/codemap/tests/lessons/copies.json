@@ -91,7 +91,7 @@
     "write": {
       ".codemap/config.json": "{ \"clones\": { \"enabled\": true, \"minTokens\": 15 } }",
       "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(beta, 1);\n",
-      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(beta, 1);\n"
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nalpha(beta, 1);\nlet other = 2;\n"
     },
     "asks": [
       {
@@ -182,6 +182,57 @@
         "columns": ["file_path", "line_start", "line_end"],
         "is": ["a.ts 3 7", "b.ts 3 7"],
         "params": "min_tokens=15"
+      }
+    ]
+  },
+  {
+    "name": "two files that are the same are a copy, however short their code is",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n",
+      "b.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 10 14", "b.ts 10 14"],
+        "says": "clones leaves out 1 copy that is only a list of imports."
+      },
+      {
+        "recipe": "files-by-duplicated-tokens",
+        "columns": ["file_path", "clone_count", "shared_with_files"],
+        "is": ["a.ts 1 1", "b.ts 1 1"]
+      }
+    ]
+  },
+  {
+    "name": "the imports of such files may differ",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { alpha } from \"./lib/alpha\";\nimport { beta } from \"./lib/beta\";\nimport { gamma } from \"./lib/gamma\";\nimport { delta } from \"./lib/delta\";\nimport { epsilon } from \"./lib/epsilon\";\nimport { zeta } from \"./lib/zeta\";\nimport { eta } from \"./lib/eta\";\nimport { theta } from \"./lib/theta\";\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n",
+      "x/b.ts": "import { alpha } from \"../lib/alpha\";\nimport { beta } from \"../lib/beta\";\nimport { gamma } from \"../lib/gamma\";\nimport { delta } from \"../lib/delta\";\nimport { epsilon } from \"../lib/epsilon\";\nimport { zeta } from \"../lib/zeta\";\nimport { eta } from \"../lib/eta\";\nimport { theta } from \"../lib/theta\";\n\n\nexport class Positive {\n  check(value: string) {\n    return Number(value) > 0;\n  }\n}\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": ["a.ts 10 14", "x/b.ts 11 15"]
+      }
+    ]
+  },
+  {
+    "name": "two tiny files are no copy",
+    "write": {
+      ".codemap/config.json": "{ \"clones\": { \"enabled\": true } }",
+      "a.ts": "import { one } from \"./one\";\nexport default one(1);\n",
+      "b.ts": "import { one } from \"./one\";\nexport default one(1);\n"
+    },
+    "asks": [
+      {
+        "recipe": "clones",
+        "columns": ["file_path", "line_start", "line_end"],
+        "is": []
       }
     ]
   }

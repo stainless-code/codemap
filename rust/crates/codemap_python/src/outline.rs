@@ -3,6 +3,7 @@
 use ruff_python_ast::PySourceType;
 
 use crate::depth;
+use crate::imports::NoModules;
 use crate::walk::Walk;
 use codemap_text::Lines;
 
@@ -31,7 +32,7 @@ fn read(source: &str, path: &str) -> Option<Vec<Declared>> {
         return None;
     }
     let lines = Lines::of(source);
-    let mut walk = Walk::new(source, path, &lines);
+    let mut walk = Walk::new(source, path, &lines, &NoModules);
     walk.module(parsed.suite());
     let symbols = walk.finish().symbols.into_iter().map(|symbol| Declared {
         name: symbol.name.to_owned(),

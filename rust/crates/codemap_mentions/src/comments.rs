@@ -70,7 +70,12 @@ impl All {
         }
         let ending = path.rsplit('.').next().unwrap_or_default();
         let is_markup = matches!(ending, "htm" | "html" | "xhtm" | "xhtml" | "svg" | "xml");
-        let comments = if is_markup { between(text, "<!--", "-->") } else { block_comments(text) };
+        let comments = match ending {
+            // Docstrings, and other long texts.
+            "py" => [between(text, "\"\"\"", "\"\"\""), between(text, "'''", "'''")].concat(),
+            _ if is_markup => between(text, "<!--", "-->"),
+            _ => block_comments(text),
+        };
         Self { comments, is_complete: false }
     }
 }

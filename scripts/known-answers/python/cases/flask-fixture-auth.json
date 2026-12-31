@@ -1,0 +1,33 @@
+{
+  "kind": "uses",
+  "question": "Which tests and fixtures ask pytest for the fixture `auth` (examples/tutorial/tests/conftest.py)?",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "auth",
+      "--in",
+      "examples/tutorial/tests/conftest.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "examples/tutorial/tests/test_auth.py#test_login",
+    "examples/tutorial/tests/test_auth.py#test_login_validate_input",
+    "examples/tutorial/tests/test_auth.py#test_logout",
+    "examples/tutorial/tests/test_blog.py#test_index",
+    "examples/tutorial/tests/test_blog.py#test_author_required",
+    "examples/tutorial/tests/test_blog.py#test_exists_required",
+    "examples/tutorial/tests/test_blog.py#test_create",
+    "examples/tutorial/tests/test_blog.py#test_update",
+    "examples/tutorial/tests/test_blog.py#test_create_update_validate",
+    "examples/tutorial/tests/test_blog.py#test_delete"
+  ],
+  "found": "Python's ast with pytest's rule for fixtures: the own class, the own file, then conftest.py in the folders above; compared with git grep -w"
+}

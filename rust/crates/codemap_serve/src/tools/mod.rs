@@ -22,18 +22,22 @@ use codemap_db::rusqlite::Connection;
 use codemap_index::Freshness;
 use codemap_project::Refusal;
 use codemap_text::{js, removed_message};
+pub(crate) use elsewhere::named_paths;
 pub use query::read_batch;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::answer::{Answer, Failure};
+use crate::checkout::{Call, Checkout};
 use crate::index::Open;
 use crate::log;
-use crate::server::{Call, Server};
+use crate::worktrees::ROOT;
 
 /// The answer to `tools/list`. Written by `src/serve-cases.test.ts`, as long as
 /// the TypeScript version decides.
 const TOOLS: &str = include_str!("tools.json");
+
+const ABOUT_ROOT: &str = "Full path of the git worktree to answer for, if you work in another one than this server. Without it, the server's own folder counts.";
 
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let Ok(Value::Object(mut list)) = serde_json::from_str(TOOLS) else {
@@ -42,7 +46,7 @@ static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let Some(Value::Array(tools)) = list.shift_remove("tools") else {
         unreachable!("a test reads the list")
     };
-    tools.into_iter().map(Tool).collect()
+    tools.into_iter().map(Tool::with_root).collect()
 });
 
 /// A tool as MCP lists it.
@@ -50,6 +54,13 @@ static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
 pub(crate) struct Tool(Value);
 
 impl Tool {
+    /// The TypeScript version answers for one folder only.
+    fn with_root(mut tool: Value) -> Self {
+        tool["inputSchema"]["properties"][ROOT] =
+            json!({ "type": "string", "minLength": 1, "description": ABOUT_ROOT });
+        Self(tool)
+    }
+
     pub(crate) fn all() -> &'static [Self] {
         &ALL
     }
@@ -92,6 +103,11 @@ impl Tool {
         }
     }
 
+    /// Whether it changes files of the project.
+    pub(crate) fn writes_files(&self) -> bool {
+        self.name() == "apply"
+    }
+
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
 
     /// Surfaces are large, so `verify` takes more over HTTP.
@@ -119,32 +135,32 @@ pub(crate) fn chosen() -> Vec<&'static Tool> {
 }
 
 pub(crate) fn answer(
-    server: &'static Server,
+    checkout: &Checkout,
     tool: &Tool,
     args: Value,
     call: &Call,
 ) -> Result<Answer, Failure> {
     elsewhere::refuse(&call.config, &args)?;
     match tool.name() {
-        "affected" => graph::answer_affected(server, args, call),
-        "apply" => apply::answer(server, args, call),
-        "changes" => changes::answer(server, args, call),
-        "context" => context::answer(server, args, call),
-        "decision_surface" => rows::decision_surface(server, args, call),
-        "drop_baseline" => rows::drop(server, args, call),
-        "explore" => graph::answer_explore(server, args, call),
-        "gate" => gate::answer(server, args, call),
-        "impact" => graph::answer_impact(server, args, call),
-        "ingest_coverage" => coverage::answer(server, args, call),
-        "list_baselines" => rows::list(server, call),
-        "query" => query::one(server, args, call),
-        "query_batch" => query::batch(server, args, call),
-        "query_recipe" => query::recipe(server, args, call),
-        "save_baseline" => rows::save(server, args, call),
+        "affected" => graph::answer_affected(checkout, args, call),
+        "apply" => apply::answer(checkout, args, call),
+        "changes" => changes::answer(checkout, args, call),
+        "context" => context::answer(checkout, args, call),
+        "decision_surface" => rows::decision_surface(checkout, args, call),
+        "drop_baseline" => rows::drop(checkout, args, call),
+        "explore" => graph::answer_explore(checkout, args, call),
+        "gate" => gate::answer(checkout, args, call),
+        "impact" => graph::answer_impact(checkout, args, call),
+        "ingest_coverage" => coverage::answer(checkout, args, call),
+        "list_baselines" => rows::list(checkout, call),
+        "query" => query::one(checkout, args, call),
+        "query_batch" => query::batch(checkout, args, call),
+        "query_recipe" => query::recipe(checkout, args, call),
+        "save_baseline" => rows::save(checkout, args, call),
         "search" => search::answer(args, call),
-        "show" => show::answer(server, args, call),
-        "trace" => graph::answer_trace(server, args, call),
-        "verify" => verify::answer(server, args, call),
+        "show" => show::answer(checkout, args, call),
+        "trace" => graph::answer_trace(checkout, args, call),
+        "verify" => verify::answer(checkout, args, call),
         name => Err(Failure::new(500, format!("nothing answers the tool `{name}`."))),
     }
 }
@@ -211,7 +227,7 @@ fn read<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, Failure> {
 mod tests {
     use super::*;
 
-    /// One tool that a client doesn't take can cost it all tools of a server, and
+    /// One tool that a client doesn't take can cost it all tools of a checkout, and
     /// each client pays for the whole list in every conversation.
     #[test]
     fn every_client_takes_every_tool() {

@@ -102,6 +102,27 @@ pub fn prepare(folder: &Path) -> Result<(), Refusal> {
         .map_err(|error| cannot_write(folder, &error))
 }
 
+/// Deletes what codemap has written by itself, and the folder if nothing else is in
+/// it. What somebody wrote by hand stays.
+pub fn remove_written(folder: &Path) {
+    if is_link(folder) {
+        return;
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_own = written().any(|own| match own.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => own.trim_end_matches('/') == name,
+        });
+        if is_own {
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            let path = entry.path();
+            drop(if is_folder { fs::remove_dir_all(path) } else { fs::remove_file(path) });
+        }
+    }
+    drop(fs::remove_dir(folder));
+}
+
 /// Refuses a state folder that a repository leads somewhere else. Whoever makes
 /// such a link for this computer alone may do that.
 pub fn check_folder(folder: &Path) -> Result<(), Refusal> {

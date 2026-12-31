@@ -72,6 +72,37 @@ impl Index {
         }
     }
 
+    /// The folder that relative paths count from. A package of a repository names
+    /// its files from its own folder, and its report lies in there. `""` is the
+    /// project.
+    pub(crate) fn folder_of_report(&self, root: &Path, report: &Path, written: &[&str]) -> String {
+        let folder = report.parent().and_then(|folder| {
+            paths::below(root, folder).or_else(|| paths::below(root, &paths::canonical(folder)))
+        });
+        let relative: Vec<&str> =
+            written.iter().copied().filter(|path| is_relative(path)).collect();
+        let is_known = |path: &str| {
+            self.files.contains(path)
+                || path.strip_prefix(&self.folder).is_some_and(|path| self.files.contains(path))
+        };
+        let mut most = relative.iter().filter(|path| is_known(path)).count();
+        let mut best = "";
+        let folder = folder.unwrap_or_default();
+        let ends = folder.match_indices('/').map(|(at, _)| at).chain([folder.len()]);
+        // The innermost comes last, and wins when both fit.
+        for candidate in ends.map(|end| &folder[..end]) {
+            let known = relative
+                .iter()
+                .filter_map(|path| join(candidate, path))
+                .filter(|path| self.files.contains(path))
+                .count();
+            if known > 0 && known >= most {
+                (most, best) = (known, candidate);
+            }
+        }
+        best.to_owned()
+    }
+
     /// What the paths have in common, if they are from another checkout.
     pub(crate) fn start_of(&self, written: &[&str]) -> Start {
         let mut fits: Vec<(Prefix, BTreeSet<String>)> = Vec::new();
@@ -164,6 +195,32 @@ impl Report {
 /// `C:\`
 fn has_drive(path: &str) -> bool {
     matches!(path.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+}
+
+pub(crate) fn is_relative(path: &str) -> bool {
+    !path.starts_with('/') && !has_drive(path)
+}
+
+/// A path that counts from a folder of the project, or nothing if it leads out
+/// of the project.
+pub(crate) fn join(folder: &str, path: &str) -> Option<String> {
+    let mut folder = folder;
+    let mut path = path;
+    loop {
+        if let Some(rest) = path.strip_prefix("./") {
+            path = rest;
+        } else if let Some(rest) = path.strip_prefix("../") {
+            if folder.is_empty() {
+                return None;
+            }
+            folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
+            path = rest;
+        } else if folder.is_empty() {
+            return Some(path.to_owned());
+        } else {
+            return Some(format!("{folder}/{path}"));
+        }
+    }
 }
 
 /// The path in the folder.
@@ -267,6 +324,31 @@ mod tests {
         assert_eq!(start(&index, &of_all), Start::Clear(prefix("/ci/app", 1)));
         let of_one = ["/ci/app/packages/web/src/a.ts", "/ci/app/packages/web/src/b.ts"];
         assert_eq!(start(&index, &of_one), Start::Clear(prefix("/ci/app/packages/web", 2)));
+    }
+
+    #[test]
+    fn a_report_of_a_package_counts_from_its_folder() {
+        let root = Path::new("/app");
+        let files = ["src/a.ts", "src/b.ts", "packages/x/src/a.ts", "packages/y/src/c.ts"];
+        let index = index("", &files);
+        let folder = |report: &str, written: &[&str]| {
+            index.folder_of_report(root, Path::new(report), written)
+        };
+        let report = "/app/packages/x/coverage/lcov.info";
+        assert_eq!(folder(report, &["src/a.ts"]), "packages/x");
+        assert_eq!(folder(report, &["./src/a.ts", "../y/src/c.ts"]), "packages/x");
+        assert_eq!(folder(report, &["src/a.ts", "src/b.ts"]), "");
+        assert_eq!(folder(report, &["packages/x/src/a.ts"]), "");
+        assert_eq!(folder(report, &["/app/packages/x/src/a.ts"]), "");
+        assert_eq!(folder("/app/coverage/lcov.info", &["src/a.ts"]), "");
+        assert_eq!(folder("/tmp/x/lcov.info", &["src/a.ts"]), "");
+    }
+
+    #[test]
+    fn joins_paths() {
+        assert_eq!(join("a/b", "./../c.ts").as_deref(), Some("a/c.ts"));
+        assert_eq!(join("a", "../c.ts").as_deref(), Some("c.ts"));
+        assert_eq!(join("a", "../../c.ts"), None);
     }
 
     #[test]

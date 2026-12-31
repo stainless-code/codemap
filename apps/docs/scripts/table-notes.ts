@@ -333,6 +333,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       import_only_files: {
         holds: "A view: files of which Codemap reads only the imports.",
       },
+      structure_only_files: {
+        holds:
+          "A view: files of which Codemap reads the functions and classes, but doesn't follow the imports.",
+      },
       suppressions: {
         holds: "Comments that start with `codemap-ignore`.",
         columns: { line_number: "The line it is for, or 0 for the whole file" },

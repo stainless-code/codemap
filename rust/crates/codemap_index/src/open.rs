@@ -133,7 +133,10 @@ pub fn open_only_imports(
     let Some(db) = read_imports_until(config, paths, is_over)? else { return Ok(None) };
     let elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
     let auto_indexed = Some(AutoIndexed { mode: Mode::Imports, files, elapsed_ms });
-    let freshness = Freshness { auto_indexed, ..Freshness::read(&db, config)? };
+    let freshness = Freshness::read(&db, config)?;
+    // It was read just now, from the files as they are.
+    let last_indexed_commit = freshness.head_commit.clone();
+    let freshness = Freshness { auto_indexed, last_indexed_commit, warning: None, ..freshness };
     Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 

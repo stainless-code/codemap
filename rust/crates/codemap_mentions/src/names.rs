@@ -6,6 +6,7 @@ use codemap_glob::Globs;
 use codemap_js::has_script_parts;
 use codemap_modules::load_patterns::{NameTest, package_of};
 use codemap_modules::paths::{folder_of, join, name_of, normalize};
+use codemap_text::has_python_ending;
 use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -109,6 +110,9 @@ impl Names {
     pub(crate) fn files_named(&self, name: &str, named_in: &str) -> Paths {
         let mut found = self.resolve(name, named_in);
         found.retain(|path| self.unlinked.contains(path) && path != named_in);
+        // Nobody names a file of Python without its ending. Its module has another
+        // name, `app.main`.
+        found.retain(|path| !has_python_ending(path) || has_python_ending(name));
         let is_import = self.imports.get(named_in).is_some_and(|sources| sources.contains(name));
         if is_import { Paths::default() } else { found.into() }
     }
@@ -298,7 +302,7 @@ pub(crate) fn is_script(path: &str) -> bool {
     stem_of(path).len() < path.len() || has_script_parts(path)
 }
 
-/// Without `.ts`, `.d.ts`, `.mjsx` and so on.
+/// Without `.ts`, `.d.ts`, `.mjsx`, `.py` and so on.
 pub(crate) fn stem_of(path: &str) -> &str {
     let Some((stem, ending)) = path.rsplit_once('.') else {
         return path;
@@ -306,6 +310,8 @@ pub(crate) fn stem_of(path: &str) -> &str {
     let plain = ending.strip_prefix(['c', 'm']).unwrap_or(ending);
     if matches!(plain, "js" | "ts" | "jsx" | "tsx") {
         stem.strip_suffix(".d").unwrap_or(stem)
+    } else if ending == "py" {
+        stem
     } else {
         path
     }

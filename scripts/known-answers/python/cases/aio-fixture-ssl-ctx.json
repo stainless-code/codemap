@@ -1,0 +1,39 @@
+{
+  "kind": "uses",
+  "question": "Which tests and fixtures ask pytest for the fixture `ssl_ctx` (tests/conftest.py)? Other functions have a variable of that name.",
+  "project": "aiohttp",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ssl_ctx",
+      "--in",
+      "tests/conftest.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tests/test_benchmarks_client.py#conn_type",
+    "tests/test_benchmarks_client_ws.py#conn_type",
+    "tests/test_benchmarks_web_fileresponse.py#conn_type",
+    "tests/test_client_functional.py#test_ssl_client",
+    "tests/test_client_functional.py#test_ssl_client_shutdown_timeout",
+    "tests/test_client_functional.py#test_ssl_client_alpn",
+    "tests/test_client_functional.py#test_tcp_connector_fingerprint_ok",
+    "tests/test_client_functional.py#test_tcp_connector_fingerprint_fail",
+    "tests/test_client_functional.py#test_aiohttp_request_ctx_manager_close_sess_on_error",
+    "tests/test_client_functional.py#test_aiohttp_request_ssl",
+    "tests/test_client_functional.py#test_error_in_performing_request",
+    "tests/test_connector.py#test_tcp_connector_raise_connector_ssl_error",
+    "tests/test_connector.py#test_tcp_connector_do_not_raise_connector_ssl_error",
+    "tests/test_proxy_functional.py#web_server_endpoint_url",
+    "tests/test_proxy_functional.py#test_uvloop_secure_https_proxy",
+    "tests/test_web_sendfile_functional.py#test_static_file_ssl"
+  ],
+  "found": "Python's ast with pytest's rule for fixtures: the own class, the own file, then conftest.py in the folders above; compared with git grep -w"
+}

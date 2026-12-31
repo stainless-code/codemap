@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which public names of hc/accounts/backends.py does no other file use? hc/settings.py names three of the classes, each in a string.",
+  "project": "healthchecks",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "unimported-exports",
+      "--params",
+      "path_prefix=hc/accounts/backends.py,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": ["BasicBackend"],
+  "found": "basedpyright finds no use of any; hc/settings.py has `EmailBackend`, `ProfileBackend` and `CustomHeaderBackend` in AUTHENTICATION_BACKENDS. `BasicBackend` is only their base"
+}

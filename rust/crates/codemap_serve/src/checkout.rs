@@ -1,0 +1,166 @@
+//! One working tree that a server answers for: its settings, its recipes, its
+//! index and its watcher.
+
+use std::sync::{Arc, Once, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use codemap_answers::errors;
+use codemap_index::{Line, replace_if_damaged};
+use codemap_project::Config;
+use codemap_recipes::{Catalog, Recipe, record_run};
+
+use crate::answer::{Answer, Failure};
+use crate::index::{Index, PATIENCE};
+use crate::life::Life;
+use crate::log;
+use crate::settings::Settings;
+use crate::stop::Stop;
+use crate::tools::{self, Tool};
+use crate::watch::Follow;
+
+#[derive(Debug)]
+pub(crate) struct Checkout {
+    pub(crate) settings: Settings,
+    pub(crate) index: Index,
+    pub(crate) schema: OnceLock<String>,
+    /// Of the server.
+    pub(crate) life: Arc<Life>,
+    /// Whether the log names the recipes that can't be used.
+    has_named_broken_recipes: Once,
+    is_watched: Once,
+}
+
+/// One question to a tool or a resource.
+#[derive(Debug)]
+pub(crate) struct Call {
+    pub(crate) stop: Stop,
+    /// Until then it waits for the index.
+    pub(crate) deadline: Instant,
+    /// The settings that count for it
+    pub(crate) config: Arc<Config>,
+    /// Somebody waits for it. The others are the work of a watcher.
+    pub(crate) is_question: bool,
+}
+
+/// Whether the config may run for a question, if it is a program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Trust {
+    Yes,
+    /// Nobody may have read it yet. So what its text says counts, or else the
+    /// settings from before.
+    No,
+}
+
+impl Call {
+    /// The same call with time for one more thing.
+    pub(crate) fn anew(&self) -> Self {
+        Self::new(self.stop.clone(), Arc::clone(&self.config), Instant::now() + PATIENCE)
+    }
+
+    /// For work that nobody waits for.
+    pub(crate) fn without_end(config: &Config) -> Self {
+        const LONG: Duration = Duration::from_hours(24);
+        let call = Self::new(Stop::default(), Arc::new(config.clone()), Instant::now() + LONG);
+        Self { is_question: false, ..call }
+    }
+
+    const fn new(stop: Stop, config: Arc<Config>, deadline: Instant) -> Self {
+        Self { stop, deadline, config, is_question: true }
+    }
+}
+
+impl Checkout {
+    pub(crate) fn new(settings: Settings, index: Index, life: Arc<Life>) -> Self {
+        Self {
+            settings,
+            index,
+            schema: OnceLock::new(),
+            life,
+            has_named_broken_recipes: Once::new(),
+            is_watched: Once::new(),
+        }
+    }
+
+    /// Follows the files from now on, unless it does already.
+    pub(crate) fn watch(self: &Arc<Self>, follow: Follow) {
+        self.is_watched.call_once(|| {
+            let checkout = Arc::clone(self);
+            let label = follow.label.clone();
+            let follow = move || {
+                checkout.index.watch.follow(&checkout.index, &checkout.settings, &follow);
+            };
+            if let Err(error) = thread::Builder::new().spawn(follow) {
+                log(format!("{label}: no thread for the file watcher: {error}"));
+            }
+        });
+    }
+
+    /// Ends the watcher and the runs, for good.
+    pub(crate) fn end(&self) {
+        self.index.watch.end();
+        self.index.stop(&self.settings.place.state_dir);
+    }
+
+    /// Read again for each question, so that a new recipe is there at once.
+    pub(crate) fn catalog(&self) -> Catalog {
+        let catalog = Catalog::load(&self.settings.place.state_dir);
+        self.has_named_broken_recipes.call_once(|| catalog.notes(None).iter().for_each(log));
+        catalog
+    }
+
+    pub(crate) fn params_of(&self, recipe: &str) -> Vec<String> {
+        let recipe = self.catalog().find(recipe);
+        let params = recipe.iter().flat_map(Recipe::params);
+        params.map(|param| param.name.clone()).collect()
+    }
+
+    /// Notes when a recipe ran last. Nobody misses it if that fails.
+    pub(crate) fn remember_run(config: &Config, recipe: &str) {
+        if !config.recipe_recency {
+            return;
+        }
+        let recorded =
+            codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, recipe));
+        if let Err(error) = recorded {
+            log(format!("[recency] write failed: {}", errors::message(&error)));
+        }
+    }
+
+    /// Goes by the settings as they are in the file now.
+    pub(crate) fn call(&self, stop: Stop, trust: Trust) -> Result<Call, Failure> {
+        let config = match trust {
+            Trust::Yes => self.settings.now()?,
+            Trust::No => self.settings.without_running()?,
+        };
+        let deadline = stop.since + PATIENCE;
+        Ok(Call::new(stop, config, deadline))
+    }
+
+    /// `args` were checked.
+    pub(crate) fn answer(
+        &self,
+        tool: &Tool,
+        args: serde_json::Value,
+        call: &Call,
+    ) -> Result<Answer, Failure> {
+        let answer = tools::answer(self, tool, args, call);
+        if codemap_db::has_met_damage() {
+            self.replace_damaged_index();
+        }
+        answer
+    }
+
+    /// The answer is lost, but the next one isn't.
+    fn replace_damaged_index(&self) {
+        let Ok(config) = self.settings.without_running() else { return };
+        let mut tell = |line| {
+            if let Line::Note(line) = line {
+                log(line);
+            }
+        };
+        if let Err(problem) = replace_if_damaged(&config, &mut tell) {
+            log(problem.to_string());
+        }
+    }
+}

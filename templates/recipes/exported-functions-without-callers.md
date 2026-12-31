@@ -21,6 +21,11 @@ params:
     required: false
     default: ""
     description: Only the functions of this file (default "" for all files)
+  - name: include_uncertain
+    type: boolean
+    required: false
+    default: false
+    description: When true, also list functions of Python that something else may call (`used` = `possibly`) or of which codemap can't know it (`unknown`)
 actions:
   - type: review-uses
     auto_fixable: false
@@ -54,6 +59,10 @@ codemap query --recipe exported-functions-without-callers
 codemap query --recipe exported-functions-without-callers --params path_prefix=apps/web/,row_limit=200
 codemap query --recipe exported-functions-without-callers --params file_path=src/utils.ts
 ```
+
+## How sure a row is
+
+`used`, `why` and `seen_at` say whether something may use the function after all, with the words that [`unimported-exports`](unimported-exports.md) explains. For Python, only rows with `used` = `no` are listed, unless you pass `include_uncertain=1`: a decorator such as `@app.route` may keep a function, or a config names it. The answer says how many were left out, and why.
 
 ## Entry files
 
