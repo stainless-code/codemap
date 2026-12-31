@@ -5,7 +5,6 @@ mod compare;
 mod source;
 mod text;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -371,9 +370,9 @@ impl Config {
                 None => state_dir.join(state::DATABASE),
             },
             include: match user.include {
-                Some(patterns) => {
-                    with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
-                }
+                Some(patterns) => with_contents(&patterns, |folder| {
+                    codemap_disk::is_dir(&paths::resolve(root, folder))
+                }),
                 None => default_include(python),
             },
             exclude_tracked_dir_names: if is_custom {
@@ -480,7 +479,7 @@ fn tsconfig(root: &Path, setting: TsconfigPath) -> Result<Tsconfig, Refusal> {
         TsconfigPath::Path(setting) => setting,
     };
     let path = paths::resolve(root, &setting);
-    match fs::metadata(&path) {
+    match codemap_disk::metadata(&path) {
         Err(_) => Err(Refusal(format!(
             r#"Codemap config: tsconfigPath "{setting}" does not exist (looked for {}). Fix the path or remove the setting."#,
             path.display()

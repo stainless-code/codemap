@@ -143,3 +143,22 @@ fn numbers_from_before_an_edit_are_marked() {
     let again = codemap(&root, &["ingest-coverage", "lcov.info"]);
     assert!(again.out.contains("outdated: 1 file(s) changed"), "{}", again.out);
 }
+
+/// #820: an enum member has no symbol of its own.
+#[test]
+fn impact_says_where_an_enum_member_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(folder.path()).unwrap();
+    fs::write(root.join("a.ts"), "export enum State {\n  Open,\n  Gone,\n}\n").unwrap();
+    let uses =
+        "import { State as S } from './a';\nlet one = S.Open;\nlet two: S.Open = S['Open'];\n";
+    fs::write(root.join("b.ts"), uses).unwrap();
+    for (asked, expected) in [
+        ("State.Open", "2 lines read it by name: b.ts:2, b.ts:3."),
+        ("State.Gone", "No indexed code reads it by name."),
+        ("State.Nope", "The enum `State` in a.ts:1 has no member `Nope`."),
+    ] {
+        let answer = codemap(&root, &["impact", asked]);
+        assert!(answer.err.contains(expected), "{asked}: {}{}", answer.out, answer.err);
+    }
+}

@@ -285,6 +285,37 @@ fn many_calls_wait_for_their_turn() {
     assert_eq!(answered, [u64::from(MANY), u64::from(MANY + 2)]);
 }
 
+/// A client that sends calls without end must not fill the memory, and is still heard.
+#[test]
+fn only_so_many_calls_may_wait() {
+    let folder = project();
+    let mut mcp = Mcp::start_with(folder.path(), &["mcp", "--no-watch"]);
+    mcp.ask(0, PATHS);
+    mcp.receive();
+    for id in 1..=230 {
+        mcp.ask(id, ENDLESS);
+    }
+    mcp.send(json!({ "id": 300, "method": "ping" }));
+    let mut refused = 0;
+    while let reply = mcp.receive()
+        && reply["id"] != 300
+    {
+        assert_eq!(reply["error"]["code"], -32000, "{reply}");
+        refused += 1;
+    }
+    // At most 8 have begun, and 200 wait.
+    assert!((22..=30).contains(&refused), "{refused}");
+    for id in 1..=230 {
+        let params = json!({ "requestId": id });
+        mcp.send(json!({ "method": "notifications/cancelled", "params": params }));
+    }
+    // It takes a moment until all of them are gone.
+    wait_until("there is room again", || {
+        mcp.ask(301, PATHS);
+        mcp.receive().to_string().contains("a.css")
+    });
+}
+
 #[test]
 fn without_the_token_health_only_says_that_the_server_is_up() {
     let folder = project();

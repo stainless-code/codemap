@@ -24,7 +24,7 @@ function usage(): never {
 }
 
 const args = process.argv.slice(2);
-if (args.length !== 1) usage();
+if (args.length !== 1 || args[0] === "") usage();
 const projectDir = resolve(args[0]!);
 if (!existsSync(projectDir) || !statSync(projectDir).isDirectory()) usage();
 
@@ -34,6 +34,10 @@ if (!existsSync(reportPath))
   fail(`no report: ${REPORT} was not found in ${projectDir}.`);
 if (!existsSync(surfacePath))
   fail(`no surface: ${SURFACE} was not found in ${projectDir}.`);
+for (const name of ["config.ts", "config.js"]) {
+  if (existsSync(join(projectDir, ".codemap", name)))
+    fail(`verify was not run: .codemap/${name} could run code of the agent.`);
+}
 
 const result = spawnSync(
   process.execPath,
@@ -86,6 +90,7 @@ if (
     ) ?? `exit ${result.status}`
   )
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .replace(/(?<=\.) [A-Z`].*$/, "");
   fail(`verify could not run: ${detail}`);
 }

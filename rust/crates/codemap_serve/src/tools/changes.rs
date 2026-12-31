@@ -37,7 +37,7 @@ pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<An
         Some(limit) => usize::try_from(limit).ok(),
         None => Some(DEFAULT_LIMIT),
     };
-    let location = checkout.settings.place.location();
+    let location = checkout.settings.place.location(call.trusts_base);
     let Location { root, state_dir, .. } = location;
     let base = find_base(root, base.as_deref().unwrap_or(DEFAULT_BASE))?;
     let warn = &mut |line: &str| log(line);
