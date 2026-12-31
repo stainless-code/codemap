@@ -45,6 +45,8 @@ pub enum Outsider {
     Package,
     /// A framework or a tool finds its file by the name, or a person starts it.
     EntryFile,
+    /// Nothing in the index imports its file, so something else may load it.
+    FileNotImported,
 }
 
 impl OutsideCaller {
@@ -77,6 +79,9 @@ impl OutsideCaller {
             ),
             Outsider::EntryFile => format!(
                 "`{who}` is a file that a framework, a tool or a person starts, which may {call} `{name}`"
+            ),
+            Outsider::FileNotImported => format!(
+                "nothing that codemap reads imports `{who}`, and what else loads it may {call} `{name}`"
             ),
             Outsider::Extends if who == "(expression)" => format!(
                 "`{class}` in {place} extends a class that codemap can't follow, which may {call} `{name}`"
@@ -173,6 +178,12 @@ const ENTRY_FILES: &str = "
   SELECT path FROM framework_entry_files WHERE path IN (SELECT value FROM json_each(?))
   ORDER BY path LIMIT 1";
 
+const FILES_NOT_IMPORTED: &str = "
+  SELECT module.value FROM json_each(?) module
+  WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = module.value)
+    AND NOT EXISTS (SELECT 1 FROM dynamic_imports d WHERE d.resolved_path = module.value)
+  ORDER BY module.key LIMIT 1";
+
 /// Whether something that isn't in the index can import the target. Only worth the
 /// time if nobody else may call it.
 pub(super) fn find_importers(
@@ -201,6 +212,13 @@ pub(super) fn find_importers(
     if let Some((package, file)) = packages.into_iter().next() {
         return Ok(vec![caller(Outsider::Package, package, Some(file))]);
     }
-    let files: Vec<String> = rows(db, ENTRY_FILES, [&modules], |row| row.get(0))?;
-    Ok(files.into_iter().map(|file| caller(Outsider::EntryFile, file, None)).collect())
+    for (by, sql) in
+        [(Outsider::EntryFile, ENTRY_FILES), (Outsider::FileNotImported, FILES_NOT_IMPORTED)]
+    {
+        let files: Vec<String> = rows(db, sql, [&modules], |row| row.get(0))?;
+        if let Some(file) = files.into_iter().next() {
+            return Ok(vec![caller(by, file, None)]);
+        }
+    }
+    Ok(Vec::new())
 }

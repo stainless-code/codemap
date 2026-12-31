@@ -11,6 +11,8 @@ use codemap_project::Config;
 use codemap_project::config::Overrides;
 
 const HANDED_ON: &str = "the whole module or object with `save` is passed on in b.ts:2";
+/// So that nobody else has to load `a.ts`.
+const IMPORTER: (&str, &str) = ("index.ts", "import './a';");
 const CERTAIN: &str = "codemap knows of no place that may call it.";
 const UNKNOWN_PATH: &str =
     "1 line may take it out of a file whose path is only known when the code runs, first b.ts:1";
@@ -21,6 +23,16 @@ const CASES: &[(&str, &str, &str)] = &[
     ("app.save = () => {};", "", "can't follow the object that holds `save` in a.ts:1"),
     ("export default { save() {} };", "import a from './a';\nregister(a);", HANDED_ON),
     ("export default { save() {} };", "", "can't follow the object that holds `save` in a.ts:1"),
+    (
+        "function f() { new Stream({ save() {} }); }",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
+    (
+        "class A { hooks = { save() {} }; }",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
     // A part of one.
     (PARTS, "import { api } from './a';\nregister(api.files);", HANDED_ON),
     (PARTS, "import { api } from './a';\nregister(api.users);", CERTAIN),
@@ -42,7 +54,7 @@ const PARTS: &str = "export const api = { files: { save() {}, last() {} }, users
 #[test]
 fn an_answer_names_who_else_may_hold_the_function() {
     for (own, other, expected) in CASES {
-        let files = [("package.json", "{}"), ("a.ts", *own), ("b.ts", *other)];
+        let files = [IMPORTER, ("package.json", "{}"), ("a.ts", *own), ("b.ts", *other)];
         let answer = ask(&files, "save", "a.ts");
         assert!(answer.contains(expected), "{own}\n{other}\n\n{answer}");
     }
@@ -170,7 +182,8 @@ const FROM_OUTSIDE: &[(&str, &str, &str)] = &[
 #[test]
 fn an_answer_names_what_calls_a_function_from_outside() {
     for (target, code, expected) in FROM_OUTSIDE {
-        let answer = ask(&[("package.json", "{}"), ("a.ts", *code)], target, "a.ts");
+        let files = [IMPORTER, ("package.json", "{}"), ("a.ts", *code)];
+        let answer = ask(&files, target, "a.ts");
         assert!(answer.contains(expected), "{target}\n{code}\n\n{answer}");
     }
 }
@@ -233,7 +246,11 @@ fn an_answer_names_who_imports_a_file_from_outside() {
         let answer = ask("", target, in_path);
         assert!(answer.contains(&expected), "{target}\n\n{answer}");
     }
-    assert!(ask(r#","private":true"#, "Shop", "api.ts").contains(CERTAIN));
+    let answer = ask(r#","private":true"#, "Shop", "api.ts");
+    assert!(
+        answer.contains("nothing that codemap reads imports `index.ts`, and what else loads it"),
+        "{answer}"
+    );
 }
 
 #[test]

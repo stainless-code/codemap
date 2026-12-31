@@ -106,6 +106,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
     - a member of a class that has a decorator, or that extends or implements something from a package (`componentDidMount`)
     - a class that a decorator gets as a type: `add(@Body() dto: OrderDto)`
     - what a published package offers, and the exports of a file that a framework or a tool finds by its name, such as `GET` in `route.ts`
+    - an export of a file that nothing imports: a migration, or a setup file that a config names
 
     With a certain caller, nobody takes the function for unused, and most answers in a NestJS project would have such a sentence.
 
