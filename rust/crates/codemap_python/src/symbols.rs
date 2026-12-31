@@ -32,6 +32,7 @@ impl<'a> Walk<'a> {
         let symbol = self.add_symbol(Symbol {
             signature: format!("{name}({})", shown.join(", ")),
             doc,
+            value_type: self.written_result(function),
             function: Some(Function {
                 params: params.len(),
                 return_type: function.returns.as_ref().map(|returns| self.text(returns.range())),
@@ -49,12 +50,14 @@ impl<'a> Walk<'a> {
         );
         let is_test = self.test(function, (line_start, line_end));
 
+        let typed = self.typed_parameters(function);
         let scope_kind = if is_method { "method" } else { "function" };
         self.push(AroundKind::Function, scope_kind, name, Some(symbol), (line_start, line_end));
         let is_static =
             function.decorator_list.iter().any(|one| self.parts_of(one).0 == "staticmethod");
         let around = self.here();
         around.is_async = function.is_async;
+        around.typed = typed;
         around.bound = Bound::of_function(
             &function.parameters,
             function.type_params.as_deref(),
@@ -217,6 +220,8 @@ impl<'a> Walk<'a> {
         if !self.here().constants.insert(name) {
             return;
         }
+        let value_type =
+            annotation.and_then(|one| self.written_type(one)).and_then(|typed| typed.way.to_json());
         let annotation =
             annotation.map_or_else(String::new, |one| format!(": {}", self.text(one.range())));
         let lines = (self.line(statement.start()), self.last_line(statement));
@@ -224,6 +229,7 @@ impl<'a> Walk<'a> {
         let symbol = Symbol {
             signature: on_one_line(&format!("{name}{annotation}")),
             value: value.and_then(|value| self.plain_value(value)),
+            value_type,
             name,
             name_at,
             name_end,
@@ -267,6 +273,7 @@ impl<'a> Walk<'a> {
             signature: String::new(),
             doc: None,
             value: None,
+            value_type: None,
             parent: (around.kind != AroundKind::Module).then_some(around.name),
             name_at: codemap_text::Position { line: 0, column: 0 },
             name_end: 0,

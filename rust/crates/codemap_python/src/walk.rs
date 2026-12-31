@@ -18,6 +18,7 @@ use crate::effects::has_effects;
 use crate::imports::Modules;
 use crate::names::is_literal;
 use crate::tests::{Tests, is_test_file};
+use crate::written::Typed;
 use codemap_facts::{Facts, RuntimeMarker, Scope, Try};
 
 /// The module, a class or a function around the walk.
@@ -41,6 +42,8 @@ pub(crate) struct Around<'a> {
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
     pub(crate) receiver: Option<&'a str>,
+    /// Its parameters whose type is known.
+    pub(crate) typed: Vec<(&'a str, Typed)>,
     /// Parameters of its tests that `parametrize` gives a value.
     pub(crate) given: Vec<&'a str>,
 }
@@ -182,6 +185,7 @@ impl<'a> Walk<'a> {
             bound: Bound::default(),
             inner: Vec::new(),
             receiver: None,
+            typed: Vec::new(),
             given: Vec::new(),
         });
     }

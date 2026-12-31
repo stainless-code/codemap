@@ -453,6 +453,7 @@ impl<'a> Walk<'a> {
             signature: String::new(),
             doc,
             value: None,
+            value_type: None,
             parent: None,
             name_at,
             name_end,

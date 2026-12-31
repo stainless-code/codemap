@@ -4,11 +4,13 @@
 
 mod copied;
 mod rows;
+mod way;
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 pub use copied::TokenList;
+pub use way::Way;
 
 use codemap_text::{CloneTokens, Lines, Marker, Position, Tags, js};
 
@@ -116,6 +118,8 @@ pub struct Symbol<'a> {
     pub doc: Option<String>,
     /// Of a constant, if it is a plain one.
     pub value: Option<String>,
+    /// What a field or a variable holds, in the words of the language.
+    pub value_type: Option<String>,
     pub parent: Option<&'a str>,
     pub name_at: Position,
     pub name_end: u32,
