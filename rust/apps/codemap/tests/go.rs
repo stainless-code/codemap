@@ -2,6 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
+#[expect(dead_code, reason = "one promise needs the links between files")]
 mod mixed;
 #[expect(dead_code, reason = "other tests use the rest")]
 mod project;

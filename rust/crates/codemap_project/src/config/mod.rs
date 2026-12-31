@@ -75,7 +75,6 @@ const ALWAYS_EXCLUDE: [&str; 3] = ["node_modules", ".git", "audit-cache"];
 const MIN_CLONE_TOKENS: u64 = 40;
 const HALF_LIFE_DAYS: f64 = 90.0;
 
-/// All settings, with the defaults filled in and full paths.
 /// The languages beside JavaScript that are read. Each is a preview, so nobody gets
 /// it unasked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,6 +105,7 @@ impl Previews {
     }
 }
 
+/// All settings, with the defaults filled in and full paths.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub root: PathBuf,

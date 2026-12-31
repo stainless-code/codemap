@@ -328,7 +328,9 @@ impl<'a> Walk<'a> {
         values: &[Expression],
         start: impl Fn(usize) -> usize,
     ) {
-        typ.iter().for_each(|typ| self.typ(typ));
+        if let Some(typ) = typ {
+            self.typ(typ);
+        }
         let is_top = self.is_top();
         let mut locals = Vec::new();
         for (at, name) in names.iter().enumerate() {

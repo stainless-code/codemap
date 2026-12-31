@@ -40,7 +40,9 @@ impl Walk<'_> {
             Some("_") => ("", "side-effect"),
             Some(".") => ("*", "namespace"),
             Some(name) => (name, "namespace"),
-            None => (self.project.name_of(source).unwrap_or(assumed_name(source)), "namespace"),
+            None => {
+                (self.project.name_of(source).unwrap_or_else(|| assumed_name(source)), "namespace")
+            }
         };
         let names = match kind {
             "side-effect" => serde_json::json!([]),
