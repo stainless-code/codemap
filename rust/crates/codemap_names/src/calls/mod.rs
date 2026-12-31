@@ -262,6 +262,18 @@ impl<'a> Resolver<'a> {
                 let name = texts.name(callee);
                 return Ok(self.fixture(file, name, own_class, row.get(13)?));
             }
+            if let Some(way) = row.optional_text(8)? {
+                return self.typed_method(&MemberCall {
+                    id: row.get(0)?,
+                    file,
+                    scope,
+                    callee,
+                    columns: row.get(3)?,
+                    this_class: None,
+                    this_is_static: false,
+                    receiver_type: Some(way),
+                });
+            }
             return self.python(&PythonCall { file, scope, callee, own_class });
         }
         if self.index.go.has(file) {
