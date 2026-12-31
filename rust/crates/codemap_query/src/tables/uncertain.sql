@@ -230,6 +230,15 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
     )
   UNION ALL
+  -- `def setup(bot)` in each extension, wherever it is: a program asks for it by name.
+  SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
+  FROM (
+    SELECT s.file_path AS path, s.name, COUNT(*) OVER (PARTITION BY s.signature) AS files
+    FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
+      AND s.kind = 'function'
+  )
+  WHERE files > 2
+  UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start
   FROM temp.word_mentions

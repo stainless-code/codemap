@@ -267,6 +267,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`type-ancestors` ends with the base from outside the project,** such as `React.Component`, with no file. The answer was empty for a class that only extends a library.
 - **Fewer wrong rows in the lists of unused code.** An outside check read 66 rows in five projects. What it found is right now: the source of an entry in `dist/production/`, a name in a list of strings or made by a template, a file that code loads by its path, and what a page in Markdown tells its readers to import.
 - **`unimported-exports` tells an export that its own file uses from one that nothing uses.** `used` is `in_own_file` for the first, and `no` only for the second, so a program that asks for `used = 'no'` now gets what can go completely. The first line of the answer counts both, and each row has a `line_start`.
+- **`circular-imports` has the line of the import** with which the way around begins, so SARIF, annotations and editors lead there.
+- **`env-var-audit` works for Vite, Bun and Deno.** It finds `import.meta.env.X`, `Bun.env.X`, `Deno.env.get("X")`, `const { X } = process.env`, and `env.X` after `const env = loadEnv(…)`, also in Vue, Svelte and Astro scripts. New columns: `read_from`, `first_use` and `declared_at`, the `.env` file or the type that names the variable. In excalidraw it lists 35 variables instead of 13. The index has the new kind `import-meta-env` in `runtime_markers`, so it is built again once.
 - **Every recipe takes `row_limit`.** 29 refused it. They still show all rows without it. `codemap apply` refuses it for edits, because half of a change can break the code.
 - **`type-ancestors` says in `extended_in` which type names the base,** as `file:line`.
 - **The first line of each recipe says in plain words what it lists,** because `codemap recipes` and agents choose by it. 29 of them read like "Parse-resolved call sites with precise positions".
@@ -313,6 +315,8 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 **Updates of packages**
 
 - **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.
+
+- **`impact zod` lists which files import a package and which functions, classes, types and constants use it.** It was "No indexed file defines "zod"". `npm:zod` asks for the package when something else has the name.
 
 **Projects and files**
 

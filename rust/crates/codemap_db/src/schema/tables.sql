@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','main','sys-path','own-names','kept-import')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -623,6 +623,7 @@ framework_signs(framework, config, package) AS (
     ('nitro', 'nitro.config.*', 'nitro'),
     ('nitro', NULL, 'nitropack'),
     ('nitro', 'nuxt.config.*', 'nuxt'),
+    ('nitro-app', 'nitro.config.*', 'nitro'),
     ('nuxt', 'nuxt.config.*', 'nuxt'),
     ('qwik', NULL, '@builder.io/qwik-city'),
     ('qwik', NULL, '@qwik.dev/router'),
@@ -660,7 +661,7 @@ framework_folders(framework, folder, stems, below) AS (
     ('gatsby', '', ' gatsby-browser gatsby-config gatsby-node gatsby-ssr ', 'top'),
     ('gatsby', 'src/api/', NULL, 'all'),
     ('gatsby', 'src/pages/', NULL, 'all'),
-    ('kit', 'src/', ' hooks instrumentation params service-worker ', 'top'),
+    ('kit', 'src/', ' env hooks instrumentation params service-worker ', 'top'),
     ('kit', 'src/params/', NULL, 'all'),
     ('kit', 'src/service-worker/', ' index ', 'top'),
     ('next', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),
@@ -674,6 +675,11 @@ framework_folders(framework, folder, stems, below) AS (
     ('nitro', 'server/routes/', NULL, 'all'),
     ('nitro', 'server/tasks/', NULL, 'all'),
     ('nitro', 'server/utils/', NULL, 'all'),
+    ('nitro-app', 'api/', NULL, 'all'),
+    ('nitro-app', 'middleware/', NULL, 'all'),
+    ('nitro-app', 'plugins/', NULL, 'all'),
+    ('nitro-app', 'routes/', NULL, 'all'),
+    ('nitro-app', 'tasks/', NULL, 'all'),
     ('nuxt', '', ' app error ', 'top'),
     ('nuxt', 'app/', ' app error router ', 'top'),
     ('nuxt', 'app/layouts/', NULL, 'all'),
@@ -1001,6 +1007,10 @@ built_in(path) AS (
     -- longer than most queries.
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
+
+    -- The names in files such as .env.example. Empty here, for the same reason.
+    CREATE VIEW IF NOT EXISTS env_file_variables AS
+    SELECT '' AS name, '' AS file_path, 0 AS line_start WHERE 0;
 
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,

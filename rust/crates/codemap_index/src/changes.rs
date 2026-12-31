@@ -377,8 +377,11 @@ fn spell(
         .collect()
 }
 
-/// The folders of these files that look as they did when the index listed them,
-/// and with them all above.
+/// The folders of these files that look as they did when the index listed them, and
+/// still have the same name.
+///
+/// A new name in a folder changes only that one, such as the `.codemap` in the project
+/// itself. So its names are read, and the folders below can be unchanged.
 fn find_unchanged_folders<'a>(
     config: &Config,
     listed_at: i64,
@@ -400,9 +403,21 @@ fn find_unchanged_folders<'a>(
         })
     });
     let mut unchanged = FxHashSet::default();
+    // Of those that did change and still have their name.
+    let mut names: FxHashMap<&str, FxHashSet<String>> = FxHashMap::default();
     for (folder, is_unchanged) in folders.into_iter().zip(are_unchanged) {
-        if is_unchanged && (folder.is_empty() || unchanged.contains(folder_of(folder))) {
+        let (above, name) = folder.rsplit_once('/').unwrap_or(("", folder));
+        let has_its_name = folder.is_empty()
+            || unchanged.contains(above)
+            || names.get(above).is_some_and(|names| names.contains(name));
+        if !has_its_name {
+            continue;
+        }
+        if is_unchanged {
             unchanged.insert(folder.to_owned());
+        } else {
+            let found = codemap_disk::names(&config.root.join(folder));
+            names.insert(folder, found.into_iter().collect());
         }
     }
     unchanged
@@ -453,7 +468,42 @@ pub(crate) fn is_new_index_faster<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+    use std::{fs, thread};
+
+    use codemap_project::config::{Overrides, UserConfig};
+
     use super::*;
+
+    #[test]
+    fn a_new_name_changes_only_its_own_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        for folder in ["src/deep/er", "other"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let user = UserConfig::default();
+        let config =
+            Config::resolve(root, &root.join(".codemap"), user, &Overrides::default(), &mut |_| {})
+                .unwrap();
+        let files = ["a.ts", "src/deep/er/b.ts", "other/c.ts"].map(str::to_owned);
+        thread::sleep(Duration::from_millis(TIME_STEP.unsigned_abs() + 100));
+        let listed_at = now();
+        let unchanged = || {
+            let mut found: Vec<String> =
+                find_unchanged_folders(&config, listed_at, files.iter()).into_iter().collect();
+            found.sort_unstable();
+            found
+        };
+        assert_eq!(unchanged(), ["", "other", "src", "src/deep", "src/deep/er"]);
+        fs::create_dir(root.join(".codemap")).unwrap();
+        assert_eq!(unchanged(), ["other", "src", "src/deep", "src/deep/er"]);
+        fs::write(root.join("src/deep/new"), "").unwrap();
+        assert_eq!(unchanged(), ["other", "src", "src/deep/er"]);
+        // Its own time stays, and those below, too.
+        fs::rename(root.join("src"), root.join("SRC")).unwrap();
+        assert_eq!(unchanged(), ["other"]);
+    }
 
     #[test]
     fn a_large_project_is_made_again_after_a_smaller_part() {

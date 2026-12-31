@@ -277,7 +277,11 @@ fn what_a_config_only_chooses_or_renames_is_not_loaded_by_all() {
     assert_eq!(project.affected(&["test/clock.ts"]), ["test/clock.test.ts"]);
 }
 
-/// Each step changes some files, and says which tests then need `changed`. The
+/// What it is, the files that it writes or deletes, a file, and the tests that
+/// need that file then.
+type Step<'a> = (&'a str, &'a [(&'a str, Option<&'a str>)], &'a str, &'a [&'a str]);
+
+/// Each step changes some files, and says which tests need a file then. The
 /// index of the steps before has to say the same as a new one.
 #[test]
 fn an_index_keeps_up_with_what_loads_a_file() {
@@ -299,7 +303,6 @@ fn an_index_keeps_up_with_what_loads_a_file() {
     let all = ["a.test.ts", "run.test.ts"];
     let run_test = ["run.test.ts"];
     let (vitest, vite) = ("vitest.config.ts", "vite.config.ts");
-    type Step<'a> = (&'a str, &'a [(&'a str, Option<&'a str>)], &'a str, &'a [&'a str]);
     let steps: &[Step] = &[
         ("nothing loads it", &[], "setup.ts", &[]),
         ("a config comes", &[(vitest, Some(&config("\"./setup.ts\"")))], "setup.ts", &all),

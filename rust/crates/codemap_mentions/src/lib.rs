@@ -5,6 +5,7 @@ mod commands;
 mod comments;
 mod configs;
 mod dotted;
+mod folders;
 mod includes;
 mod looked_for;
 mod may_be;
@@ -120,8 +121,15 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
             place.is_string = strings::is_only_a_name(text, place.at, named_in);
         }
         places.extend(may_be::names(text, named_in, names));
+        places.extend(folders::uses(text, named_in, names));
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
+    } else if is_config(named_in) {
+        places.extend(folders::uses_in_config(text, named_in, names));
+        places.extend(may_be::indexes(text, named_in, names));
+        if has_commands {
+            places.extend(patterns::uses_in_config(text, named_in, names));
+        }
     } else if has_commands {
         places.extend(patterns::uses_in_config(text, named_in, names));
     }
@@ -156,6 +164,16 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         }
     }
     mentions
+}
+
+/// A tsconfig only says where code is, and the index follows its aliases.
+fn is_config(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let is_of_typescript = name.contains("tsconfig") || name.starts_with("jsconfig");
+    !is_of_typescript
+        && [".json", ".jsonc", ".json5", ".toml", ".yml", ".yaml"]
+            .iter()
+            .any(|end| path.ends_with(end))
 }
 
 /// A source map or a list of known problems names every file.

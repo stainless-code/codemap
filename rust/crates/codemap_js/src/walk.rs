@@ -812,6 +812,7 @@ impl<'a> Visit<'a> for Walk<'a> {
         self.requires.call(&mut self.cx, it);
         self.cx.note_side_effect();
         self.cx.mark_console(it);
+        self.cx.mark_env_call(it);
         self.tests.enter_call(&mut self.cx, it);
         walk::walk_call_expression(self, it);
         self.tests.exit_call(it);

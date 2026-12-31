@@ -19,6 +19,16 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - circular-imports > lists a file with its strongest cycle: `d.ts` only uses its import of `c.ts` in `typeof` in a type. TypeScript writes no such import, so the way has `d.ts -type-> c.ts`.
 
+### src/application/unreached-by-pattern.test.ts
+
+- a joined path > a folder that is only read: `join(__dirname, "parts")` names the folder, so something may load the files there. `src/parts/one.ts` is `possibly` used, with that place as `seen_at`, and no longer `no`.
+- a joined path > over an object of constants: The same for `src/setups/a/other.mjs`.
+
+### src/application/dead-code-recipes.test.ts
+
+- imports of own packages that lead nowhere > unimported-exports says that its list is unsafe: The entry of `@acme/lib` is `./dist/bundle.js`, and no source belongs to it. Others may use everything the package has, so both exports are `unknown` and the list has no row. The warning still comes.
+- imports of own packages that lead nowhere > exported-functions-without-callers says that its list is unsafe: The same.
+
 ### src/application/entry-files.test.ts
 
 - the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
@@ -77,7 +87,6 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - the message about modules that are handed on > names the exports of one file, however many they are: The same.
 - the message about modules that are handed on > counts each export once, at its first place: The same.
 - the message about modules that are handed on > counts only functions without a call for the list of functions: The same.
-- names that only a type, a test or a path with a variable takes > codemap changes says that a type lost its last use: `import("./lib").T` is an import of `lib.ts`, as `import type` is. So the file has lost its last use outside of tests, too.
 
 ### src/application/object-function-calls.test.ts
 
@@ -227,6 +236,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-rename-report.test.ts
 
+- codemap rename refuses > a constructor property: `constructor(private size)` belongs to its class alone, so `rename` finds every use and takes it, as it takes other private members.
 - codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
 
 ### src/application/boundary-rules.test.ts

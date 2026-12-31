@@ -466,14 +466,14 @@ Columns: `id`, `file_path`, `caller_scope`, `awaited_expression`, `awaited_calle
 
 ### runtime_markers
 
-`console` calls, `debugger`, `throw` and `process.env`.
+`console` calls, `debugger`, `throw`, and where the code reads environment variables.
 
 Columns: `id`, `file_path`, `kind`, `line_start`, `column_start`, `column_end`, `detail`, `scope_local_id`
 
 | Column | Meaning |
 | --- | --- |
-| `kind` | `console`, `debugger`, `throw` or `process-env` |
-| `detail` | The method, the variable, or what is thrown |
+| `kind` | `console`, `debugger`, `throw`, `process-env` (also `Bun.env` and `Deno.env`) or `import-meta-env` |
+| `detail` | The method, the variable, or what is thrown. Empty when the code takes all variables at once |
 
 ### parse_errors
 
@@ -585,6 +585,12 @@ Columns: `path`
 A view: files in Python, Go and Rust, with their language.
 
 Columns: `path`, `language`
+
+### env_file_variables
+
+The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.
+
+Columns: `name`, `file_path`, `line_start`
 
 ### uncertain_uses
 

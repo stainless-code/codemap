@@ -429,22 +429,15 @@ impl Updates {
             &updates.iter().map(|update| imported_name(&update.name)).collect(),
         )?;
         let importers = Importers::of(db, updates, loaded_in)?;
-        let mut mentions = mentions(db, updates)?;
+        let mut mentions = mentions(db, updates.iter().map(|update| &*update.name))?;
         let mut files = IndexSet::new();
         let mut added = Vec::new();
         for update in updates {
             let importing = importers.of_update(update);
             files.extend(importing.iter().map(|file| (*file).to_owned()));
             let places = mentions.entry(update.name.clone()).or_default();
-            for place in elsewhere.get(&imported_name(&update.name)).into_iter().flatten() {
-                let file = place.rsplit_once(':').map_or(&**place, |(file, _)| file);
-                let is_known = |known: &String| known.starts_with(&format!("{file}:"));
-                if places.len() < NAMED
-                    && !importing.contains(&file)
-                    && !places.iter().any(is_known)
-                {
-                    places.push(place.clone());
-                }
+            if let Some(more) = elsewhere.get(&imported_name(&update.name)) {
+                add_places(places, more, |file| importing.contains(&file));
             }
             added.push(PackageUpdate {
                 package: update.name.clone(),
@@ -614,16 +607,80 @@ fn depth(folder: &str) -> usize {
     if folder == "." { 0 } else { folder.split('/').count() }
 }
 
-/// Where scripts and configs certainly name these packages.
-fn mentions(
+/// Adds the first place of each file that isn't known yet.
+fn add_places(places: &mut Vec<String>, more: &[String], imports: impl Fn(&str) -> bool) {
+    for place in more {
+        let file = place.rsplit_once(':').map_or(&**place, |(file, _)| file);
+        let is_known = |known: &String| known.starts_with(&format!("{file}:"));
+        if places.len() < NAMED && !imports(file) && !places.iter().any(is_known) {
+            places.push(place.clone());
+        }
+    }
+}
+
+/// Who uses a package without an import.
+#[derive(Debug, Default)]
+pub(crate) struct OtherUsers {
+    /// Files that hand its name to something that loads it.
+    pub(crate) loaded_in: Vec<String>,
+    /// The first scripts, configs and other places that name it.
+    pub(crate) named_in: Vec<String>,
+    /// Packages that need it, if no `package.json` asks for it itself.
+    pub(crate) needed_by: Vec<String>,
+}
+
+/// `imported_as` are the names that an import has for it.
+pub(crate) fn find_other_users(
     db: &Connection,
-    updates: &[Update],
+    root: &Path,
+    name: &str,
+    imported_as: &IndexSet<String>,
+) -> rusqlite::Result<OtherUsers> {
+    let Named { loaded_in, elsewhere } =
+        named::find(db, root, &imported_as.iter().cloned().collect())?;
+    let importing: IndexSet<String> = rows(
+        db,
+        "SELECT DISTINCT file_path FROM package_imports
+         WHERE package IN (SELECT value FROM json_each(?))",
+        [json(imported_as)],
+        |row| row.get(0),
+    )?
+    .into_iter()
+    .collect();
+    let mut named_in = mentions(db, [name].into_iter())?.remove(name).unwrap_or_default();
+    let more: Vec<String> =
+        imported_as.iter().filter_map(|name| elsewhere.get(name)).flatten().cloned().collect();
+    add_places(&mut named_in, &more, |file| importing.contains(file));
+    let asking = Asking::of(db, root, name)?.packages;
+    let mut needed_by: IndexSet<String> = asking.into_iter().map(|(_, package)| package).collect();
+    if needed_by.contains(name) {
+        needed_by.clear();
+    }
+    Ok(OtherUsers {
+        loaded_in: imported_as
+            .iter()
+            .filter_map(|name| loaded_in.get(name))
+            .flatten()
+            .cloned()
+            .collect(),
+        named_in,
+        needed_by: needed_by.into_iter().collect(),
+    })
+}
+
+/// Where scripts and configs certainly name these packages, without an import.
+fn mentions<'a>(
+    db: &Connection,
+    names: impl Iterator<Item = &'a str>,
 ) -> rusqlite::Result<FxHashMap<String, Vec<String>>> {
-    let names: IndexSet<&String> = updates.iter().map(|update| &update.name).collect();
+    let names: IndexSet<&str> = names.collect();
     let found: Vec<(String, String, Option<u32>)> = rows(
         db,
-        "SELECT package, file_path, line_number FROM package_mentions
+        "SELECT package, file_path, line_number FROM package_mentions m
          WHERE is_possible = 0 AND package IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS (
+             SELECT 1 FROM package_imports i
+             WHERE i.file_path = m.file_path AND i.package = m.package)
          ORDER BY file_path",
         [json(&names)],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

@@ -115,6 +115,7 @@ fn may_be_path(word: &str) -> bool {
         && word.len() <= LONGEST_PATH
         && !word.starts_with("//")
         && !word.contains("://")
+        && !word.contains("${")
         && !word.contains(IN_NO_PATH)
 }
 
@@ -151,7 +152,8 @@ mod tests {
 
     #[test]
     fn code_that_starts_programs_can_mean_any_path() {
-        let source = "execa('node bin/cli.js --a=1 https://a.b/c src/*.ts', { cwd: 'a' })";
+        let source =
+            "execa(`node bin/cli.js --a=1 https://a.b/c src/*.ts a/${b}.js`, { cwd: 'a' })";
         assert_eq!(found(source, true), ["word bin/cli.js"]);
         assert_eq!(found(source, false), [""; 0]);
     }

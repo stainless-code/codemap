@@ -23,6 +23,8 @@ pub(crate) struct Names {
     in_order: Vec<String>,
     /// The names that are looked for, without an ending.
     sought: FxHashSet<String>,
+    /// Those of folders with an `index` that is looked for.
+    folders: FxHashSet<String>,
     by_stem: Lists,
     /// The path and `/` with its stem.
     by_name: FxHashMap<String, Vec<(String, String)>>,
@@ -45,6 +47,11 @@ impl Names {
     pub(crate) fn read(db: &Connection, unlinked: Vec<String>) -> rusqlite::Result<Self> {
         let mut names = Self {
             sought: unlinked.iter().map(|path| name_of(stem_of(path)).to_owned()).collect(),
+            folders: unlinked
+                .iter()
+                .filter(|path| name_of(stem_of(path)) == "index")
+                .map(|path| name_of(folder_of(path)).to_owned())
+                .collect(),
             unlinked: unlinked.iter().cloned().collect(),
             in_order: unlinked,
             by_stem: Lists::default(),
@@ -100,6 +107,11 @@ impl Names {
         self.sought.contains(stem_of(without_punctuation(name)))
     }
 
+    /// Whether an `index` in a folder with this name is looked for.
+    pub(crate) fn is_sought_folder(&self, name: &str) -> bool {
+        self.folders.contains(name)
+    }
+
     /// The folder of the nearest manifest.
     pub(crate) fn package_of<'a>(&self, path: &'a str) -> &'a str {
         package_of(path, |folder| self.packages.contains(folder))
@@ -145,9 +157,48 @@ impl Names {
         self.imports.get(named_in).is_some_and(|sources| sources.contains(name))
     }
 
-    /// Whether this is the name of only one file.
-    pub(crate) fn is_rare(&self, name: &str) -> bool {
-        self.by_name.get(name).is_some_and(|files| files.len() == 1)
+    /// Whether this is the name of only one file, in the project or in this package.
+    pub(crate) fn is_rare(&self, name: &str, in_package: Option<&str>) -> bool {
+        let files = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
+        let is_there =
+            |path: &str| in_package.is_none_or(|package| self.package_of(path) == package);
+        files.iter().filter(|(path, _)| is_there(path)).count() == 1
+    }
+
+    /// Those in the same package, if one folder has them all.
+    pub(crate) fn in_one_folder(&self, paths: &[String], named_in: &str) -> Paths {
+        let home = self.package_of(named_in);
+        let near: Vec<String> =
+            paths.iter().filter(|path| self.package_of(path) == home).cloned().collect();
+        let folder = near.first().map(|path| folder_of(path));
+        let is_one = near.iter().all(|path| Some(folder_of(path)) == folder);
+        if is_one { near.into() } else { Paths::default() }
+    }
+
+    /// All files below a folder that `path` names, seen from the file, its package or
+    /// the project.
+    pub(crate) fn files_in_folder(&self, path: &str, named_in: &str) -> Paths {
+        /// Naming one of these says nothing about a file in it.
+        const ORDINARY: [&str; 9] =
+            ["app", "apps", "examples", "lib", "node_modules", "packages", "source", "src", "test"];
+        for home in [folder_of(named_in), self.package_of(named_in), "."] {
+            let folder = join(home, path.trim_end_matches('/'));
+            if folder == "." || folder.starts_with("..") || ORDINARY.contains(&name_of(&folder)) {
+                continue;
+            }
+            let start = format!("{folder}/");
+            if named_in.starts_with(&start) || self.packages.contains(&folder) {
+                continue;
+            }
+            let found = shared(&self.between, start.clone(), || {
+                let below = self.in_order.iter().filter(|path| path.starts_with(&start));
+                below.filter(|path| !has_python_ending(path)).cloned().collect()
+            });
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        Paths::default()
     }
 
     fn resolve(&self, name: &str, named_in: &str) -> Vec<String> {

@@ -480,6 +480,33 @@ fn an_entry_that_is_a_build_offers_what_its_source_has() {
     }
 }
 
+/// Another tool builds them, and only its own config says from what.
+#[test]
+fn a_package_that_names_no_entry_leaves_a_doubt() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"all","private":true}"#,
+        "modules/store/package.json": r#"{"name":"store","version":"1.0.0"}"#,
+        "modules/store/src/index.ts": "export { A } from \"./a\";\n",
+        "modules/store/src/a.ts": "export const A = 1;\nexport const B = 1;\n",
+        "modules/app/package.json": r#"{"name":"app","private":true}"#,
+        "modules/app/src/index.ts": "export const C = 1;\n",
+        "modules/rush/package.json": r#"{"name":"rush","main":"./lib-commonjs/index.js","types":"./dist/x.d.ts"}"#,
+        "modules/rush/src/index.ts": "export const D = 1;\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport \"./modules/store/src/index\";\nimport \"./modules/app/src/index\";\nimport \"./modules/rush/src/index\";\ntest(\"a\", () => {});\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS[..4]);
+    assert_eq!(
+        rows,
+        [
+            "modules/app/src/index.ts C no no_use_found",
+            "modules/rush/src/index.ts D unknown called_from_outside",
+            "modules/store/src/a.ts A possibly passed_on",
+            "modules/store/src/a.ts B no no_use_found",
+            "modules/store/src/index.ts A possibly called_from_outside",
+        ]
+    );
+}
+
 /// A list of names, a template that makes them, the path of the file, and a page that
 /// shows how to import it.
 #[test]

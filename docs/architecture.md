@@ -809,13 +809,13 @@ Every JSX element and attribute in `.tsx`/`.jsx` files and in `.js`/`.mjs`/`.cjs
 
 ### `runtime_markers` — Operational signals (`STRICT`)
 
-Every `console.*` call, `debugger` statement, `throw` statement, and `process.env.X` access. Powers `find-console-calls` + `env-var-audit`.
+Every `console.*` call, `debugger` statement, `throw` statement, and each place that reads an environment variable. Powers `find-console-calls` + `env-var-audit`.
 
 | Column         | Type       | Description                                                                                        |
 | -------------- | ---------- | -------------------------------------------------------------------------------------------------- |
 | id             | INTEGER PK | Auto-increment row id                                                                              |
 | file_path      | TEXT FK    | Containing file                                                                                    |
-| kind           | TEXT       | `console` / `debugger` / `throw` / `process-env`                                                   |
+| kind           | TEXT       | `console` / `debugger` / `throw` / `process-env` / `import-meta-env`                               |
 | line_start     | INTEGER    | 1-based line                                                                                       |
 | column_start   | INTEGER    | 0-based column of the start token                                                                  |
 | column_end     | INTEGER    | One-past-last column                                                                               |
