@@ -470,7 +470,12 @@ for (let done = 0; done < Number(count); done++) {
     continue;
   }
   const newPlaces = new Map(preview.moved.map((file) => [file.from, file.to]));
-  const placeOf = (file: string): string => newPlaces.get(file) ?? file;
+  // An import can have the wrong case, which some disks don't mind.
+  const inAnyCase = new Map(
+    preview.moved.map((file) => [file.from.toLowerCase(), file.to]),
+  );
+  const placeOf = (file: string): string =>
+    newPlaces.get(file) ?? inAnyCase.get(file.toLowerCase()) ?? file;
   const oldPlaces = new Map(preview.moved.map((file) => [file.to, file.from]));
   const touched = [
     ...new Set([
