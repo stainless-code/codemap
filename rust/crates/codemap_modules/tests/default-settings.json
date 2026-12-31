@@ -6,6 +6,7 @@
     "**/*.css",
     "**/*.{md,mdx,mdc}",
     "**/*.{json,yml,yaml,toml,prisma}",
+    "**/deno.jsonc",
     "**/*.sh",
     "**/.*rc",
     "**/Dockerfile*",
