@@ -185,7 +185,7 @@ fn count_rows(db: &Connection) -> rusqlite::Result<Vec<(&'static str, i64)>> {
     ]
     .into_iter()
     .map(|(name, table)| {
-        let count = format!("SELECT count(*) FROM \"{}\"", codemap_db::rows_of(table));
+        let count = format!("SELECT count(*) FROM main.\"{table}\"");
         Ok((name, db.query_row(&count, [], |row| row.get(0))?))
     })
     .collect()

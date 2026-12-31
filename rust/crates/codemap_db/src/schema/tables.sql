@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS files (
       line_number INTEGER NOT NULL
     ) STRICT;
 
-    CREATE TABLE IF NOT EXISTS call_rows (
+    CREATE TABLE IF NOT EXISTS calls (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file INTEGER NOT NULL REFERENCES file_numbers(id) ON DELETE CASCADE,
       caller_name TEXT NOT NULL,
@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS files (
       PRIMARY KEY (file_path, local_id)
     ) STRICT, WITHOUT ROWID;
 
-    CREATE TABLE IF NOT EXISTS reference_rows (
+    CREATE TABLE IF NOT EXISTS "references" (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file INTEGER NOT NULL REFERENCES file_numbers(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS files (
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS bindings (
-      reference_id INTEGER PRIMARY KEY REFERENCES reference_rows(id) ON DELETE CASCADE,
+      reference_id INTEGER PRIMARY KEY REFERENCES "references"(id) ON DELETE CASCADE,
       resolved_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
       resolution_kind TEXT NOT NULL CHECK (resolution_kind IN (
         'same-file','imported','re-exported','global','unresolved'
