@@ -3190,6 +3190,10 @@
         },
         "not_checked": {
           "$ref": "#/$defs/NotChecked"
+        },
+        "still_named": {
+          "description": "Only if nothing calls or uses the target.",
+          "$ref": "#/$defs/StillNamed"
         }
       },
       "required": [
@@ -3919,6 +3923,39 @@
         "first_import",
         "files"
       ]
+    },
+    "StillNamed": {
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first ones, such as `src/index.ts:3`."
+        },
+        "more_places": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "lines",
+        "files",
+        "places"
+      ],
+      "description": "Lines that import the target or pass it on, although nothing uses it."
     },
     "IngestCoverageAnswer": {
       "type": "object",
