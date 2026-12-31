@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `HistogramAggregators` of `resolver` (sdk/metric/pipeline.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "impact",
+      "resolver.HistogramAggregators",
+      "--in",
+      "sdk/metric/pipeline.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "sdk/metric/meter.go#float64InstProvider.histogramAggs",
+    "sdk/metric/meter.go#int64InstProvider.histogramAggs",
+    "sdk/metric/pipeline_registry_test.go#TestPipelineRegistryCreateAggregatorsIncompatibleInstrument",
+    "sdk/metric/pipeline_registry_test.go#testPipelineRegistryResolveFloatHistogramAggregators",
+    "sdk/metric/pipeline_registry_test.go#testPipelineRegistryResolveIntHistogramAggregators"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

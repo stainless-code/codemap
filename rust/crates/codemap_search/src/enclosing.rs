@@ -99,8 +99,9 @@ pub struct Broken;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Language {
     Script,
-    /// If the index has files of it.
+    /// These only if the index has files of them.
     Python,
+    Go,
 }
 
 impl<'db> Enclosing<'db> {
@@ -114,7 +115,11 @@ impl<'db> Enclosing<'db> {
             return Ok(Some(Language::Script));
         }
         let name = self.db.map(|db| unfollowed::other_language(db, path)).transpose()?.flatten();
-        Ok((name == Some("Python")).then_some(Language::Python))
+        Ok(match name {
+            Some("Python") => Some(Language::Python),
+            Some("Go") => Some(Language::Go),
+            _ => None,
+        })
     }
 
     pub fn has_functions(&self, path: &str) -> rusqlite::Result<bool> {
@@ -129,7 +134,8 @@ impl<'db> Enclosing<'db> {
         let indexed = self.db.map(|db| from_index(db, path, text, language)).transpose()?.flatten();
         let declarations = indexed.unwrap_or_else(|| match language {
             Language::Script => from_text(path, text),
-            Language::Python => from_python(path, text),
+            Language::Python => from_outline(codemap_python::outline(text, path)),
+            Language::Go => from_outline(codemap_go::outline(text, path)),
         });
         Ok(declarations.map(|declarations| Containers::new(declarations, text)))
     }
@@ -175,7 +181,7 @@ fn from_index(
             })
         })?
         .collect::<Result<_, _>>()?;
-    if language == Language::Python {
+    if language != Language::Script {
         return Ok(Some(Ok(Declarations { symbols, tests: Vec::new(), functions: Vec::new() })));
     }
     let read = |mut query: CachedStatement<'_>| {
@@ -246,9 +252,8 @@ fn from_text(path: &str, text: &str) -> Result<Declarations, Broken> {
 }
 
 /// Its tests are functions and classes with a name, so they are symbols too.
-fn from_python(path: &str, text: &str) -> Result<Declarations, Broken> {
-    let symbols = codemap_python::outline(text, path).ok_or(Broken)?;
-    let symbols = symbols.into_iter().map(|found| Symbol {
+fn from_outline(symbols: Option<Vec<codemap_facts::Declared>>) -> Result<Declarations, Broken> {
+    let symbols = symbols.ok_or(Broken)?.into_iter().map(|found| Symbol {
         column: if found.name_line == found.line_start { found.name_column } else { 0 },
         is_in_scope: found.is_in_scope,
         has_body: found.has_body,

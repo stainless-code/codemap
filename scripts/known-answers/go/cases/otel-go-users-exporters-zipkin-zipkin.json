@@ -1,0 +1,19 @@
+{
+  "kind": "imports",
+  "question": "Which files use a function, type, variable or constant that exporters/zipkin/zipkin.go declares at its top level, in the same package or in another one, with tests?",
+  "project": "opentelemetry-go",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=exporters/zipkin/zipkin.go,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": ["exporters/zipkin/env_test.go", "exporters/zipkin/zipkin_test.go"],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, module by module",
+  "with_tests": true
+}

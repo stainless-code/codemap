@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `WaitReady` of `Cache` (cache/cache.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Cache.WaitReady",
+      "--in",
+      "cache/cache.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "cache/cache.go#Cache.Get",
+    "cache/cache.go#Cache.Watch",
+    "cache/cache_test.go#TestCacheCompactionResync",
+    "cache/cache_test.go#TestCacheWatchAtomicOrderedDelivery",
+    "cache/cache_test.go#setupWatcherWithFakeClock",
+    "tests/integration/cache_test.go#TestCacheLaggingWatcher",
+    "tests/integration/cache_test.go#TestCacheRequestProgress",
+    "tests/integration/cache_test.go#TestCacheServerRequestProgress",
+    "tests/integration/cache_test.go#TestCacheUnsupportedGetOptions",
+    "tests/integration/cache_test.go#TestCacheUnsupportedWatchOptions",
+    "tests/integration/cache_test.go#TestCacheWithPrefixGetInScope",
+    "tests/integration/cache_test.go#TestCacheWithPrefixGetOutOfScope",
+    "tests/integration/cache_test.go#TestCacheWithPrefixWatch",
+    "tests/integration/cache_test.go#TestCacheWithProgressNotify",
+    "tests/integration/cache_test.go#TestCacheWithoutPrefixGet",
+    "tests/integration/cache_test.go#TestCacheWithoutPrefixWatch"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

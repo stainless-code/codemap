@@ -10,9 +10,9 @@ use ruff_python_ast::{
 };
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::facts::{Await, Call, DynamicImport};
 use crate::names::Search;
 use crate::walk::Walk;
+use codemap_facts::{Await, Call, DynamicImport};
 
 const LONGEST_RAISED_TEXT: u32 = 200;
 
@@ -56,6 +56,7 @@ impl<'a> Walk<'a> {
                 args,
                 is_method: false,
                 scope: Some(0),
+                receiver: None,
                 is_fixture: false,
             });
             return;
@@ -85,6 +86,7 @@ impl<'a> Walk<'a> {
             is_method: called.is_attribute_expr(),
             scope,
             callee,
+            receiver: None,
             is_fixture: false,
         };
         self.facts.calls.push(call);

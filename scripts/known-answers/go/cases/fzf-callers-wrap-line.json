@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `WrapLine` (src/tui/tui.go), with tests and in files for any system?",
+  "project": "fzf",
+  "ask": {
+    "codemap": [
+      "impact",
+      "WrapLine",
+      "--in",
+      "src/tui/tui.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/tui/light.go#LightWindow.fill",
+    "src/tui/tcell.go#TcellWindow.fillString",
+    "src/tui/tui_test.go#TestWrapLine"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and with the tags `tcell` and `pprof`",
+  "with_tests": true
+}

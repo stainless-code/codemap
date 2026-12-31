@@ -1,0 +1,18 @@
+{
+  "kind": "structure",
+  "question": "Which methods does the generic type `Pool` in util/zeropool/pool.go have?",
+  "project": "prometheus",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.parent_name = 'Pool' AND s.file_path = 'util/zeropool/pool.go'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "util/zeropool/pool.go#Pool.Get",
+    "util/zeropool/pool.go#Pool.Put"
+  ],
+  "found": "go/ast"
+}

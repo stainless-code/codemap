@@ -18,7 +18,7 @@ pub use encoding::{text_of, to_utf8};
 pub use lines::{Lines, Position};
 pub use load_pattern::{LoadPattern, escaped_glob};
 pub use locale::locale_compare;
-pub use markers::{Marker, Suppression, markers, suppressions};
+pub use markers::{Marker, Suppression, Tags, markers, markers_with, suppressions};
 pub use near::{did_you_mean, near_pattern};
 pub use python::{PLAIN_DECORATORS, load_pattern_of};
 pub use removed::{removed_message, renamed_message};

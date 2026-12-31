@@ -1,0 +1,22 @@
+{
+  "kind": "implementers",
+  "question": "Which types of the project have all methods of the interface `TemplateEndpoints` (tests/framework/interfaces/interface.go), themselves or through a pointer, with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=TemplateEndpoints,file_path=tests/framework/interfaces/interface.go,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "tests/framework/e2e/e2e.go#e2eCluster",
+    "tests/framework/integration/integration.go#integrationCluster"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, types.Implements",
+  "with_tests": true
+}

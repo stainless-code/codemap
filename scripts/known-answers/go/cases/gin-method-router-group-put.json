@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `PUT` of `RouterGroup` (routergroup.go), with tests and in files for any system? A call through an interface isn't one of this type.",
+  "project": "gin",
+  "ask": {
+    "codemap": [
+      "impact",
+      "RouterGroup.PUT",
+      "--in",
+      "routergroup.go",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "ginS/gins.go#PUT",
+    "logger_test.go#TestLogger",
+    "logger_test.go#TestLoggerWithConfig",
+    "routergroup_test.go#performRequestInGroup",
+    "routes_test.go#TestRouteRedirectTrailingSlash",
+    "routes_test.go#TestRouterMethod"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux, Windows and FreeBSD, and each of its build tags",
+  "with_tests": true
+}

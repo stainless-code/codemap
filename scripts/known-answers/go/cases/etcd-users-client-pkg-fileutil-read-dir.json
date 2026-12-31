@@ -1,0 +1,31 @@
+{
+  "kind": "imports",
+  "question": "Which files use a function, type, variable or constant that client/pkg/fileutil/read_dir.go declares at its top level, in the same package or in another one, with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=client/pkg/fileutil/read_dir.go,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "client/pkg/fileutil/fileutil.go",
+    "client/pkg/fileutil/fileutil_test.go",
+    "client/pkg/fileutil/purge.go",
+    "client/pkg/fileutil/purge_test.go",
+    "client/pkg/fileutil/read_dir_test.go",
+    "server/etcdmain/etcd.go",
+    "server/etcdserver/api/snap/db.go",
+    "server/storage/wal/util.go",
+    "server/storage/wal/wal_test.go",
+    "tests/e2e/v2store_deprecation_test.go",
+    "tests/robustness/report/wal.go"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows",
+  "with_tests": true
+}

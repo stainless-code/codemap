@@ -252,6 +252,7 @@ uncalled AS MATERIALIZED (
       OR s.name GLOB '_[^_]*' AND s.scope_local_id = 0 AND s.file_path GLOB '*.py'
     )
     AND s.file_path NOT GLOB '*.pyi'
+    AND s.file_path NOT IN (SELECT path FROM structure_only_files)
     AND substr(s.file_path, 1, length(p.path_prefix)) = p.path_prefix
     AND p.file_path IN ('', s.file_path)
     AND NOT EXISTS (

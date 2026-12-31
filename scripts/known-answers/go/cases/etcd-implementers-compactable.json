@@ -1,0 +1,30 @@
+{
+  "kind": "implementers",
+  "question": "Which types of the project have all methods of the interface `Compactable` (server/etcdserver/api/v3compactor/compactor.go), themselves or through a pointer, with tests?",
+  "project": "etcd",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Compactable,file_path=server/etcdserver/api/v3compactor/compactor.go,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "api/etcdserverpb/rpc_grpc.pb.go#UnimplementedKVServer",
+    "client/v3/mock/mockserver/mockserver.go#mockKVServer",
+    "server/embed/serve_test.go#mockKVServer",
+    "server/etcdserver/adapters.go#serverVersionAdapter",
+    "server/etcdserver/api/v3compactor/compactor_test.go#fakeCompactable",
+    "server/etcdserver/api/v3rpc/key.go#kvServer",
+    "server/etcdserver/api/v3rpc/quota.go#quotaKVServer",
+    "server/etcdserver/corrupt.go#hasherAdapter",
+    "server/etcdserver/server.go#EtcdServer",
+    "server/proxy/grpcproxy/kv.go#kvProxy"
+  ],
+  "found": "Go's type checker (go/packages of golang.org/x/tools v0.54.0, Go 1.27.5), for macOS, Linux and Windows, types.Implements",
+  "with_tests": true
+}

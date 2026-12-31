@@ -70,7 +70,7 @@ impl<'a> Python<'a> {
         root: &'a Path,
         plan: &'a Plan,
     ) -> Result<Option<Self>, Problem> {
-        if !config.python {
+        if !config.previews.python {
             return Ok(None);
         }
         let all = ask.texts("SELECT path FROM files WHERE language = 'python'", []);
