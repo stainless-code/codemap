@@ -279,6 +279,11 @@ The same files give other rows than with 0.18.1. The README of each crate has th
 - **`css_variables.value` is what is written.** `45deg`, `calc(…)` and `url(…)` were empty, `oklch(…)` was JSON, and `rgb(0 0 0 / 0.1)` lost its transparency.
 - **`package-mismatches` reads workflows with Windows line ends.**
 
+**Tests to run**
+
+- **`affected` lists tests that need a changed file without importing it:** through a setup file or the config of Vitest, Jest or Mocha, a worker, a child process, a mock in `__mocks__`, or another condition of a `package.json`. It was "No test file imports …". Checked against what Vitest really loads: of 1,697 files in nest, xstate and hono, none gets an incomplete list that says it is complete.
+- **`a.test.mjs`, `.mts`, `.cjs` and `.cts` count as tests** without `test_glob_only`, and so does a file that takes `test` from `node:test` under any name.
+
 **Updates of packages**
 
 - **`affected` on a changed lock file lists the tests that import one of its packages (#839),** also through a package that needs it: "`eventsource` 5.1.7 → 5.1.9. 5 test files import it". It was "No test file imports `package-lock.json`". It reads the lock files of npm, pnpm, Yarn and Bun. `affected --package react` asks before the update.

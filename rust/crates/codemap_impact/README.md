@@ -25,6 +25,18 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 
 **`affected`** follows the imports from the changed files up to the tests. Two ways don't go through the index: a deleted file, whose importers are found by where their imports could have led (`GonePaths` in `codemap_modules`), and a package of the project that is only imported as a whole, because the import ends at its build (`PackageDependents`, also there).
 
+A test can need a file that it doesn't import. Each kind has its place, and all of them give more edges for the walk or more tests at its end:
+
+| Module       | Who loads the file                                                                            |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| `loaded`     | pytest and Python: `conftest.py`, `__init__.py`                                               |
+| `setups`     | the test runner: its config, and what the config or a test script names                       |
+| `by_path`    | code that has its path: workers, child processes, `require.resolve`, and mocks in `__mocks__` |
+| `conditions` | whoever runs with another condition of `imports` or `exports`                                 |
+| `named`      | code that has the name of a package as a text, such as `loadPackage("mqtt")`                  |
+
+They choose too many tests rather than too few, and what they can't read leaves the answer open. `setups`, `by_path` and `named` read texts and no syntax tree, and only of files that can matter: the index knows who uses names such as `Worker`.
+
 A changed lock file or `package.json` stands for the packages that differ (`updates.rs`): whoever imports one of them comes first on the way to the tests. `codemap_lockfiles` compares, the tables `package_imports` and `declared_packages` say who imports. What nobody can know, such as what a plugin of a config reaches, is a warning, and the answer stays open (`"unresolved"`).
 
 The longer queries are `.sql` files beside the code that asks them, with shared conditions in `{braces}`. Rows without an `ORDER BY` come in the order of the joins, which `CROSS JOIN` fixes.
@@ -71,6 +83,10 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 - **`git diff --name-only | codemap affected --stdin` reads names in quotes.** Git writes `año.ts` as `"a\303\261o.ts"`. The TypeScript version takes that for the name of the file.
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
+
+- **`affected` counts files that no test imports:** setup files, configs of a test runner, workers, child processes, mocks and all conditions of a package (see above). `a.test.mjs`, `.mts`, `.cjs` and `.cts` are tests too. The TypeScript version says "No test file imports" them.
+
+  Compared with the files that each test really loads in Vitest, in three projects: all pairs of file and test are in the lists for nest (48,549) and hono (2,469). In xstate 22 of 13,588 are missing, and those answers are `unresolved`.
 
 - **`affected` on a lock file answers for its packages, and `--package` asks for one by name (#839).** The TypeScript version says "No test file imports `pnpm-lock.yaml`", which looks like an answer.
 

@@ -20,6 +20,7 @@ mod possible_calls;
 mod properties;
 mod snippets;
 mod sql;
+mod strings;
 mod subtypes;
 mod target_kind;
 mod test_files;

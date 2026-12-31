@@ -97,8 +97,8 @@ interface AffectedTest {
   /** The import that only says which package the test needs. */
   package_fallback?: string;
   /**
-   * The `conftest.py` or `__init__.py` on the way that pytest or Python loads by
-   * itself. No import leads to the test.
+   * What is loaded for the test without an import that leads to it: a setup file
+   * or the config of the test runner, a `conftest.py`, or an `__init__.py`.
    */
   loaded_through?: string;
 }
