@@ -67,7 +67,9 @@ function messagesOfQuery(root: string, recipe: string): string[] {
 }
 
 const withoutCountOfLeftOut = (messages: string[] | undefined) =>
-  messages?.filter((message) => !message.includes("Left out, because"));
+  messages?.filter(
+    (message) => !message.includes("because something may use them"),
+  );
 
 it("shows the messages of query in every format", async () => {
   const root = project(gatesOn(DEAD_CODE, { include: ["**/*.{ts,js,json}"] }));
@@ -115,7 +117,7 @@ it("shows the messages of query in every format", async () => {
       .split("\n")
       .filter(isNotice)
       .map((line) => line.replace(/^(- (`+) ?|::notice::)|\s?`+$/g, ""))
-      .filter((line) => !line.includes("Left out, because"));
+      .filter((line) => !line.includes("because something may use them"));
   expect(noticesIn(as("annotations"))).toEqual(notices);
   expect(noticesIn(as("markdown"))).toEqual(notices);
   const sarif = join(makeDir("codemap-gate-sarif-"), "gate.sarif");

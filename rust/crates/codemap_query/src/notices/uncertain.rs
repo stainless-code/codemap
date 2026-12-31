@@ -67,7 +67,8 @@ impl LeftOut {
         });
         let shown: Vec<String> = shown.collect();
         format!(
-            "Left out, because something may use them: {}. `{}` lists them.",
+            "Left out {}, because something may use them: {}. `{}` lists them.",
+            js::with_commas(self.count),
             shown.join(", "),
             self.show_with
         )

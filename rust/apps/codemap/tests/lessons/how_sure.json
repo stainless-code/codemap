@@ -89,7 +89,11 @@
       "parts/taken/package.json": "{\"name\": \"taken\"}",
       "parts/taken/part.ts": "export const x = 1;\n",
       "parts/taken/lost.ts": "export const x = 1;\n",
-      "parts/tested/other.test.ts": "import { x } from \"../taken/part\";\ntest(\"x\", () => x);\n"
+      "parts/tested/other.test.ts": "import { x } from \"../taken/part\";\ntest(\"x\", () => x);\n",
+      "parts/page/package.json": "{\"name\": \"page\"}",
+      "parts/page/index.html": "<script type=\"module\" src=\"/src/main.ts\"></script>\n",
+      "parts/page/src/main.ts": "document.title = \"a\";\n",
+      "parts/page/src/lost.ts": "export const x = 1;\n"
     },
     "asks": [
       {
@@ -99,6 +103,7 @@
         "is": [
           "parts/checked/src/index.ts possibly package_without_start parts/checked/package.json",
           "parts/checked/src/part.ts possibly package_without_start parts/checked/package.json",
+          "parts/page/src/lost.ts no no_use_found null",
           "parts/taken/lost.ts no no_use_found null",
           "parts/tested/lost.ts no no_use_found null"
         ]

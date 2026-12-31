@@ -18,11 +18,47 @@ reached(path) AS (
   UNION
   SELECT l.to_path FROM reached r JOIN links l ON l.from_path = r.path
 ),
+-- The package of each file.
+packages(manifest, folder) AS MATERIALIZED (
+  SELECT path, substr(path, 1, length(path) - length('package.json'))
+  FROM files WHERE '/' || path GLOB '*/package.json'
+),
+-- With one MAX, SQLite takes the other columns from the same row.
+homes(path, manifest, folder, depth) AS MATERIALIZED (
+  SELECT u.path, p.manifest, p.folder, MAX(length(p.folder))
+  FROM unlinked u CROSS JOIN packages p ON substr(u.path, 1, length(p.folder)) = p.folder
+  GROUP BY u.path
+),
+-- Packages with a file that something reaches, other than a config.
+started(manifest) AS MATERIALIZED (
+  SELECT manifest FROM homes WHERE path IN (SELECT path FROM reached)
+  UNION
+  SELECT h.manifest
+  FROM (SELECT DISTINCT manifest, folder FROM homes) h
+  WHERE EXISTS (
+    SELECT 1 FROM files f
+    -- The paths in a folder sort between "folder/" and "folder0".
+    WHERE f.path > h.folder AND f.path < iif(h.folder = '', '~', rtrim(h.folder, '/') || '0')
+      AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND f.path NOT GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
+      AND (f.has_side_effects = 1 OR EXISTS (SELECT 1 FROM exports e WHERE e.file_path = f.path))
+      AND f.path NOT IN (SELECT path FROM unlinked)
+      AND NOT EXISTS (
+        SELECT 1 FROM packages p
+        WHERE length(p.folder) > length(h.folder) AND substr(f.path, 1, length(p.folder)) = p.folder
+      )
+  )
+),
 -- Files that something else may load, and what they load.
 doubtful(path, used, why, seen_at) AS (
   SELECT c.file_path, c.used, c.why, c.seen_at
   FROM uncertain_uses c
   WHERE c.name = '*' AND c.file_path IN (SELECT path FROM unlinked)
+  UNION
+  -- Codemap doesn't know who starts the package, so this says nothing about the file.
+  SELECT path, 'possibly', 'package_without_start', manifest
+  FROM homes
+  WHERE manifest NOT IN (SELECT manifest FROM started) AND path NOT GLOB '*.py'
   UNION
   -- Code that is in use has its path in a string.
   SELECT m.path, 'possibly', 'named_in_text', m.named_in || ':' || m.line_start
@@ -43,7 +79,7 @@ doubtful(path, used, why, seen_at) AS (
 ),
 doubts AS MATERIALIZED (
   SELECT path, used, why, seen_at,
-    ROW_NUMBER() OVER (PARTITION BY path ORDER BY seen_at IS NULL, seen_at, used DESC, why) AS position
+    ROW_NUMBER() OVER (PARTITION BY path ORDER BY why = 'package_without_start', seen_at IS NULL, seen_at, used DESC, why) AS position
   FROM doubtful
 ),
 names AS (
