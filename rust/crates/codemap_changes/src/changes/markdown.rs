@@ -1,6 +1,8 @@
 //! The facts as Markdown, for people and for a comment on a pull request.
 
-use codemap_impact::Place;
+use std::cmp::Reverse;
+
+use codemap_impact::{PackageUpdate, Place};
 use codemap_modules::imported_name;
 use codemap_text::js;
 use indexmap::{IndexMap, IndexSet};
@@ -8,7 +10,8 @@ use indexmap::{IndexMap, IndexSet};
 use super::facts::is_added_without_use_outside;
 use super::{
     BaseCommit, ChangeFacts, ChangedPackage, DeclarationFacts, ExportChange, Files, Kind, LostUse,
-    Measured, Nearest, NearestTest, PackageFileChange, RemovedDeclaration, WithoutCode,
+    Measured, Nearest, NearestTest, PackageFileChange, RemovedDeclaration, UnreadLockfile,
+    WithoutCode,
 };
 use crate::comment::{Part, Parts, Rows, code, fit};
 use crate::cycles::ImportCycle;
@@ -32,9 +35,11 @@ pub(crate) fn is_without_facts(facts: &ChangeFacts) -> bool {
         && facts.import_cycles.is_empty()
         && facts.grown_cycles.is_empty()
         && facts.declared_packages.is_empty()
+        && facts.package_updates.is_empty()
         && facts.lost_last_use.is_empty()
         && facts.unknown.not_parsed.is_empty()
         && facts.unknown.not_in_base_index.is_empty()
+        && facts.unknown.unread_lockfiles.is_empty()
 }
 
 pub(crate) fn describe(facts: &ChangeFacts) -> Parts {
@@ -206,6 +211,7 @@ fn describe_exports(facts: &ChangeFacts) -> String {
     lines.extend(first_lines(&grown, "old import cycles with more files"));
     let packages = describe_packages(&facts.declared_packages);
     lines.extend(first_lines(&packages, "added and removed packages"));
+    lines.extend(first_lines(&describe_updates(&facts.package_updates), "updated packages"));
     lines.extend(describe_lost_uses(&facts.lost_last_use));
     lines.join("\n")
 }
@@ -228,6 +234,57 @@ fn describe_packages(packages: &[ChangedPackage]) -> Vec<String> {
             format!("Package{end} {} {what}", first_of(names, NAMES_LISTED))
         })
         .collect()
+}
+
+/// The most imported ones first. Several folders can ask for one package.
+fn describe_updates(updates: &[PackageUpdate]) -> Vec<String> {
+    let mut same: Vec<(String, Vec<&PackageUpdate>)> =
+        group_by(updates.iter().map(|update| (describe_update(update), update)))
+            .into_iter()
+            .collect();
+    let importing = |updates: &[&PackageUpdate]| -> usize {
+        updates.iter().map(|update| update.import_files).sum()
+    };
+    same.sort_by_key(|(_, updates)| (Reverse(importing(updates)), !updates[0].through.is_empty()));
+    let same_facts = group_by(same.into_iter().map(|(what, updates)| {
+        let named = updates.iter().flat_map(|update| &update.named_in).next();
+        let facts = match (importing(&updates), named) {
+            (0, Some(place)) => format!("no import found, named in {}", code(place)),
+            (0, None) => "no import found".to_owned(),
+            (files, _) => format!("imported by {}", plural(files, "file")),
+        };
+        (facts, what)
+    }));
+    same_facts
+        .iter()
+        .map(|(facts, updates)| {
+            let end = if updates.len() == 1 { "" } else { "s" };
+            let shown = updates.iter().take(LISTED).cloned().collect::<Vec<_>>().join(", ");
+            format!("Updated package{end} {}: {facts}", with_rest(&shown, updates.len(), LISTED))
+        })
+        .collect()
+}
+
+/// `eventsource 5.1.7 → 5.1.9`, or through what else it changes.
+fn describe_update(update: &PackageUpdate) -> String {
+    let PackageUpdate { package, before, after, through, through_more, .. } = update;
+    match (before, after) {
+        (Some(before), Some(after)) if before != after => {
+            code(&format!("{package} {before} → {after}"))
+        }
+        (Some(before), None) => format!("{}, which is gone", code(&format!("{package} {before}"))),
+        (None, Some(after)) => format!("{}, which is new", code(&format!("{package} {after}"))),
+        _ => match &through[..] {
+            [] => code(package),
+            [first, others @ ..] => {
+                let more = match others.len() + through_more {
+                    0 => String::new(),
+                    more => format!(" and {more} more"),
+                };
+                format!("{} through {}{more}", code(package), code(first))
+            }
+        },
+    }
 }
 
 fn describe_package(changed: &ChangedPackage) -> String {
@@ -580,6 +637,9 @@ fn describe_unknown(ChangeFacts { list, lost_last_use, unknown, .. }: &ChangeFac
         if !files.is_empty() {
             lines.push(format!("{what}: {}", first_of(files, LISTED)));
         }
+    }
+    for UnreadLockfile { file_path, reason } in &unknown.unread_lockfiles {
+        lines.push(format!("Which packages {} changes: {reason}", code(file_path)));
     }
     if unknown.outside_project > 0 {
         let files = plural(unknown.outside_project, "changed file");

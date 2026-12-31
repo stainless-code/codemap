@@ -90,7 +90,7 @@ pub(crate) fn add_script_parts(rows: &mut Rows, path: Cell, parts: &ScriptRows) 
     add_runtime_markers(rows, path, &parts.runtime_markers);
 }
 
-fn add_symbols(rows: &mut Rows, path: Cell, symbols: &[SymbolRow]) {
+pub(crate) fn add_symbols(rows: &mut Rows, path: Cell, symbols: &[SymbolRow]) {
     rows.table(Table::Symbols, symbols, |row, symbol| {
         row.add(&[
             &path,
@@ -429,8 +429,17 @@ fn add_behavior(rows: &mut Rows, path: Cell, file: &FileRows) {
             &block.has_finally,
         ]);
     });
-    rows.table(Table::Decorators, &file.decorators, |row, decorator| {
-        let target = symbol_of(decorator, &file.symbols);
+    add_decorators(rows, path, &file.decorators, &file.symbols);
+}
+
+pub(crate) fn add_decorators(
+    rows: &mut Rows,
+    path: Cell,
+    decorators: &[codemap_js::DecoratorRow],
+    symbols: &[SymbolRow],
+) {
+    rows.table(Table::Decorators, decorators, |row, decorator| {
+        let target = symbol_of(decorator, symbols);
         row.add(&[
             &path,
             &target.map(|index| Cell::Id(Table::Symbols, count(index))),

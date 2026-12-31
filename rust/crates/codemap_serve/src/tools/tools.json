@@ -636,7 +636,7 @@
             }
           },
           "packages": {
-            "description": "Packages from outside, such as one that you update: the tests that reach an import of it.",
+            "description": "Packages from outside: the tests that reach an import of one.",
             "type": "array",
             "items": {
               "type": "string"
@@ -647,7 +647,7 @@
             "type": "string"
           },
           "test_glob": {
-            "description": "What counts as a test, such as src/**/*.check.ts, instead of the usual names.",
+            "description": "What counts as a test, such as src/**/*.check.ts.",
             "type": "string"
           },
           "max_depth": {
@@ -658,6 +658,10 @@
           },
           "test_glob_only": {
             "description": "Only files whose name says that they are tests.",
+            "type": "boolean"
+          },
+          "with_types": {
+            "description": "Also the tests that need only its types.",
             "type": "boolean"
           },
           "root": {

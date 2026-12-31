@@ -52,6 +52,7 @@ use codemap_db::set_meta;
 pub use codemap_disk::Planned;
 use codemap_text::js;
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 
 pub use coverage::{BY_LANGUAGE, Coverage, ResolutionCoverage, SCRIPTS, most_frequent};
 pub use deno::compared_fields;
@@ -66,7 +67,7 @@ pub use inputs::{
 };
 pub use java::JavaModules;
 pub use language::{Earlier, GO, JAVA, Language, LanguageModules, PYTHON, Target};
-pub use loading_links::Brought;
+pub use loading_links::{Brought, Link};
 pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
@@ -232,6 +233,30 @@ impl Modules {
 
     pub fn write_cycles(&self, db: &Connection, exports: &ExportGraph) -> rusqlite::Result<()> {
         cycles::write_cycles(db, exports, |file| self.resolver.keeps_type_imports(file))
+    }
+
+    /// Those of `links` that only bring types: nothing of them is left when the
+    /// program runs.
+    pub fn type_links(
+        &self,
+        db: &Connection,
+        links: &FxHashSet<Link>,
+    ) -> rusqlite::Result<FxHashSet<Link>> {
+        let exports = loading_links::exports_behind(db, links)?;
+        // `emitDecoratorMetadata` writes a type of an argument into the program, and
+        // a tool that sees one file at a time can't know that it is only a type.
+        let decorated = loading_links::decorated_files(db)?;
+        let keeps = |file: &str| decorated.contains(file) || self.resolver.keeps_type_imports(file);
+        let loading = loading_links::loading_links(db, &exports, links, false, keeps)?;
+        let mut left: FxHashSet<Link> = links.difference(&loading).cloned().collect();
+        let importers = || left.iter().map(|(importer, _)| importer.as_str());
+        let stated = loading_links::stated_links(db, importers())?;
+        let lazy = loading_links::lazy_links(db, importers())?;
+        let passed_on = loading_links::passed_on_links(db, importers())?;
+        left.retain(|link| {
+            stated.contains(link) && !lazy.contains(link) && !passed_on.contains(link)
+        });
+        Ok(left)
     }
 
     /// Without such a language, `meta` stays as it is.

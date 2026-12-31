@@ -13,7 +13,7 @@ use indexmap::IndexSet;
 use rusqlite::Connection;
 use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::named::{self, Named};
@@ -43,25 +43,25 @@ const WITHOUT_EFFECT: [&str; 12] = [
 ];
 
 /// A package that is there in another version now, or that somebody asks about.
-#[derive(Clone, Debug, JsonSchema, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 pub struct PackageUpdate {
     /// As the `package.json` calls it.
     pub package: String,
     /// The folder of that `package.json`, `.` for the project itself.
     pub folder: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
     /// The nearest packages behind it that are different.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<String>,
     /// How many more of them there are.
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub through_more: usize,
     pub import_files: usize,
     /// The first scripts and configs that name it. Nobody knows what they reach.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub named_in: Vec<String>,
 }
 
@@ -158,6 +158,25 @@ impl Past {
             None => Self { now, before: None, commit: "its history".to_owned() },
         }
     }
+}
+
+/// The packages that come in another version with another text of the lock file in
+/// `path`, or why nobody can tell, as the end of a sentence.
+pub fn package_updates_between(
+    db: &Connection,
+    root: &Path,
+    path: &str,
+    before: String,
+    now: String,
+) -> rusqlite::Result<Result<Vec<PackageUpdate>, String>> {
+    let past = Past { now: Some(now), before: Some(before), commit: String::new() };
+    let updates = match compare_locks(db, path, &past)? {
+        Ok(updates) => updates,
+        Err(Unreadable(reason)) => return Ok(Err(reason)),
+    };
+    let mut found = Updates::default();
+    found.add_packages(db, root, path, &updates)?;
+    Ok(Ok(found.packages))
 }
 
 type Compared = rusqlite::Result<Result<Vec<Update>, Unreadable>>;

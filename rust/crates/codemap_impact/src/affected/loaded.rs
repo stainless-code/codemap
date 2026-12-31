@@ -2,22 +2,21 @@
 //! above a test, and Python the `__init__.py` of each package on the way to a
 //! module. A change in one, or in what it imports, concerns all of them.
 
+use codemap_modules::Link;
 use indexmap::IndexMap;
 use rusqlite::Connection;
+use rustc_hash::FxHashSet;
 
 use super::AffectedTest;
-use crate::sql::{json, rows};
+use super::walk::edges_to;
+use crate::sql::rows;
 
 /// Each file with the one that was loaded by itself on the way to it, if any.
 type Reached = IndexMap<String, Option<String>>;
 
-const IMPORTERS: &str = "
-    SELECT d.from_path, d.to_path FROM json_each(?) wanted
-    CROSS JOIN dependencies d ON d.to_path = wanted.value ORDER BY 1, 2";
-
 const TESTS_BELOW: &str = "
     SELECT path FROM files f
-    WHERE language = 'python' AND substr(path, 1, length(?1)) = ?1
+    WHERE language = 'python' AND path > ?1 AND path < ?2
       AND EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
     ORDER BY path";
 
@@ -25,7 +24,7 @@ const TESTS_BELOW: &str = "
 const USERS_OF_PACKAGE: &str = "
     WITH module(path) AS MATERIALIZED (
       SELECT path FROM files
-      WHERE language = 'python' AND substr(path, 1, length(?1)) = ?1
+      WHERE language = 'python' AND path > ?1 AND path < ?2
     )
     SELECT path FROM module
     UNION
@@ -37,6 +36,7 @@ const USERS_OF_PACKAGE: &str = "
 pub(super) fn find_tests(
     db: &Connection,
     changed: &[String],
+    without: &FxHashSet<Link>,
     max_depth: u32,
     is_known: &dyn Fn(&str) -> bool,
     is_test: &dyn Fn(&str) -> rusqlite::Result<bool>,
@@ -58,8 +58,9 @@ pub(super) fn find_tests(
                 }
             }
         };
-        let edges: Vec<(String, String)> =
-            rows(db, IMPORTERS, [json(&frontier)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut edges = edges_to(db, &frontier)?;
+        edges.retain(|edge| !without.contains(edge));
+        edges.sort_unstable();
         for (importer, target) in edges {
             reach(importer, seen[&target].as_ref());
         }
@@ -71,7 +72,12 @@ pub(super) fn find_tests(
                 _ => continue,
             };
             let through = seen[file].as_ref().unwrap_or(file);
-            for loaded in rows(db, sql, [folder], |row| row.get(0))? {
+            // `0` comes right after `/`.
+            let end = match folder.strip_suffix('/') {
+                Some(folder) => format!("{folder}0"),
+                None => char::MAX.to_string(),
+            };
+            for loaded in rows(db, sql, [folder, &end], |row| row.get(0))? {
                 reach(loaded, Some(through));
             }
         }
@@ -79,10 +85,8 @@ pub(super) fn find_tests(
         for (file, through) in &next {
             if through.is_some() && !is_known(file) && is_test(file)? {
                 tests.push(AffectedTest {
-                    test_path: file.clone(),
-                    impact_depth,
-                    package_fallback: None,
                     loaded_through: through.clone(),
+                    ..AffectedTest::new(file.clone(), impact_depth)
                 });
             }
         }

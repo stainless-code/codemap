@@ -47,7 +47,8 @@ pub use affected::{
     Affected, AffectedAction, AffectedCoverage, AffectedEnd, AffectedProject, AffectedQuestion,
     AffectedSummary, AffectedTest, GoneFiles, GoneImporters, MoreImporters, PackageUpdate,
     ReachedFile, TestFilter, affected, changed_paths, concerns_packages, find_gone_files,
-    has_test_name, importers_of, nothing_affected, walk_with_packages, wrong_test_reads,
+    has_test_name, importers_of, nothing_affected, package_updates_between, walk_with_packages,
+    wrong_test_reads,
 };
 pub use aliases::{
     aliases_that_may_lead_to, aliases_without_a_file, files_behind_alias, unfollowed_aliases,

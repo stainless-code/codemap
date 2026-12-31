@@ -103,6 +103,8 @@ interface AffectedTest {
    * or the config of the test runner, a `conftest.py`, or an `__init__.py`.
    */
   loaded_through?: string;
+  /** Nothing of the change is left when the test runs. */
+  only_types?: boolean;
 }
 
 interface AffectedAnswer {
@@ -121,6 +123,8 @@ interface AffectedAction {
 interface AffectedSummary {
   tests: number;
   max_depth_reached: number;
+  /** How many tests need the change only for its types. */
+  only_types?: number;
   terminated_by: AffectedEnd;
   coverage: AffectedCoverage;
   /**
@@ -227,6 +231,8 @@ interface ChangesAnswer {
   import_cycles: ImportCycle[];
   grown_cycles: GrownCycle[];
   declared_packages: ChangedPackage[];
+  /** Those that a lock file brings in another version. */
+  package_updates?: PackageUpdate[];
   lost_last_use: LostUse[];
   list: DeclarationFacts[];
   left_out: number;
@@ -420,6 +426,8 @@ interface UnknownFacts {
   unresolved_imports: UnresolvedImport[];
   /** In other files, and they may mean a changed one. */
   may_import_change?: UnresolvedImport[];
+  /** Nobody knows which packages these change. */
+  unread_lockfiles?: UnreadLockfile[];
   is_coverage_measured: boolean;
 }
 
@@ -431,6 +439,12 @@ interface WithoutCode {
 interface UnresolvedImport {
   file_path: string;
   source: string;
+}
+
+interface UnreadLockfile {
+  file_path: string;
+  /** The end of a sentence, such as "it has conflicts of a merge". */
+  reason: string;
 }
 
 interface ContextAnswer {
