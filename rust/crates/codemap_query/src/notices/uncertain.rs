@@ -25,12 +25,15 @@ pub struct LeftOut {
     why: IndexMap<String, usize>,
     /// The parameter that lists them too.
     show_with: &'static str,
+    /// How many the list has, with those behind its limit.
+    #[serde(skip)]
+    certain: usize,
 }
 
 /// What the values of `why` say behind a number.
 const REASONS: [(&str, &str); 20] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
-    ("called_from_outside", "that something outside of the code calls or may call"),
+    ("called_from_outside", "that a public package, a framework or a command offers to others"),
     (
         "called_on_unknown_object",
         "that a call names which leads nowhere, or an object of which nobody knows the class",
@@ -58,7 +61,8 @@ const REASONS: [(&str, &str); 20] = [
 ];
 
 impl LeftOut {
-    /// For people. Programs get the numbers.
+    /// For people. Programs get the numbers. A short list alone would look like all
+    /// there is.
     pub fn in_words(&self) -> String {
         let shown = self.why.iter().map(|(why, count)| {
             let known = REASONS.iter().find(|(reason, _)| reason == why);
@@ -66,8 +70,17 @@ impl LeftOut {
             format!("{} {reason}", js::with_commas(*count))
         });
         let shown: Vec<String> = shown.collect();
+        let start = match self.certain {
+            0 => format!("None is certainly unused. {}", js::with_commas(self.count)),
+            1 => format!("1 is certainly unused. {} more", js::with_commas(self.count)),
+            many => format!(
+                "{} are certainly unused. {} more",
+                js::with_commas(many),
+                js::with_commas(self.count)
+            ),
+        };
         format!(
-            "Left out, because something may use them: {}. `{}` lists them.",
+            "{start} may be used in a way that codemap can't follow: {}. `{}` lists them.",
             shown.join(", "),
             self.show_with
         )
@@ -163,6 +176,7 @@ pub(super) fn left_out(judged: &Rows) -> Option<LeftOut> {
         }
     }
     counts.sort_by(|a, count_a, b, count_b| count_b.cmp(count_a).then_with(|| a.cmp(b)));
-    let count = counts.values().sum();
-    (count > 0).then_some(LeftOut { count, why: counts, show_with: SHOW_WITH })
+    let count: usize = counts.values().sum();
+    let certain = judged.rows.len() - count;
+    (count > 0).then_some(LeftOut { count, why: counts, show_with: SHOW_WITH, certain })
 }

@@ -632,7 +632,7 @@ fn what_is_left_out_is_said_in_every_form(root: &Path) {
         let line = format!("{list} {more}");
         codemap(root, &line.split_ascii_whitespace().collect::<Vec<_>>())
     };
-    let words = "Left out, because something may use them: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
+    let words = "1 is certainly unused. 1 more may be used in a way that codemap can't follow: 1 that a decorator gets and may keep. `include_uncertain=1` lists them.";
     let text = asked("").err;
     assert!(text.contains(words) && !text.contains("@codemap"), "{text}");
     let rows = asked("--json").err;

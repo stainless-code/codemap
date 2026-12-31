@@ -28,10 +28,10 @@ In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49` it
 - **`no_use_found`:** nothing uses it, not even its own file. Look at these first.
 - **`only_in_own_file`:** its own file still needs the code. You can remove the word `export`, but not the code.
 
-Below the list, Codemap says how many exports it left out because something may use them, and why:
+The first line says how many exports are certainly unused, and how many more something may use, and why:
 
 ```text
-Left out, because something may use them: 479 that something outside of the code calls or may call, 10 whose whole module the code hands on, 6 in files that nobody imports, which `unreached-files` may list. `include_uncertain=1` lists them.
+23 are certainly unused. 496 more may be used in a way that codemap can't follow: 479 that a public package, a framework or a command offers to others, 10 whose whole module the code hands on, 6 in files that nobody imports, which `unreached-files` may list. `include_uncertain=1` lists them.
 ```
 
 A package without `"private": true` counts as published, so other projects can use what it exports. Is yours not? Add that line to its `package.json`, and its unused exports are listed.
