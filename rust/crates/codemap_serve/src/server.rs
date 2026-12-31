@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codemap_project::Refusal;
 use codemap_project::git::Identity;
+use codemap_project::{Refusal, program};
 use codemap_recipes::{Catalog, Recipe};
 use serde_json::Value;
 
@@ -53,6 +53,7 @@ impl Server {
         after_signal: &'static str,
     ) -> Result<&'static Self, Refusal> {
         let Project { root, is_above_here, place, watch } = project;
+        program::leave_this_folder();
         let (life, runs) = (Arc::new(Life::new(label)), Arc::new(Runs::default()));
         let project = Identity::of_second_worktree(&place.root);
         let index = Index::new(&runs, project.clone());

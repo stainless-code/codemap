@@ -73,7 +73,8 @@ fn sort_in_files(db: &Connection, database: &Path) -> rusqlite::Result<()> {
     if let Some(folder) = database.parent().and_then(Path::to_str) {
         db.pragma_update(None, "temp_store_directory", folder)?;
     }
-    db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")
+    db.execute_batch("PRAGMA temp_store = FILE; PRAGMA threads = 4;")?;
+    show_paths(db)
 }
 
 /// Runs `change` where nothing may be written, also for tables that only this

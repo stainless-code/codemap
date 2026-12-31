@@ -44,6 +44,10 @@ codemap query --recipe find-call-sites --params callee=this.foo
 
 `store["save"]()` is listed as `store.save`. `store[key]()` is a row with `callee_name` `store[key]`, so a search for `save` doesn't find it. `codemap impact` names it where it may call the function.
 
+Only what is written as a call is in the list, under the name in front of its `()`. So `<Save />`, `@Save` without `()` and a tagged template are not in it, `save.call(null)` is `save.call`, and `this.#save()` is `this.save`. A `super()` has no row. `codemap impact` counts components and uses without a call too.
+
+In a `.vue`, `.svelte`, `.astro` or `.mdx` file, Codemap reads only the imports. If a call by this name is written in one, a message says in how many lines, and `codemap search` finds them.
+
 A common name has thousands of calls. Ask for one folder, or for all rows:
 
 ```bash
@@ -53,4 +57,4 @@ codemap query --recipe find-call-sites --params callee=get,row_limit=-1
 
 If the list is cut at `row_limit`, a message names the total.
 
-`column_start` / `column_end` are byte offsets within `line_start` (0-indexed; the end is one past the last).
+`column_start` / `column_end` are columns in `line_start`, counted from 0 in UTF-16 units as editors do. The end is one past the last.

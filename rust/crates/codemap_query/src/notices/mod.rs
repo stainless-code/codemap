@@ -3,6 +3,7 @@
 
 mod copied_imports;
 mod cut;
+mod in_components;
 mod member_calls;
 mod missing;
 pub(crate) mod uncertain;
@@ -120,6 +121,7 @@ impl Prepared<'_> {
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);
         }
+        messages.extend(in_components::find(question, db, config)?);
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);

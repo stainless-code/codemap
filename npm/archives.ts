@@ -18,6 +18,15 @@ import type { Platform } from "./platforms";
 const ROOT = join(import.meta.dirname, "..");
 export const LICENCES_FILE = "THIRD-PARTY-LICENSES.txt";
 
+const windows = contract.archives.find(({ goos }) => goos === "windows")!;
+/** The release of 0.18.1 builds what the contract names, and has no such program. */
+const windowsOnArm = {
+  ...windows,
+  goarch: "arm64",
+  file: windows.file.replace("amd64", "arm64"),
+};
+export const ARCHIVES = [...contract.archives, windowsOnArm];
+
 export interface Archive {
   file: string;
   sha256: string;

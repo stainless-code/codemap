@@ -207,6 +207,10 @@ fn value_type<'a>(
             ValueType::root(Root::Import(path), cx.arena).step(Step::Promise, cx.arena)
         }
         Expression::CallExpression(call) => call_value_type(cx, call, names, depth),
+        // The template is what the function gets.
+        Expression::TaggedTemplateExpression(node) => {
+            inner(&node.tag)?.step(Step::Call(None), cx.arena)
+        }
         Expression::ObjectExpression(object) => {
             let after_spread = object
                 .properties

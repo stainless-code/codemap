@@ -40,6 +40,34 @@ const CASES: &[(&str, &str, &str)] = &[
     // A key out of an object.
     (OBJECT, "const Keys = { S: 'save' };\n(x as any)[Keys.S]();", "`*[Keys.S]` in b.ts:2."),
     (OBJECT, "const Keys = { S: 'open' };\n(x as any)[Keys.S]();", CERTAIN),
+    // Taken out by a key, and called later.
+    (OBJECT, "import { api } from './a';\nconst f = api[key];\nf();", HANDED_ON),
+    (OBJECT, "import { api } from './a';\nconst f = api[at.key];\nf();", HANDED_ON),
+    (OBJECT, "import * as all from './a';\nconst f = all.api[key];\nf();", HANDED_ON),
+    (OBJECT, "import { api } from './a';\napi[key]();", "`api[key]` in b.ts:2."),
+    (OBJECT, "import { api } from './a';\nconst f = api['open'];\nf();", CERTAIN),
+    (PARTS, "import { api } from './a';\nconst f = api[one][two];\nf();", HANDED_ON),
+    (PARTS, "import { api } from './a';\nconst f = api.files[key];\nf();", HANDED_ON),
+    (PARTS, "import { api } from './a';\nconst f = api.users[key];\nf();", CERTAIN),
+    (FUNCTION, "import * as all from './a';\nconst f = all[key];\nf();", HANDED_ON),
+    // The options of a call in the middle of a chain.
+    (
+        "export const A = styled(B).withConfig({ save: (it) => it })<Props>`color: red;`;",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
+    (
+        "export const A = make({ save: (it) => it }).build;",
+        "",
+        "can't follow the object that holds `save` in a.ts:1",
+    ),
+    // The global object.
+    ("declare global { function save(): void; }", "global.save();", "`global.save` in b.ts:1."),
+    (
+        "declare global { function save(): void; }",
+        "globalThis.save();",
+        "`globalThis.save` in b.ts:1.",
+    ),
     // A file that is only known when the code runs.
     (FUNCTION, "const { save: go } = await import(path);\ngo();", UNKNOWN_PATH),
     (FUNCTION, "const { save: go } = require(path);\ngo();", UNKNOWN_PATH),
