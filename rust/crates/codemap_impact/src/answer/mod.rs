@@ -1,6 +1,7 @@
 //! Puts the answer of `impact` together from the walk and from what it left open.
 
 mod enum_member;
+mod go;
 pub(crate) mod groups;
 mod member;
 pub(crate) mod notes;
@@ -34,11 +35,12 @@ use crate::possible_calls::{
     NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
 };
 use crate::properties::{PropertyUses, Wanted, find_property_uses};
-use crate::sql::{has_rows, is_false, is_zero};
+use crate::sql::{has_rows, is_false, is_zero, json, rows as read_rows};
 use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
 use crate::target_kind::{NoFunction, PropertyKind, read_no_function};
 use crate::test_files::find_test_files;
+use crate::unused_lists::{UnusedLists, find_doubt};
 use crate::uses_as_type::{find_uses_as_type, is_member_of_type};
 use crate::walk::{
     Backend, BaseMember, CallerWalk, Direction, Directions, Edge, Kind, SkippedBackend, Target,
@@ -76,6 +78,8 @@ pub struct ImpactQuestion<'a> {
     pub is_summary: bool,
     /// What `Freshness` of the index warns of.
     pub index_warning: Option<&'a str>,
+    /// Asked about names in Python that nothing uses.
+    pub lists: Option<&'a dyn UnusedLists>,
 }
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
@@ -191,6 +195,18 @@ pub struct Summary {
     pub uses_as_type: Option<usize>,
 }
 
+/// What calls the targets although no code of the project names them.
+fn called_by_itself(
+    db: &Connection,
+    project: Option<&Config>,
+    targets: &[i64],
+    callers: &mut CallerWalk,
+) -> Result<Option<String>, Problem> {
+    go::add_texts(db, project, targets, callers)?;
+    let by_python = python::calls_by_itself(db, targets)?;
+    Ok(by_python.or(go::called_from_outside(db, targets)?))
+}
+
 /// Who calls or uses the target, what it calls, and what is behind that.
 ///
 /// Without `project`, the answer shows no code and doesn't say which files
@@ -216,6 +232,13 @@ pub fn find_impact(
         }
     })
 }
+
+const LABELS: &str = "
+  SELECT ifnull(s.parent_name || '.', '') || s.name AS label
+  FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value
+  WHERE s.name = ?
+  GROUP BY label
+  ORDER BY MIN(s.parent_name IS NOT NULL), MIN(s.line_start)";
 
 fn answer(
     db: &Connection,
@@ -265,6 +288,12 @@ fn answer(
 
     let mut uses = std::mem::take(&mut doubts.uses);
     add_uses_as_type(db, &target_ids, no_function.as_ref(), &rows, &mut uses)?;
+    if uses.is_empty()
+        && rows.iter().all(|row| row.direction == Direction::Down)
+        && no_function.as_ref().is_none_or(|found| found.uses.is_empty())
+    {
+        doubts.ask_lists(db, question.lists, &target_ids)?;
+    }
     let summary = summarize(&walk, &rows, &uses, property_uses.is_some(), doubts.terminated_by);
     let is_sure = is_indexed && !is_graph_broken && doubts.of_target.is_empty() && uses.is_empty();
     rows.extend(uses);
@@ -291,7 +320,7 @@ fn answer(
         still_named: still_named.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
-    doubts.notes.extend(namesakes_notes(db, &walk.target, question)?);
+    doubts.notes.extend(namesakes_notes(db, &walk.target, &target_ids, question)?);
     let mut answer = reach.describe();
     if !question.is_summary && shown.len() < rows.len() {
         let cut = describe_cut(shown.len(), rows.len(), doubts.terminated_by);
@@ -300,11 +329,10 @@ fn answer(
     let (folders, more_folders) = count_folders(&direct);
     doubts.warnings.extend(walk.warning);
     doubts.notes.extend(notes::left_out_code_notes(&left_out));
-    let joined = |texts: Vec<String>| (!texts.is_empty()).then(|| texts.join(" "));
     Ok(Impact {
         answer,
-        warning: joined(doubts.warnings),
-        note: joined(doubts.notes),
+        warning: joined(&doubts.warnings),
+        note: joined(&doubts.notes),
         folders,
         more_folders,
         target: walk.target,
@@ -319,6 +347,10 @@ fn answer(
         not_checked: doubts.not_checked,
         still_named,
     })
+}
+
+fn joined(texts: &[String]) -> Option<String> {
+    (!texts.is_empty()).then(|| texts.join(" "))
 }
 
 /// For a target that nothing calls or uses.
@@ -336,14 +368,27 @@ fn find_still_named(
     StillNamed::find(db, target_ids, &said)
 }
 
-/// What else has the name, and isn't in the answer.
+/// What else has the name, and what the name means.
 fn namesakes_notes(
     db: &Connection,
     target: &Target,
+    target_ids: &[i64],
     question: &ImpactQuestion,
 ) -> rusqlite::Result<Vec<String>> {
+    let labels: Vec<String> =
+        read_rows(db, LABELS, [&json(target_ids), &target.name], |row| row.get(0))?;
+    let member = labels.iter().find(|label| label.contains('.') && target.matched_in.len() == 1);
+    let own = member.filter(|_| labels.len() > 1).map(|member| {
+        let labels: Vec<_> = labels.iter().map(|label| format!("`{label}`")).collect();
+        format!(
+            "{} has {}, and this covers all of them. `impact {member}` asks for that one alone.",
+            target.matched_in[0],
+            labels.join(" and ")
+        )
+    });
     let unfollowed = unfollowed::namesakes_note(db, target, question)?;
-    Ok(unfollowed.into_iter().chain(package::namesake_note(db, question.target)?).collect())
+    let package = package::namesake_note(db, question.target)?;
+    Ok([own, unfollowed, package].into_iter().flatten().collect())
 }
 
 /// What to do for the other rows.
@@ -414,6 +459,27 @@ struct Doubts {
     not_checked: Option<NotChecked>,
 }
 
+impl Doubts {
+    /// For a target without a known use.
+    fn ask_lists(
+        &mut self,
+        db: &Connection,
+        lists: Option<&dyn UnusedLists>,
+        target_ids: &[i64],
+    ) -> Result<(), Problem> {
+        let Some(lists) = lists.filter(|_| self.of_target.is_empty()) else { return Ok(()) };
+        let Some(outside) = find_doubt(db, lists, target_ids)? else { return Ok(()) };
+        let facts = [outside.sentence()];
+        self.notes.insert(0, notes::unchecked_note(&facts, false, "use"));
+        self.of_target.extend(facts);
+        if self.terminated_by == Termination::Exhausted {
+            self.terminated_by = Termination::NotEverythingChecked;
+        }
+        self.not_checked.get_or_insert_default().outside_callers.push(outside);
+        Ok(())
+    }
+}
+
 /// What is known when the callers are checked.
 struct Checked<'a> {
     no_function: &'a Option<NoFunction>,
@@ -473,7 +539,7 @@ fn check_with_gaps(
         found.gaps.extend(left_out_note(db, project, "so calls in them are missing")?);
     }
     let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
-    found.gaps.extend(python::calls_by_itself(db, &target_ids)?);
+    found.gaps.extend(called_by_itself(db, project, &target_ids, callers)?);
     if !rows.is_empty() {
         found.gaps.extend(unfollowed_callers_note(db, &walk.target.matched_in)?);
     }

@@ -100,7 +100,7 @@ impl<'a> PythonFiles<'a> {
                 return None;
             }
             self.paths.get(&*module).copied().or_else(|| {
-                let starts = starts.get_or_insert_with(|| modules.python_starts(file));
+                let starts = starts.get_or_insert_with(|| modules.module_starts(file));
                 starts.iter().find_map(|start| self.paths.get(&*join(start, &module)).copied())
             })
         })

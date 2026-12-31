@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `TestConsoleOutputOptions.isSingleColorPalette` (junit-platform-console/src/main/java/org/junit/platform/console/options/TestConsoleOutputOptions.java), with tests?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TestConsoleOutputOptions.isSingleColorPalette",
+      "--in",
+      "junit-platform-console/src/main/java/org/junit/platform/console/options/TestConsoleOutputOptions.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-console/src/main/java/org/junit/platform/console/command/ConsoleTestExecutor.java#ConsoleTestExecutor.getColorPalette"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

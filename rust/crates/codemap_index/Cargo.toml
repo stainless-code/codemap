@@ -27,6 +27,7 @@ codemap_names.workspace = true
 codemap_project.workspace = true
 codemap_python.workspace = true
 codemap_rust.workspace = true
+codemap_structure.workspace = true
 codemap_text.workspace = true
 indexmap.workspace = true
 regex.workspace = true

@@ -1,0 +1,31 @@
+{
+  "app/Save.java": [
+    "package app;\nclass Save {\n  static int save(int x) {\n    if (x > 1) { return load(x); }\n    return x;\n  }\n  static int load(int x) { return x; }\n}\n",
+    "package app;\nclass Save {\n  static int save(int x) {\n    if (x > 1) { return load(x); }\n    return x;\n  }\n  static int load(int x) { return x; }\n  static int load(String x) { return 0; }\n}\n",
+    "package app;\nclass Save {\n  static int save(int x, {\n    if (x > 1) { return load(x); }\n    return x;\n  }\n  static int load(int x) { return x; }\n}\n",
+    "package app;\ninterface Save {\n  int save(int x);\n}\n",
+    ""
+  ],
+  "app/Store.java": [
+    "package app;\nclass Store extends Base {\n  int put(int y) {\n    if (y > 2) { return get(y); }\n    return y;\n  }\n}\n",
+    "package app;\nclass Store {\n  // TODO: again\n  int put(int y) { return new Save().save(y); }\n}\n",
+    "package app;\nenum Store {\n  ONE { int put() { return 1; } }, TWO;\n  int put() { return 2; }\n}\n",
+    "class Store { Store( }\n"
+  ],
+  "app/deep/Store.java": [
+    "package app.deep;\nrecord Store(int save) {\n  int put() { return save(); }\n}\n",
+    "package app.deep;\nclass Store {\n  int put(int z) {\n    if (z > 3) { return get(z); }\n    return z;\n  }\n}\n"
+  ],
+  "web/save.ts": [
+    "export function save(x: number) { return load(x); }\nfunction load(x: number) { return x; }\n",
+    "export class Store { put() { return save(); } }\nfunction save() { return 1; }\n"
+  ],
+  "web/use.ts": [
+    "import { save } from './save';\nexport const used = save(1);\n",
+    "import { Store } from './save';\nexport const used = new Store().put();\n"
+  ],
+  "package.json": [
+    "{\"name\":\"x\"}",
+    "{\"name\":\"x\",\"main\":\"web/use.ts\"}"
+  ]
+}

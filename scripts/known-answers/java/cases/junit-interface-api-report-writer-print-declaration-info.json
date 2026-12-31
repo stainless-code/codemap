@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `ApiReportWriter.printDeclarationInfo` of this interface (documentation/src/tools/java/org/junit/api/tools/ApiReportWriter.java), with tests? A call of a class that implements it isn't one of the interface.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ApiReportWriter.printDeclarationInfo",
+      "--in",
+      "documentation/src/tools/java/org/junit/api/tools/ApiReportWriter.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "documentation/src/tools/java/org/junit/api/tools/ApiReportGenerator.java#ApiReportGenerator.main"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

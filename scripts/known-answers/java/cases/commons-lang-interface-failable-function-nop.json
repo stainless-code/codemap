@@ -1,0 +1,30 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `FailableFunction.nop` of this interface (src/main/java/org/apache/commons/lang3/function/FailableFunction.java), with tests? A call of a class that implements it isn't one of the interface.",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "FailableFunction.nop",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/function/FailableFunction.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/test/java/org/apache/commons/lang3/function/FailableFunctionTest.java#FailableFunctionTest.testNop_applyReturnsNull",
+    "src/test/java/org/apache/commons/lang3/function/FailableFunctionTest.java#FailableFunctionTest.testNop_returnsNonNull",
+    "src/test/java/org/apache/commons/lang3/function/FailableTest.java#FailableTest.testBiFunctionAndThen",
+    "src/test/java/org/apache/commons/lang3/function/FailableTest.java#FailableTest.testFunctionAndThen",
+    "src/test/java/org/apache/commons/lang3/function/FailableTest.java#FailableTest.testFunctionCompose"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

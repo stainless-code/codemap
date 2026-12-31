@@ -1,0 +1,36 @@
+{
+  "kind": "callers",
+  "question": "On which lines of the Jupiter engine is something with the name `findAnnotation` called?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_start FROM calls WHERE (callee_name = 'findAnnotation' OR callee_name LIKE '%.findAnnotation') AND file_path LIKE 'junit-jupiter-engine/src/main/%'"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/DisplayNameUtils.java:139",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/DisplayNameUtils.java:76",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/DisplayNameUtils.java:85",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ExtensionUtils.java:232",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/JupiterTestDescriptor.java:227",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/LifecycleMethodUtils.java:198",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/TestInstanceLifecycleUtils.java:42",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/AbstractAnnotatedDescriptorWrapper.java:57",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/ClassOrderingVisitor.java:114",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/MethodOrderingVisitor.java:121",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/AutoCloseExtension.java:72",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/DisabledCondition.java:43",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/RepeatedTestExtension.java:43",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TempDirectory.java:173",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TempDirectory.java:178",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TimeoutExtension.java:136",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TimeoutExtension.java:141"
+  ],
+  "found": "javac 17's parser for the files, their text for the lines",
+  "changed": [
+    "2026-12-31, after codemap had answered: a declaration of the same name was taken for a call."
+  ]
+}

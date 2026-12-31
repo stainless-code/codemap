@@ -1,0 +1,20 @@
+{
+  "kind": "structure",
+  "question": "Which methods have a parameter like `Class<?> @Nullable... types`? No grammar of tree-sitter reads it, so each has to be there, and be marked.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND EXISTS (SELECT 1 FROM parse_errors e WHERE e.file_path = s.file_path AND e.line BETWEEN s.line_start AND s.line_end)"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ClassUtils.java:68",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ClassUtils.java:87",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java:1421",
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/util/ReflectionUtils.java:847"
+  ],
+  "found": "grep, with the methods of javac 17's parser"
+}

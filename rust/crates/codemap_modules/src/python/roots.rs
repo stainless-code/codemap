@@ -54,7 +54,7 @@ struct Layout {
 }
 
 /// The part of a manifest that decides where imports lead, as a text to compare.
-pub(crate) fn what_counts(path: &str, text: &str) -> String {
+pub(crate) fn layout_as_text(path: &str, text: &str) -> String {
     format!("{:?}", layout_of(path, text))
 }
 

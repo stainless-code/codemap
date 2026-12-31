@@ -249,6 +249,14 @@ func walk(p *packages.Package, place func(token.Pos) (string, int, bool), key fu
 					emit(def{"def", key(o.Pos()), o.Name(), kindOf(o), recvOf(o), p.PkgPath, o.Exported()})
 				}
 				o := p.TypesInfo.Uses[id]
+				if v, ok := o.(*types.Var); ok && !isTop(o) && called[id] {
+					// A function in a variable or a parameter.
+					if at := key(v.Pos()); at != "" {
+						_, line, _ := place(id.Pos())
+						emit(use{"use", at, name, fn, "local", line, ""})
+					}
+					return true
+				}
 				if o == nil || !isTop(o) {
 					return true
 				}

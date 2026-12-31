@@ -1,0 +1,26 @@
+{
+  "kind": "implementers",
+  "question": "Which types with a name extend or implement `Parser` (metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java) themselves, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=Parser,file_path=metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#GsonBindParser",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#GsonDomParser",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#GsonSkipParser",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#GsonStreamParser",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#JacksonBindParser",
+    "metrics/src/main/java/com/google/gson/metrics/ParseBenchmark.java#JacksonStreamParser"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

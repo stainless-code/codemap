@@ -35,9 +35,25 @@ impl<'a> MoreImporters<'a> {
     }
 }
 
+/// Go builds a package as a whole, and tests it with all tests in its folder. A test
+/// concerns no code.
 const EDGES: &str = "
-    SELECT d.from_path, d.to_path FROM json_each(?) wanted
-    CROSS JOIN dependencies d ON d.to_path = wanted.value";
+    SELECT d.from_path, d.to_path FROM json_each(?1) wanted
+    CROSS JOIN dependencies d ON d.to_path = wanted.value
+    UNION ALL
+    SELECT other.path, own.path FROM (
+      SELECT f.path, rtrim(f.path, replace(f.path, '/', '')) AS folder,
+        m.owner_symbol_name AS package
+      FROM json_each(?1) wanted
+      CROSS JOIN files f ON f.path = wanted.value AND f.language = 'go'
+      CROSS JOIN scopes m ON m.file_path = f.path AND m.local_id = 0
+    ) own
+    CROSS JOIN files other ON other.language = 'go'
+      AND other.path >= own.folder AND other.path < own.folder || char(1114111)
+      AND instr(substr(other.path, length(own.folder) + 1), '/') = 0
+    CROSS JOIN scopes m ON m.file_path = other.path AND m.local_id = 0
+    WHERE other.path GLOB '*_test.go'
+      OR own.path NOT GLOB '*_test.go' AND m.owner_symbol_name IS own.package";
 
 /// From all that import these files to them.
 pub(super) fn edges_to(db: &Connection, files: &[String]) -> rusqlite::Result<Vec<Link>> {

@@ -10,6 +10,7 @@ use std::{error, fmt};
 
 use codemap_db::rusqlite::types::Value;
 use codemap_db::rusqlite::{self, Connection, params_from_iter};
+use codemap_db::unread_parts;
 use codemap_index::{Indexed, Place, SymbolReader};
 use codemap_project::paths;
 use codemap_text::js;
@@ -79,6 +80,10 @@ pub struct Match {
     pub is_exported: u8,
     pub parent_name: Option<String>,
     pub visibility: Option<String>,
+    /// A part that can't be read starts here, in the definition or right next to
+    /// it. So its lines and its signature may be wrong.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syntax_error_line: Option<u32>,
     #[serde(flatten)]
     pub source: Option<Source>,
 }
@@ -298,12 +303,17 @@ impl Sql {
                 is_exported: row.get(9)?,
                 parent_name: row.get(10)?,
                 visibility: row.get(11)?,
+                syntax_error_line: None,
                 source: None,
             })
         })?;
         let mut matches: Vec<Match> = rows.collect::<rusqlite::Result<_>>()?;
         // On the same line, SQLite may return them in any order.
         matches.sort_by(|a, b| a.place().cmp(&b.place()));
+        for one in &mut matches {
+            one.syntax_error_line =
+                unread_parts::at(db, &one.file_path, one.line_start, one.line_end)?;
+        }
         Ok(matches)
     }
 }

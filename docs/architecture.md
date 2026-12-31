@@ -574,11 +574,11 @@ Static `import` declarations plus `require("<string>")` calls (`.cjs` / CommonJS
 
 One row per distinct resolved edge. Sources: static `import` rows, `export … from` re-export sources (run through the same resolver as imports, so tsconfig aliases apply), and resolved literal dynamic `import()`. Self-edges and unresolved specifiers are excluded.
 
-| Column    | Type    | Description                                                      |
-| --------- | ------- | ---------------------------------------------------------------- |
-| from_path | TEXT FK | Importing / re-exporting file (PK part 1)                        |
-| to_path   | TEXT    | Imported / re-exported file (PK part 2)                          |
-| kind      | TEXT    | `static` (import / re-export) or `dynamic` (resolved `import()`) |
+| Column    | Type    | Description                                                                                                                                          |
+| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| from_path | TEXT FK | Importing / re-exporting file (PK part 1)                                                                                                            |
+| to_path   | TEXT    | Imported / re-exported file (PK part 2)                                                                                                              |
+| kind      | TEXT    | `static` (import / re-export), `dynamic` (resolved `import()`), or `package`: files of one Go package that use each other's names, without an import |
 
 Static edges are inserted before dynamic ones, so a pair that is both statically and dynamically imported keeps `kind = 'static'` (`INSERT OR IGNORE` on the composite PK). Every consumer — `affected`, `impact --via dependencies`, `fan-in` / `fan-out`, cycles, boundary rules — walks both kinds; filter with `WHERE kind = 'dynamic'` when provenance matters.
 
@@ -638,6 +638,7 @@ Per [R.11]. Column-precise per [R.6]. Native HTML JSX tags / attribute names / o
 | is_optional_member       | INTEGER    | 1 when this member occurrence is optional access (`obj?.fn`), recorded per occurrence — `rename-preview` uses it to prove `?.` at each `L?.fn` token                                                                                                                                                                                                      |
 | is_qualifier             | INTEGER    | 1 for the left side of `Model.Item` in a type, the only place where a type reference can bind to a namespace, and for `name` in `typeof name` in a type                                                                                                                                                                                                   |
 | taken_members            | TEXT       | For the name of an object: a JSON array of the members that the code takes in another way than `x.name`, such as `const { a } = x`, `x["a"]` or `spyOn(x, "a")`. `[]` when it takes none and hands nothing on: `typeof x`, `Object.keys(x)`, `key in x`, `export { x as y }`. That is not recorded for the name of an `import * as x`. NULL otherwise     |
+| receiver_type            | TEXT       | For a member that nobody calls there, `h.list` in `handle("/", h.list)`: the way to its object, as in `calls`. Only in Go. If it is a method, `bindings` has it                                                                                                                                                                                           |
 
 ### `bindings` — Per-reference resolution to the originating symbol (`STRICT, WITHOUT ROWID`)
 

@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonArray.size` (gson/src/main/java/com/google/gson/JsonArray.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonArray.size",
+      "--in",
+      "gson/src/main/java/com/google/gson/JsonArray.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/JsonArrayTest.java#JsonArrayTest.testMixedPrimitiveAddition",
+    "gson/src/test/java/com/google/gson/JsonArrayTest.java#JsonArrayTest.testNullPrimitiveAddition",
+    "gson/src/test/java/com/google/gson/JsonParserTest.java#JsonParserTest.testParseDeeplyNestedArrays",
+    "proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java#ProtoTypeAdapter.deserialize"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

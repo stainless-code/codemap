@@ -1,0 +1,36 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `DateUtils.toCalendar` (src/main/java/org/apache/commons/lang3/time/DateUtils.java), with tests?",
+  "project": "commons-lang",
+  "ask": {
+    "codemap": [
+      "impact",
+      "DateUtils.toCalendar",
+      "--in",
+      "src/main/java/org/apache/commons/lang3/time/DateUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "src/main/java/org/apache/commons/lang3/time/DateUtils.java#DateUtils.ceiling",
+    "src/main/java/org/apache/commons/lang3/time/DateUtils.java#DateUtils.isSameDay",
+    "src/main/java/org/apache/commons/lang3/time/DateUtils.java#DateUtils.iterator",
+    "src/main/java/org/apache/commons/lang3/time/DateUtils.java#DateUtils.round",
+    "src/main/java/org/apache/commons/lang3/time/DateUtils.java#DateUtils.truncate",
+    "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java#DateUtilsTest.testToCalendar",
+    "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java#DateUtilsTest.testToCalendarWithDateAndTimeZoneNotNull",
+    "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java#DateUtilsTest.testToCalendarWithDateAndTimeZoneNull",
+    "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java#DateUtilsTest.testToCalendarWithDateNull",
+    "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java#DateUtilsTest.testToCalendarWithTimeZoneNull",
+    "src/test/java/org/apache/commons/lang3/time/FastDatePrinterTest.java#FastDatePrinterTest.testStandaloneMonthForMonthOnlyPattern"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

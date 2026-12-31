@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 
 use crate::languages::{SourceFile, language_of};
 use crate::pool::{Finished, Pool, Work};
+use crate::projects::Projects;
 use crate::read::first_line;
 
 /// A symbol as the index knows it.
@@ -237,7 +238,7 @@ impl Work for File {
             source: text,
             wants_clone_tokens: false,
             // The names of symbols don't depend on other files.
-            python: None,
+            projects: &Projects::default(),
             add_to: &|rows, _| rows.text(path),
         };
         let extracted = language.extract(&file, &mut rows);

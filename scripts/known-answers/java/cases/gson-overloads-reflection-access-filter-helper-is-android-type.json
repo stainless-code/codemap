@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `ReflectionAccessFilterHelper.isAndroidType` (gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ReflectionAccessFilterHelper.isAndroidType",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/ReflectionAccessFilter.java#ReflectionAccessFilter.check",
+    "gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java#ReflectionAccessFilterHelper.isAndroidType",
+    "gson/src/main/java/com/google/gson/internal/ReflectionAccessFilterHelper.java#ReflectionAccessFilterHelper.isAnyPlatformType"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

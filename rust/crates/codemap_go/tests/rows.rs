@@ -1,7 +1,12 @@
 //! What a small file becomes. Whole projects are in `scripts/known-answers/go`.
 
 use codemap_db::rows::{Read, Rows, Table};
-use codemap_go::{NoPackages, Packages, extract, outline};
+use codemap_facts::Extracted;
+use codemap_go::{NoPackages, Packages, outline};
+
+fn extract(source: &str, path: &str, rows: &mut Rows, project: &dyn Packages) -> Extracted {
+    codemap_go::extract(source, path, rows, &|rows, _| rows.text(path), false, project)
+}
 
 /// The values of each row, with `-` for none.
 fn rows_in<const N: usize>(
@@ -11,7 +16,7 @@ fn rows_in<const N: usize>(
     columns: [&str; N],
 ) -> Vec<String> {
     let mut rows = Rows::default();
-    extract(source, path, &mut rows, false, &NoPackages);
+    extract(source, path, &mut rows, &NoPackages);
     let shown = |value: Read| {
         let text = value.text().map(ToOwned::to_owned);
         text.or_else(|| value.number().map(|one| one.to_string())).unwrap_or_else(|| "-".to_owned())
@@ -217,15 +222,56 @@ fn imports_have_the_name_that_the_file_uses() {
 fn the_project_knows_the_names_of_its_packages() {
     struct Project;
     impl Packages for Project {
-        fn name_of(&self, path: &str) -> Option<&str> {
-            (path == "x/lib").then_some("store")
+        fn name_of(&self, path: &str) -> Option<String> {
+            (path == "x/lib").then(|| "store".to_owned())
+        }
+        fn files_with(&self, path: &str, name: &str) -> Vec<String> {
+            let files: &[&str] = match (path, name) {
+                ("x/lib", "New" | "Store") => &["lib/new.go"],
+                ("x/lib", "Lock") => &["lib/lock_unix.go", "lib/lock_windows.go"],
+                _ => &[],
+            };
+            files.iter().map(|&file| file.to_owned()).collect()
+        }
+        fn files_that_run(&self, path: &str) -> Vec<String> {
+            if path == "x/driver" { vec!["driver/init.go".to_owned()] } else { Vec::new() }
+        }
+        fn siblings_with(&self, package: &str, name: &str) -> Vec<String> {
+            match (package, name) {
+                ("p", "helper") => vec!["b.go".to_owned()],
+                _ => Vec::new(),
+            }
         }
     }
     let mut rows = Rows::default();
-    let source = "package p\nimport \"x/lib\"\nvar a = store.New()\n";
-    extract(source, "a.go", &mut rows, false, &Project);
+    let source = "package p\nimport (\n\"x/lib\"\n_ \"x/driver\"\n\"fmt\"\n)\nvar a store.Store = store.New(store.Lock, store.Gone, fmt.Sprint(), helper)\n";
+    extract(source, "a.go", &mut rows, &Project);
+    // One for each file, with the names that are in it.
+    let imports = rows.read(Table::Imports, ["source", "resolved_path"]);
+    let text = |cell: &Read| cell.text().unwrap_or("-").to_owned();
+    let imports: Vec<_> = imports.map(|row| row.map(|cell| text(&cell)).join(" ")).collect();
+    let expected = [
+        "x/lib -",
+        "x/lib lib/lock_unix.go",
+        "x/lib lib/lock_windows.go",
+        "x/lib lib/new.go",
+        "x/driver driver/init.go",
+        "fmt -",
+    ];
+    assert_eq!(imports, expected);
     let names = rows.read(Table::ImportSpecifiers, ["imported_name"]);
-    assert_eq!(names.map(|[name]| name.text().unwrap().to_owned()).collect::<Vec<_>>(), ["New"]);
+    let names: Vec<_> = names.map(|[name]| text(&name)).collect();
+    assert_eq!(names, ["Gone", "Lock", "Lock", "Store", "New", "", "Sprint"]);
+    let links = rows.read(Table::Dependencies, ["to_path", "kind"]);
+    let links: Vec<_> = links.map(|row| row.map(|cell| text(&cell)).join(" ")).collect();
+    let expected = [
+        "b.go package",
+        "driver/init.go static",
+        "lib/lock_unix.go static",
+        "lib/lock_windows.go static",
+        "lib/new.go static",
+    ];
+    assert_eq!(links, expected);
 }
 
 #[test]
@@ -290,9 +336,9 @@ fn a_call_says_what_is_known_about_its_object() {
         ("a := &Item{}\na.M()", ":Item"),
         ("a := new(Item)\na.M()", ":Item"),
         ("var a http.Client\na.M()", ":http.Client"),
-        ("for _, a := range many {\na.M()\n}", ":[]*Item[]"),
+        ("for _, a := range many {\na.M()\n}", ":*Item"),
         ("for a := range given {\na.M()\n}", ":http.Header{}"),
-        ("many[0].M()", ":[]*Item[]"),
+        ("many[0].M()", ":*Item"),
         ("a, ok := s.items[1]\na.M()", ":*Store.items[]"),
         ("x.(*Item).M()", ":*Item"),
         ("switch a := x.(type) {\ncase *Item:\na.M()\n}", ":*Item"),
@@ -301,8 +347,20 @@ fn a_call_says_what_is_known_about_its_object() {
         ("(<-s.done).M()", ":*Store.done[]"),
         ("(*Item)(nil).M()", ":*Item"),
         ("many = append(many, x)\na := append(many, x)\na.M()", ":[]*Item"),
+        ("Make[int](1).M()", "Make[]()"),
+        // What has no name outside of the function is taken apart here.
+        (
+            "for _, a := range []struct {\nname string `json:\"n\"`\nin, back *Item // both\n}{{}} {\na.back.M()\n}",
+            ":*Item",
+        ),
+        ("type box struct{ inner map[string]*Item }\nvar a []box\na[0].inner[k].M()", ":*Item"),
+        ("type box []*Item\na := box(many)\na[0].M()", ":*Item"),
+        ("type box struct{ next *box; at Item }\nvar a box\na.at.M()", ":Item"),
+        ("type box struct{ next *box; at Item }\nvar a box\na.next.at.M()", "-"),
+        ("a := func(n int) *Item { return nil }\na(1).M()", ":*Item"),
+        ("a := func() (b *Item, err error) { return }\nb, err := a()\nb.M()", ":*Item"),
         // Nobody knows.
-        ("a := func() {}\na.M()", "-"),
+        ("a := func() {}\na.M()", ":func()"),
         ("t.M()", "-"),
         ("(a + b).M()", "-"),
         ("http.M()", "-"),
@@ -312,7 +370,7 @@ fn a_call_says_what_is_known_about_its_object() {
         );
         // The type `T` can be any.
         let source = source
-            .replace("t.M()", "g(func(t T) { t.M() })")
+            .replace("\nt.M()", "\ng(func(t T) { t.M() })")
             .replace("(s *Store)", if code == "t.M()" { "(s *Store[T])" } else { "(s *Store)" });
         let calls = rows(&source, Table::Calls, ["callee_name", "receiver_type"]);
         let of_m: Vec<_> = calls.iter().filter_map(|call| call.split_once("M ")).collect();
@@ -491,7 +549,7 @@ fn parameters() {
 fn notes_count_only_in_comments() {
     let source =
         "package p\n\n// TODO: this\nvar a = \"TODO: not this\"\n\n/* FIXME(anna): that */\n";
-    let found = extract(source, "a.go", &mut Rows::default(), false, &NoPackages);
+    let found = extract(source, "a.go", &mut Rows::default(), &NoPackages);
     let notes: Vec<_> =
         found.markers.iter().map(|one| (&*one.kind, &*one.content, one.line_number)).collect();
     assert_eq!(notes, [("TODO", "this", 3), ("FIXME", "anna: that", 6)]);
@@ -556,7 +614,7 @@ fn a_mistake_costs_only_its_own_lines() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("11 "), "{errors:?}");
 
-    let failure = extract(BROKEN, "a.go", &mut Rows::default(), false, &NoPackages).failure;
+    let failure = extract(BROKEN, "a.go", &mut Rows::default(), &NoPackages).failure;
     assert!(failure.is_some_and(|failure| failure.starts_with("syntax error: ")));
 }
 
@@ -626,4 +684,21 @@ fn an_outline_has_the_symbols_of_the_index() {
     let check = declared.iter().find(|one| one.name == "check").unwrap();
     assert!(check.is_in_scope && check.has_body);
     assert_eq!((check.name_line, check.name_column), (49, 1));
+}
+
+/// `Second` in `First Level = iota; Second` is a `Level`, too.
+#[test]
+fn a_constant_without_a_value_repeats_the_one_before() {
+    let source = "package p\nconst (\n\tFirst Level = iota\n\tSecond\n\t_\n\tThird\n\tname = \"a\"\n\tother\n)\nconst (\n\tx = Level(1)\n\ty\n)\n";
+    let types = rows(source, Table::Symbols, ["name", "value_type"]);
+    let expected = [
+        "First Level",
+        "Second Level",
+        "Third Level",
+        "name -",
+        "other -",
+        "x =Level()",
+        "y =Level()",
+    ];
+    assert_eq!(types, expected);
 }

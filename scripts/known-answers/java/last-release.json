@@ -1,0 +1,155 @@
+{
+  "version": "0.0.0",
+  "cases": {
+    "gson-around-malformed-json": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-around-peeked-buffered": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-calls-get-delegate-adapter": {
+      "right": 19,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-complex-methods": {
+      "right": 18,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-constructors-with-parameters": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-enums": {
+      "right": 28,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-fields-of-json-reader": {
+      "right": 47,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-hard-to-follow": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-long-methods": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-notes": {
+      "right": 21,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-overloads-to-json": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-records": {
+      "right": 33,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "gson-type-adapters-of-enum-value": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-abstract-methods": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-annotations": {
+      "right": 63,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-around-anonymous": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-around-precondition": {
+      "right": 24,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-calls-find-annotation": {
+      "right": 17,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-complex-methods": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-long-methods": {
+      "right": 44,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-nested-types": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-new-grammar": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-overloads-assert-array-equals": {
+      "right": 33,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-records": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "junit-same-structure": {
+      "right": 10,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    }
+  }
+}

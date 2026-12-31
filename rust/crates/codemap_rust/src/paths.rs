@@ -85,6 +85,7 @@ impl<'a> Walk<'a> {
         let (name, range) = self.name_at(range);
         let (at, end) = self.columns(range);
         self.facts.references.push(Reference {
+            receiver: None,
             name,
             at,
             end,
@@ -107,6 +108,7 @@ impl<'a> Walk<'a> {
         if self.named_paths.insert(source.clone()) {
             let line = self.columns(names[0].1).0.line;
             self.facts.imports.push(Import {
+                target: None,
                 source: source.into(),
                 names: "[]".to_owned(),
                 kind: ImportKind::Import,

@@ -7,7 +7,7 @@ use codemap_js::{Allocator, FileRows, ParseErrorRow, ScriptRows};
 use codemap_project::Previews;
 use codemap_text::{CloneTokens, Marker};
 
-use crate::python::PythonProject;
+use crate::projects::Projects;
 use crate::rows::{
     add_decorators, add_script, add_script_parts, add_stylesheet, add_symbols, add_test_suites,
 };
@@ -34,15 +34,19 @@ pub(crate) struct SourceFile<'a> {
     pub(crate) path: &'a str,
     pub(crate) source: &'a str,
     pub(crate) wants_clone_tokens: bool,
-    /// With the setting `python`. Without it, only what the file says itself.
-    pub(crate) python: Option<&'a PythonProject>,
+    /// What the other files say, for the languages that the config asks for.
+    pub(crate) projects: &'a Projects,
     /// Adds its row in `files`, which has to be the first one.
     pub(crate) add_to: &'a dyn Fn(&mut Rows, HasSideEffects) -> Cell,
 }
 
 impl SourceFile<'_> {
     fn modules(&self) -> impl codemap_python::Modules {
-        self.python.map(|project| project.seen_from(self.path))
+        self.projects.python.as_ref().map(|project| project.seen_from(self.path))
+    }
+
+    fn packages(&self) -> impl codemap_go::Packages {
+        self.projects.go.as_ref().map(|project| project.seen_from(self.path))
     }
 }
 
@@ -74,6 +78,11 @@ struct Python;
 struct Go;
 /// Only with the setting `rust`.
 struct Rust;
+/// Only with the setting `moreLanguages`.
+struct Structure(codemap_structure::Language);
+
+static MORE: [Structure; codemap_structure::Language::ALL.len()] =
+    [Structure(codemap_structure::Language::Java)];
 
 /// The first one that takes a file reads it. The others are read as text.
 const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
@@ -87,7 +96,8 @@ pub(crate) fn language_of(
     let python = previews.python.then_some(&Python as &'static dyn Language);
     let go = previews.go.then_some(&Go as &'static dyn Language);
     let rust = previews.rust.then_some(&Rust as &'static dyn Language);
-    for language in LANGUAGES.into_iter().chain(python).chain(go).chain(rust) {
+    let more = MORE.iter().filter(|_| previews.more).map(|one| one as &'static dyn Language);
+    for language in LANGUAGES.into_iter().chain(python).chain(go).chain(rust).chain(more) {
         if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);
         }
@@ -227,25 +237,13 @@ impl Language for Go {
     }
 
     fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
-        (file.add_to)(rows, false);
-        codemap_go::extract(
-            file.source,
-            file.path,
-            rows,
-            file.wants_clone_tokens,
-            &codemap_go::NoPackages,
-        )
-        .into()
+        let SourceFile { source, path, wants_clone_tokens, add_to, .. } = *file;
+        codemap_go::extract(source, path, rows, add_to, wants_clone_tokens, &file.packages()).into()
     }
 
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
-        codemap_go::add_imports_and_tests(
-            file.source,
-            file.path,
-            rows,
-            place,
-            &codemap_go::NoPackages,
-        );
+        let SourceFile { source, path, .. } = file;
+        codemap_go::add_imports_and_tests(source, path, rows, place, &file.packages());
     }
 }
 
@@ -264,10 +262,25 @@ impl Language for Rust {
     }
 }
 
+impl Language for Structure {
+    fn name_of(&self, path: &str, _: &str) -> Option<&'static str> {
+        (codemap_structure::Language::of(path) == Some(self.0)).then(|| self.0.name())
+    }
+
+    fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
+        (file.add_to)(rows, false);
+        let SourceFile { source, path, wants_clone_tokens, .. } = *file;
+        codemap_structure::extract(self.0, source, path, rows, wants_clone_tokens).into()
+    }
+
+    /// Nobody follows its imports yet.
+    fn add_imports_and_tests(&self, _: &SourceFile, _: &mut Rows, _: Cell) {}
+}
+
 /// Gives the text for the first error.
 fn add_errors(rows: &mut Rows, path: Cell, errors: &[ParseErrorRow]) -> Option<String> {
     rows.table(Table::ParseErrors, errors, |row, error| {
-        row.add(&[&path, &error.line, &error.column, &error.message]);
+        row.add(&[&path, &error.line, &error.column, &error.message, &Cell::Null]);
     });
     errors.first().map(|error| format!("syntax error: {}", error.message))
 }
@@ -276,7 +289,7 @@ fn add_errors(rows: &mut Rows, path: Cell, errors: &[ParseErrorRow]) -> Option<S
 pub(crate) fn add_failure(rows: &mut Rows, path: Cell, failure: &str) -> String {
     let message = format!("parser threw: {failure}");
     rows.table(Table::ParseErrors, [()], |row, ()| {
-        row.add(&[&path, &0_u32, &0_u32, &message]);
+        row.add(&[&path, &0_u32, &0_u32, &message, &Cell::Null]);
     });
     message
 }

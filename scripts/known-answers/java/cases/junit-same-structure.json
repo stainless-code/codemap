@@ -1,0 +1,29 @@
+{
+  "kind": "copied code",
+  "question": "Which methods of at least 14 lines in the Jupiter API have a body with the same structure as another one there? Names, literals and comments do not count.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "duplicates",
+      "--params",
+      "path_prefix=junit-jupiter-api/src/main/,min_body_lines=14,group_limit=-1"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:184",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:206",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:229",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:252",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:275",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:298",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:321",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:368",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:344",
+    "junit-jupiter-api/src/main/java/org/junit/jupiter/api/AssertArrayEquals.java:391"
+  ],
+  "found": "the methods of javac, cut into words by a pattern"
+}

@@ -22,7 +22,14 @@ pub(super) fn links_among(
 ) -> rusqlite::Result<FxHashSet<Link>> {
     let files: Vec<String> = reached.keys().cloned().collect();
     let edges = edges_to(db, &files)?.into_iter();
-    modules.type_links(db, &edges.filter(|(importer, _)| reached.contains_key(importer)).collect())
+    let links = edges
+        .filter(|(importer, _)| has_imports_of_types(importer) && reached.contains_key(importer));
+    modules.type_links(db, &links.collect())
+}
+
+/// In other languages, such as Go, every link counts.
+fn has_imports_of_types(path: &str) -> bool {
+    codemap_loads::is_code(path) || codemap_text::has_python_ending(path)
 }
 
 /// What is reached without such links, and the tests that are only reached with

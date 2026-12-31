@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "Who calls any of the overloads of `RuntimeTypeAdapterFactory.of` (extras/src/main/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactory.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "RuntimeTypeAdapterFactory.of",
+      "--in",
+      "extras/src/main/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactory.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testDeserializeMissingSubtype",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testDeserializeMissingTypeField",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testDuplicateLabel",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testDuplicateSubtype",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testNullBaseType",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testNullLabel",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testNullSubtype",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testNullTypeFieldName",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testRuntimeTypeAdapter",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testRuntimeTypeAdapterRecognizeSubtypes",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testRuntimeTypeIsBaseType",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testSerializeCollidingTypeFieldName",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testSerializeMissingSubtype",
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testSerializeWrappedNullValue"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

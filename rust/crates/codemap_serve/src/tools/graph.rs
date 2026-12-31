@@ -7,7 +7,7 @@ use codemap_impact::{
 };
 use codemap_index::{Need, count_files};
 use codemap_project::paths;
-use codemap_query::files_changed_since;
+use codemap_query::{RulesOfLists, files_changed_since};
 use codemap_text::js;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,6 +70,7 @@ pub(super) fn answer_impact(
         skip_via_base: args.skip_via_base,
         is_summary: args.summary,
         index_warning: open.news().and_then(|freshness| freshness.warning.as_deref()),
+        lists: Some(&RulesOfLists(&call.config)),
     };
     let impact = find_impact(&open.db, Some(&call.config), &question).map_err(failure)?;
     let answer = match args.format {

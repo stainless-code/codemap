@@ -1,0 +1,36 @@
+{
+  "kind": "callers",
+  "question": "Who calls `AnnotationUtils.findPublicAnnotatedFields` (junit-platform-commons/src/main/java/org/junit/platform/commons/util/AnnotationUtils.java), with tests? Other types have a method with this name too.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "AnnotationUtils.findPublicAnnotatedFields",
+      "--in",
+      "junit-platform-commons/src/main/java/org/junit/platform/commons/util/AnnotationUtils.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-commons/src/main/java/org/junit/platform/commons/support/AnnotationSupport.java#AnnotationSupport.findPublicAnnotatedFields",
+    "platform-tests/src/test/java/org/junit/platform/commons/support/AnnotationSupportTests.java#AnnotationSupportTests.findPublicAnnotatedFieldsDelegates",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForDirectlyAnnotatedField",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForDirectlyAnnotatedFieldInInterface",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForDirectlyAnnotatedFieldOfWrongFieldType",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForDirectlyAnnotatedFieldsInClassAndInterface",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForMetaAnnotatedField",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForNullAnnotationType",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForNullClass",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForNullFieldType",
+    "platform-tests/src/test/java/org/junit/platform/commons/util/AnnotationUtilsTests.java#AnnotationUtilsTests.findPublicAnnotatedFieldsForPrivateField"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

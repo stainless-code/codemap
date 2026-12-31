@@ -1,6 +1,8 @@
 //! Files that import each other in a circle: first those that load each other
 //! at once, then with `import()`, then with links that only bring types.
 
+use std::collections::BTreeMap;
+
 use codemap_text::count;
 use rusqlite::{Connection, params};
 use rustc_hash::FxHashMap;
@@ -20,6 +22,8 @@ enum Strength {
 struct Edge {
     to: usize,
     strength: Strength,
+    /// No import names it: Python runs it on the way to another module.
+    is_package: bool,
 }
 
 struct Graph {
@@ -39,8 +43,14 @@ struct Search {
 
 impl Search {
     fn new(files: usize) -> Self {
-        let nowhere = (0, Edge { to: 0, strength: Strength::Static });
+        let nowhere = (0, Edge { to: 0, strength: Strength::Static, is_package: false });
         Self { came_by: vec![nowhere; files], seen_from: vec![usize::MAX; files], queue: vec![] }
+    }
+}
+
+impl Edge {
+    fn is_imported_at_once(&self) -> bool {
+        self.strength == Strength::Static && !self.is_package
     }
 }
 
@@ -71,6 +81,7 @@ pub(crate) fn write_cycles(
     keeps_type_imports: impl Fn(&str) -> bool,
 ) -> rusqlite::Result<()> {
     let mut graph = Graph::load(db)?;
+    graph.add_packages(db)?;
     graph.keep_only_cycles();
     graph.find_type_links(db, exports, keeps_type_imports)?;
     let mut insert = db.prepare(
@@ -114,18 +125,59 @@ impl Graph {
                 graph.files.len() - 1
             })
         };
+        // Files of one package in Go always load together, so there is no circle in it.
         let mut statement = db.prepare(
             "SELECT from_path, to_path, kind = 'dynamic' FROM dependencies
-             WHERE from_path <> to_path ORDER BY 1, 2",
+             WHERE from_path <> to_path AND kind <> 'package' ORDER BY 1, 2",
         )?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let from = place_of(&mut graph, row.get(0)?);
             let to = place_of(&mut graph, row.get(1)?);
             let strength = if row.get(2)? { Strength::Lazy } else { Strength::Static };
-            graph.edges[from].push(Edge { to, strength });
+            graph.edges[from].push(Edge { to, strength, is_package: false });
         }
         Ok(graph)
+    }
+
+    /// Python runs the `__init__.py` of each package on the way to a module, from the
+    /// outermost one. Those around the file with the import run already.
+    fn add_packages(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let mut statement = db.prepare(
+            "SELECT i.file_path, i.resolved_path, i.is_type_only, i.kind = 'lazy'
+             FROM files f CROSS JOIN imports i ON i.file_path = f.path
+             WHERE f.language = 'python' AND i.resolved_path IS NOT NULL",
+        )?;
+        let files = self.files.iter().enumerate();
+        let place_of: FxHashMap<&str, usize> =
+            files.map(|(place, file)| (file.as_str(), place)).collect();
+        let mut added = BTreeMap::new();
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (file, module) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+            let strength = match (row.get(2)?, row.get(3)?) {
+                (true, _) => Strength::Type,
+                (false, true) => Strength::Lazy,
+                (false, false) => Strength::Static,
+            };
+            let Some(from) = place_of.get(file) else { continue };
+            for (end, _) in module.match_indices('/') {
+                let folder = &module[..=end];
+                let package = format!("{folder}__init__.py");
+                if file.starts_with(folder) || package == module {
+                    continue;
+                }
+                // Without an import of its own, it's in no cycle.
+                if let Some(to) = place_of.get(package.as_str()) {
+                    let known = added.entry((*from, *to)).or_insert(strength);
+                    *known = strength.min(*known);
+                }
+            }
+        }
+        for ((from, to), strength) in added {
+            self.edges[from].push(Edge { to, strength, is_package: true });
+        }
+        Ok(())
     }
 
     /// Most files are in no cycle, and stronger cycles lie within weaker ones.
@@ -153,7 +205,7 @@ impl Graph {
         let edges = self.edges.iter().enumerate();
         let links = edges
             .flat_map(|(from, edges)| edges.iter().map(move |edge| (from, edge)))
-            .filter(|(_, edge)| edge.strength == Strength::Static)
+            .filter(|(_, edge)| edge.is_imported_at_once())
             .map(|(from, edge)| link(from, edge))
             .collect();
         let loading = loading_links(db, exports, &links, true, keeps_type_imports)?;
@@ -163,7 +215,7 @@ impl Graph {
         let lazy = lazy_links(db, links.iter().map(|(from, _)| from.as_str()))?;
         let files = &self.files;
         for (from, edges) in self.edges.iter_mut().enumerate() {
-            for edge in edges.iter_mut().filter(|edge| edge.strength == Strength::Static) {
+            for edge in edges.iter_mut().filter(|edge| edge.is_imported_at_once()) {
                 let link = (files[from].clone(), files[edge.to].clone());
                 if !loading.contains(&link) {
                     edge.strength =
@@ -266,7 +318,7 @@ impl Graph {
 
     fn path_of(&self, steps: &[Edge], start: usize) -> String {
         let mut path = self.files[start].clone();
-        for Edge { to, strength } in steps {
+        for Edge { to, strength, .. } in steps {
             path.push_str(strength.arrow());
             path.push_str(&self.files[*to]);
         }
