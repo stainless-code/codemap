@@ -189,8 +189,11 @@ impl<'a> Python<'a> {
                     continue;
                 }
             };
-            if alias.local.is_some() {
-                edits.texts.push((alias.name.clone(), new.clone()));
+            if let Some(local) = &alias.local {
+                let is_named_twice =
+                    file.text[local.clone()] == *new && !is_package_file(file.place);
+                let place = if is_named_twice { alias.whole() } else { alias.name.clone() };
+                edits.texts.push((place, new.clone()));
             } else if !name.contains('.') && statement.names.len() == 1 {
                 // The rest of the file goes on to call it `d`.
                 let text = match new.rsplit_once('.') {

@@ -1212,6 +1212,11 @@ fn a_script_of_python_gets_another_folder() {
     let expected =
         ["tools/run.py: from lib import helper", "tools/run.py: import lib.helper as h, os"];
     assert_eq!((changed, left), (expected.map(str::to_owned).to_vec(), Vec::new()));
+    let project = Project::new(&[&files[..], &[WITH_PYTHON]].concat());
+    let there = project.check_move("tools/helper.py", "tools/other.py").project;
+    assert!(there.read("tools/run.py").starts_with("import other as helper\n"));
+    let back = there.check_move("tools/other.py", "tools/helper.py").project;
+    assert!(back.read("tools/run.py").starts_with("import helper\n"));
     let (changed, left) = move_python(&files, "tests/apps/one", "tests/apps/two");
     assert_eq!(
         (changed, left),
