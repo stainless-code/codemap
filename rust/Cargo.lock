@@ -316,6 +316,7 @@ dependencies = [
  "dunce",
  "rustc-hash",
  "tempfile",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -325,9 +326,14 @@ dependencies = [
  "codemap_answers",
  "codemap_css",
  "codemap_db",
+ "codemap_disk",
+ "codemap_glob",
+ "codemap_impact",
  "codemap_js",
  "codemap_modules",
  "codemap_project",
+ "codemap_recipes",
+ "codemap_search",
  "codemap_text",
  "dunce",
  "indexmap",
@@ -356,7 +362,9 @@ name = "codemap_impact"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
+ "codemap_disk",
  "codemap_index",
+ "codemap_lockfiles",
  "codemap_modules",
  "codemap_names",
  "codemap_project",
@@ -408,6 +416,7 @@ name = "codemap_js"
 version = "0.0.0"
 dependencies = [
  "codemap_text",
+ "indexmap",
  "memchr",
  "oxc",
  "oxc_data_structures",
@@ -418,6 +427,15 @@ dependencies = [
  "serde_json",
  "sha2",
  "stacker",
+]
+
+[[package]]
+name = "codemap_lockfiles"
+version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "rustc-hash",
+ "serde_json",
 ]
 
 [[package]]
@@ -625,6 +643,7 @@ dependencies = [
  "codemap_commits",
  "codemap_coverage",
  "codemap_db",
+ "codemap_disk",
  "codemap_edits",
  "codemap_impact",
  "codemap_index",

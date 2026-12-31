@@ -78,7 +78,7 @@ function runRecipe(
 ): RecipeRow[] {
   return db
     .query<RecipeRow>(recipeSql())
-    .all(minTokens, pathPrefix, rowLimit, 0);
+    .all(minTokens, pathPrefix, rowLimit, 0, 0);
 }
 
 function sqlIsMarker(db: CodemapDatabase, token: string): boolean {
@@ -287,7 +287,7 @@ describe("files-by-duplicated-tokens recipe SQL", () => {
       const files = (prefix: string, tests: number) =>
         db
           .query<RecipeRow>(recipeSql())
-          .all(40, prefix, 20, tests)
+          .all(40, prefix, 20, tests, 0)
           .map((r) => r.file_path);
       expect(files("", 0)).toEqual(["lib/b.ts", "src/c.ts"]);
       expect(files("", 1)).toHaveLength(4);

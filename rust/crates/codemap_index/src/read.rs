@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use codemap_db::rows::{Cell, Rows, Table};
+use codemap_disk::Unwritten;
 use codemap_project::{Config, Included};
 use codemap_text::{CloneTokens, hash, markers, suppressions};
 
@@ -46,6 +47,8 @@ pub(crate) struct Files {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<String>,
     pub(crate) wants: Wants,
+    /// Those of a commit that aren't on the disk.
+    pub(crate) unwritten: Option<Arc<Unwritten>>,
 }
 
 /// What the settings ask for.
@@ -67,7 +70,11 @@ impl Work for Files {
     }
 
     fn read(&self, index: usize) -> Self::Output {
-        read(&self.root, &self.paths[index], Attempt::First, &self.wants)
+        let read = || read(&self.root, &self.paths[index], Attempt::First, &self.wants);
+        match &self.unwritten {
+            Some(files) => codemap_disk::beside(Arc::clone(files), read),
+            None => read(),
+        }
     }
 }
 

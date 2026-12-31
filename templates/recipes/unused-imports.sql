@@ -121,19 +121,36 @@ grouped AS MATERIALIZED (
   FROM ordered
   GROUP BY import_id
 ),
--- Without the last import of a module in Python, its own code doesn't run any more.
-judged AS (
-  SELECT g.*, (
-    SELECT l.path FROM imports i CROSS JOIN files l ON l.path = i.resolved_path
-    WHERE i.id = g.import_id AND l.language = 'python' AND l.has_side_effects = 1
-      AND g.is_still_loaded = 0
+-- Without the last import of a module, its own code doesn't run any more. `loads`
+-- is what the statement still has to load: a file, or '' where only the package can
+-- tell.
+judged AS MATERIALIZED (
+  SELECT g.*, f.language = 'python' AS is_python, (
+    SELECT iif(l.path IS NULL OR l.has_side_effects = 1 OR l.language = 'css', ifnull(i.resolved_path, ''), NULL)
+    FROM imports i
+    LEFT JOIN files l ON l.path = i.resolved_path
+    WHERE i.id = g.import_id AND i.is_type_only = 0 AND g.is_still_loaded = 0
+      AND i.source NOT GLOB '*.json'
       AND NOT EXISTS (
-        SELECT 1 FROM imports other JOIN grouped o ON o.import_id = other.id
-        WHERE other.file_path = i.file_path AND other.resolved_path = i.resolved_path
-          AND o.is_still_loaded = 1
+        SELECT 1 FROM imports other
+        LEFT JOIN grouped o ON o.import_id = other.id
+        WHERE other.file_path = i.file_path AND other.id != i.id AND other.is_type_only = 0
+          AND (other.source = i.source OR other.resolved_path = i.resolved_path)
+          AND ifnull(o.is_still_loaded, 1) = 1
       )
-  ) AS runs
+  ) AS loads
   FROM grouped g
+  CROSS JOIN files f ON f.path = g.file_path
+  WHERE g.unused_count > 0
+),
+-- Python has no import without a name, so nobody can take only the name away. In
+-- TypeScript, `edit_loads` says what the edit has to keep. TypeScript itself may
+-- drop such an import, so the program that writes the edit has the last word.
+sure AS (
+  SELECT *,
+    iif(is_python AND loads != '', loads, NULL) AS runs,
+    iif(is_python, NULL, loads) AS edit_loads
+  FROM judged
 )
 SELECT
   g.file_path,
@@ -152,10 +169,10 @@ SELECT
   0 AS chain_depth,
   iif(g.runs IS NULL, 'no', 'possibly') AS used,
   iif(g.runs IS NULL, 'no_use_found', 'runs_when_loaded') AS why,
-  g.runs AS seen_at
-FROM judged g
+  g.runs AS seen_at,
+  g.edit_loads
+FROM sure g
 JOIN unused u ON u.import_id = g.import_id
 CROSS JOIN params p
-WHERE g.unused_count > 0
-  AND (p.include_uncertain = 1 OR g.runs IS NULL)
+WHERE p.include_uncertain = 1 OR g.runs IS NULL
 ORDER BY g.file_path, g.statement_line;

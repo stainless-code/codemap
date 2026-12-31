@@ -1,6 +1,6 @@
 -- The best reason for each name. Lower numbers say more. The name '*' is the file
 -- itself.
-INSERT INTO temp.uncertain_uses
+INSERT OR IGNORE INTO temp.uncertain_uses
 WITH RECURSIVE
 module AS MATERIALIZED (
   SELECT path, '/' || path AS place FROM other_language_files WHERE language = 'python'

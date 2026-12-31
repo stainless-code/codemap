@@ -38,6 +38,7 @@ pub(crate) fn read_files(
         root: config.root.clone(),
         paths: paths.to_vec(),
         wants: Wants { clone_tokens: config.clones.enabled, python: python.cloned() },
+        unwritten: codemap_disk::unwritten_here(),
     });
     let mut pool = Pool::start(files, total, threads())?;
     let mut stored = Stored::default();

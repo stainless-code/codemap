@@ -1,0 +1,69 @@
+[
+  {
+    "name": "codemap 820: enum members that nothing reads",
+    "write": {
+      "a.ts": "export enum State { Open, Gone, Typed = \"typed\", Quoted = \"q\" }\nexport enum Whole { A, B }\nexport enum Keyed { A, B }\nexport enum Passed { A, B }\nexport enum Space { A, B }\nexport const enum Fast { A, B }\nenum Own { A, B = A, C }\ndeclare enum Dec { X }\nexport namespace N { export enum Inner { A, B } }\nexport { State as Status };\n",
+      "b.ts": "import { State, Whole, Keyed, Passed, Fast } from \"./a\";\nimport * as all from \"./a\";\nimport { Status } from \"./a\";\nconsole.log(State.Open, State[\"Quoted\"], Status.Gone);\nlet t: State.Typed;\nObject.values(Whole);\ndeclare const k: any;\nKeyed[k];\nsend(Passed);\nconst { A } = Fast;\nall.Space.A;\nlet typeOnly: Passed;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unread-enum-members",
+        "columns": ["name", "line_start"],
+        "is": ["Dec.X 8", "Inner.A 9", "Inner.B 9", "Own.B 7", "Own.C 7"],
+        "says": "{\"enum_used_as_whole\":10}"
+      },
+      {
+        "recipe": "unread-enum-members",
+        "params": "include_uncertain=true,path_prefix=a.ts",
+        "columns": ["name"],
+        "is": [
+          "Dec.X",
+          "Fast.A",
+          "Fast.B",
+          "Inner.A",
+          "Inner.B",
+          "Keyed.A",
+          "Keyed.B",
+          "Own.B",
+          "Own.C",
+          "Passed.A",
+          "Passed.B",
+          "Space.A",
+          "Space.B",
+          "Whole.A",
+          "Whole.B"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an enum that others can read",
+    "write": {
+      "package.json": "{ \"name\": \"lib\", \"version\": \"1.0.0\", \"main\": \"./index.ts\" }",
+      "index.ts": "export { State as Status } from \"./state\";\nexport * from \"./more\";\n",
+      "state.ts": "export enum State { A, B }\nexport enum Inside { A, B }\n",
+      "more.ts": "export enum More { A }\n",
+      "page.vue": "<script setup lang=\"ts\">\nimport { Tab } from \"./tab\";\n</script>\n<template>{{ Tab.One }}</template>\n",
+      "tab.ts": "export enum Tab { One }\n",
+      "gone.ts": "export enum Lost { A }\n",
+      "use.ts": "import { Lost } from \"@app/lost\";\nconsole.log(Lost.A);\n",
+      "types.d.ts": "declare enum Known { A }\n"
+    },
+    "asks": [
+      {
+        "recipe": "unread-enum-members",
+        "params": "include_uncertain=true",
+        "columns": ["name", "used", "why"],
+        "is": [
+          "Inside.A no null",
+          "Inside.B no null",
+          "Lost.A possibly import_leads_nowhere",
+          "More.A unknown in_public_package",
+          "State.A unknown in_public_package",
+          "State.B unknown in_public_package",
+          "Tab.One unknown in_file_with_imports_only"
+        ]
+      }
+    ]
+  }
+]

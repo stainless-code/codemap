@@ -1,0 +1,14 @@
+[
+  {
+    "name": "--x",
+    "value": "1",
+    "scope": ":root",
+    "line_number": 7
+  },
+  {
+    "name": "--x",
+    "value": "1",
+    "scope": ":root",
+    "line_number": 12
+  }
+]

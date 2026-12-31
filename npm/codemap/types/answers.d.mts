@@ -42,6 +42,8 @@ export interface Answers {
   impact: ImpactAnswer;
   /** How much of a coverage report went into the index. */
   "ingest-coverage": IngestCoverageAnswer;
+  /** What a move changed, or would change with `--dry-run`. */
+  move: MoveAnswer;
   /** The comment for a pull request. */
   "pr-comment": PrCommentAnswer;
   /** The rows of your SQL or of a recipe. */
@@ -121,6 +123,11 @@ interface AffectedSummary {
   max_depth_reached: number;
   terminated_by: AffectedEnd;
   coverage: AffectedCoverage;
+  /**
+   * What a changed lock file or `package.json` brings, or who asks for the
+   * packages of the question.
+   */
+  package_updates?: PackageUpdate[];
   warnings?: string[];
 }
 
@@ -133,6 +140,23 @@ interface AffectedCoverage {
   indexed_files: number;
   include_set_files: number;
   anchor_count: number;
+}
+
+/** A package that is there in another version now, or that somebody asks about. */
+interface PackageUpdate {
+  /** As the `package.json` calls it. */
+  package: string;
+  /** The folder of that `package.json`, `.` for the project itself. */
+  folder: string;
+  before?: string;
+  after?: string;
+  /** The nearest packages behind it that are different. */
+  through?: string[];
+  /** How many more of them there are. */
+  through_more?: number;
+  import_files: number;
+  /** The first scripts and configs that name it. Nobody knows what they reach. */
+  named_in?: string[];
 }
 
 interface ApplyAnswer {
@@ -165,7 +189,7 @@ interface ApplyConflict {
 }
 
 /** Why a row can't be applied. */
-type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash";
+type ConflictReason = "file missing" | "line out of range" | "line content drifted" | "path escapes project root" | "path is a symlink" | "path targets Git metadata" | "path belongs to another worktree or repository" | "file content changed since rows were computed" | "file is not valid UTF-8" | "invalid if_hash" | "invalid column_start" | "duplicate edit on same line" | "evidence stale" | "evidence unverifiable" | "invalid evidence_hash" | "new place is taken";
 
 interface ApplySummary {
   files: number;
@@ -899,7 +923,7 @@ interface ImpactTarget {
 
 type NodeKind = "symbol" | "file";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
 
 type Directions = "up" | "down" | "both";
 
@@ -983,6 +1007,12 @@ interface NotChecked {
   more_passed_on?: number;
   module_passed_on?: ModulePassedOn[];
   more_module_passed_on?: number;
+  in_unnamed_objects?: ModulePassedOn[];
+  more_in_unnamed_objects?: number;
+  taken_from_unknown_files?: ModulePassedOn[];
+  more_taken_from_unknown_files?: number;
+  outside_callers?: OutsideCaller[];
+  more_outside_callers?: number;
   creators?: Creator[];
   more_creators?: number;
   own_versions?: OwnVersion[];
@@ -998,6 +1028,8 @@ interface SameName {
   name: string;
   uses: number;
   more_uses?: boolean;
+  /** Only for a few. */
+  places?: string[];
 }
 
 /** The function itself is handed on. */
@@ -1008,7 +1040,10 @@ interface PassedOn {
   uses: number;
 }
 
-/** The object of its file is handed on, or the object that holds it. */
+/**
+ * Places where something gets the function together with others: its file, or
+ * the object that holds it.
+ */
 interface ModulePassedOn {
   name: string;
   only_tests?: boolean;
@@ -1016,6 +1051,21 @@ interface ModulePassedOn {
   places: string[];
   more_uses?: number;
 }
+
+/** Who may call a function from outside of the project. */
+interface OutsideCaller {
+  name: string;
+  by: Outsider;
+  /** The code that makes the language call it, the decorator, or the class above. */
+  who: string;
+  /** The class that has the decorator or the class above. */
+  class?: string;
+  place?: string;
+  /** Other functions of the name that something calls as well. */
+  more?: number;
+}
+
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements";
 
 /** A function that makes the function. */
 interface Creator {
@@ -1088,6 +1138,51 @@ interface CoveragePrefix {
 }
 
 type CoverageFormat = "istanbul" | "lcov" | "v8";
+
+interface MoveAnswer {
+  mode: ApplyMode;
+  applied: boolean;
+  moved: MovedFile[];
+  /**
+   * Imports that lead to the same files as before. All paths here are those
+   * after the move, in a dry run too.
+   */
+  changed: ChangedName[];
+  /** Places that may need a change, and that codemap left alone. */
+  left_alone: LeftAlone[];
+  /** Why nothing was written: files that changed in the meantime. */
+  conflicts: ApplyConflict[];
+  summary: MoveSummary;
+}
+
+interface MovedFile {
+  from: string;
+  to: string;
+}
+
+interface ChangedName {
+  file_path: string;
+  line_start: number;
+  before: string;
+  after: string;
+}
+
+interface LeftAlone {
+  file_path: string;
+  line_start: number;
+  /** What stands there. */
+  text: string;
+  reason: string;
+}
+
+interface MoveSummary {
+  files_moved: number;
+  /** Files with a changed import, also those that moved. */
+  files_changed: number;
+  names_changed: number;
+  left_alone: number;
+  conflicts: number;
+}
 
 interface PrCommentAnswer {
   markdown: string;

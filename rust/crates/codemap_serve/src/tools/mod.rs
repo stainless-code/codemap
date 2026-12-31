@@ -8,6 +8,7 @@ mod coverage;
 mod elsewhere;
 mod gate;
 mod graph;
+mod moving;
 mod query;
 mod rows;
 mod search;
@@ -17,7 +18,7 @@ mod verify;
 use std::env;
 use std::sync::LazyLock;
 
-pub(crate) use arguments::check;
+pub(crate) use arguments::{Issues, check};
 use codemap_db::rusqlite::Connection;
 use codemap_index::Freshness;
 use codemap_project::Refusal;
@@ -37,16 +38,22 @@ use crate::worktrees::ROOT;
 /// the TypeScript version decides.
 const TOOLS: &str = include_str!("tools.json");
 
-const ABOUT_ROOT: &str = "Full path of the git worktree to answer for, if you work in another one than this server. Without it, the server's own folder counts.";
+/// Those that the TypeScript version doesn't have.
+const OWN_TOOLS: &str = include_str!("own-tools.json");
+
+const ABOUT_ROOT: &str = "Full path of another git worktree to answer for.";
 
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
-    let Ok(Value::Object(mut list)) = serde_json::from_str(TOOLS) else {
-        unreachable!("a test reads the list")
+    let read = |list| {
+        let Ok(Value::Object(mut list)) = serde_json::from_str(list) else {
+            unreachable!("a test reads the list")
+        };
+        let Some(Value::Array(tools)) = list.shift_remove("tools") else {
+            unreachable!("a test reads the list")
+        };
+        tools.into_iter().map(Tool::with_root)
     };
-    let Some(Value::Array(tools)) = list.shift_remove("tools") else {
-        unreachable!("a test reads the list")
-    };
-    tools.into_iter().map(Tool::with_root).collect()
+    read(TOOLS).chain(read(OWN_TOOLS)).collect()
 });
 
 /// A tool as MCP lists it.
@@ -103,9 +110,10 @@ impl Tool {
         }
     }
 
-    /// Whether it changes files of the project.
-    pub(crate) fn writes_files(&self) -> bool {
-        self.name() == "apply"
+    /// Whether it changes files of the project, or what somebody has saved in the
+    /// index.
+    pub(crate) fn writes(&self) -> bool {
+        self.0["annotations"]["readOnlyHint"] != true
     }
 
     pub(crate) const BODY_LIMIT: usize = 1024 * 1024;
@@ -153,6 +161,7 @@ pub(crate) fn answer(
         "impact" => graph::answer_impact(checkout, args, call),
         "ingest_coverage" => coverage::answer(checkout, args, call),
         "list_baselines" => rows::list(checkout, call),
+        "move" => moving::answer(checkout, args, call),
         "query" => query::one(checkout, args, call),
         "query_batch" => query::batch(checkout, args, call),
         "query_recipe" => query::recipe(checkout, args, call),
@@ -184,7 +193,7 @@ struct Opened {
 impl Opened {
     fn take(&mut self, opened: Result<Open, Failure>) -> Result<Connection, Refusal> {
         match opened {
-            Ok(Open { db, freshness, has_news }) => {
+            Ok(Open { db, freshness, has_news, .. }) => {
                 self.freshness = Some((freshness, has_news));
                 Ok(db)
             }

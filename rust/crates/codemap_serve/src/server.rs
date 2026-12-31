@@ -3,6 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use codemap_project::Refusal;
+use codemap_project::git::Identity;
+use codemap_recipes::{Catalog, Recipe};
 use serde_json::Value;
 
 use crate::answer::{Answer, Failure};
@@ -13,7 +15,7 @@ use crate::resources::{self, Resource};
 use crate::runs::Runs;
 use crate::settings::{Place, Settings};
 use crate::stop::Stop;
-use crate::tools::Tool;
+use crate::tools::{Issues, Tool, check};
 use crate::watch::Follow;
 use crate::worktrees::{About, Worktrees};
 
@@ -52,7 +54,8 @@ impl Server {
     ) -> Result<&'static Self, Refusal> {
         let Project { root, is_above_here, place, watch } = project;
         let (life, runs) = (Arc::new(Life::new(label)), Arc::new(Runs::default()));
-        let index = Index::new(&runs, None);
+        let project = Identity::of_second_worktree(&place.root);
+        let index = Index::new(&runs, project.clone());
         let own = Arc::new(Checkout::new(Settings::load(place)?, index, Arc::clone(&life)));
         let others = Worktrees::new(runs, Arc::clone(&life), watch);
         let server: &'static Self =
@@ -62,7 +65,13 @@ impl Server {
         });
         if let Some(quiet) = watch {
             let label = label.to_owned();
-            server.own.watch(Follow { quiet, label, is_silent: false, ends_without: None });
+            server.own.watch(Follow {
+                quiet,
+                label,
+                is_silent: false,
+                ends_without: project,
+                makes_folder: false,
+            });
         }
         Ok(server)
     }
@@ -82,6 +91,22 @@ impl Server {
         self.others.end();
     }
 
+    /// The arguments as the tool reads them.
+    pub(crate) fn check(&self, tool: &Tool, args: Value) -> Result<Value, Issues> {
+        let about = args.get("recipe").is_some().then(|| args.clone());
+        // Only to say what is wrong. Another worktree has its own recipes.
+        let params_of = |recipe: &str| {
+            let about = about.clone().map(|mut args| {
+                About::of_call(&self.own.settings.place, tool, &mut args).ok().flatten()
+            });
+            about.flatten().map_or_else(
+                || params_of(&self.own.catalog(), recipe),
+                |other| params_of(&other.catalog(), recipe),
+            )
+        };
+        check(tool.name(), tool.schema(), args, &params_of)
+    }
+
     /// `args` were checked.
     pub(crate) fn answer(
         &'static self,
@@ -90,9 +115,11 @@ impl Server {
         stop: Stop,
     ) -> Result<Answer, Failure> {
         let about = About::of_call(&self.own.settings.place, tool, &mut args)?;
-        let trust = if tool.is_about_a_change(&args) { Trust::No } else { Trust::Yes };
+        let trust = if tool.is_about_a_change(&args) { Trust::OnlyBase } else { Trust::Yes };
         let Some(other) = about else {
-            return self.own.answer(tool, args, &self.own.call(stop, trust)?);
+            let call = self.own.call(stop, trust)?;
+            self.own.prepare(&call)?;
+            return self.own.answer(tool, args, &call);
         };
         let trust = if other.is_named { trust } else { Trust::No };
         self.others.visit(&other, stop, trust, |checkout, call| {
@@ -107,11 +134,19 @@ impl Server {
         let path = resources::full_path(uri);
         let about = path.map(|path| About::of_path(&self.own.settings.place, &path)).transpose()?;
         let Some(other) = about.flatten() else {
-            return resources::read(&self.own, uri, &self.own.call(stop, Trust::Yes)?);
+            let call = self.own.call(stop, Trust::Yes)?;
+            self.own.prepare(&call)?;
+            return resources::read(&self.own, uri, &call);
         };
         self.others.visit(&other, stop, Trust::No, |checkout, call| {
             let read = resources::read(checkout, uri, call)?;
             Ok(read.map(|resource| resource.about(&other.note(&checkout.settings))))
         })
     }
+}
+
+fn params_of(catalog: &Catalog, recipe: &str) -> Vec<String> {
+    let recipe = catalog.find(recipe);
+    let params = recipe.iter().flat_map(Recipe::params);
+    params.map(|param| param.name.clone()).collect()
 }

@@ -1,14 +1,21 @@
+//! Threads that look at the disk. Each notes for itself and hands that over, and each
+//! finds the unwritten files and the planned move of whoever starts it. With other
+//! threads below a look, a server would keep an old answer, so `tests/door.rs`
+//! refuses them.
+
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use codemap_disk::Notes;
+use crate::planned::planned_here;
+use crate::{Notes, Planned, Unwritten, add, beside, is_noting, noting, unwritten_here};
 
 /// With fewer, starting the threads takes longer than the work.
 const WORTH_THREADS: usize = 64;
 const AT_ONCE: usize = 32;
 
 /// Looks at many files at once. The results have the order of the items.
-pub(crate) fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) -> Vec<R> {
     if items.len() < WORTH_THREADS {
         return items.iter().map(look).collect();
     }
@@ -25,8 +32,8 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) 
             done.push((start, results));
         }
     };
-    let is_noting = codemap_disk::is_noting();
-    let work = || noting_if(is_noting, work);
+    let here = Here::now();
+    let work = || here.look(work);
     let results: Vec<_> = thread::scope(|scope| {
         #[expect(
             clippy::needless_collect,
@@ -38,38 +45,56 @@ pub(crate) fn map<T: Sync, R: Send>(items: &[T], look: impl Fn(&T) -> R + Sync) 
     let mut pieces: Vec<(usize, Vec<R>)> = Vec::new();
     for (done, notes) in results {
         pieces.extend(done);
-        codemap_disk::add(notes);
+        add(notes);
     }
     pieces.sort_unstable_by_key(|&(start, _)| start);
     pieces.into_iter().flat_map(|(_, results)| results).collect()
 }
 
 /// Two looks at once, `first` on a thread of its own.
-pub(crate) fn beside<A: Send, B>(
-    first: impl FnOnce() -> A + Send,
-    second: impl FnOnce() -> B,
-) -> (A, B) {
-    let is_noting = codemap_disk::is_noting();
+pub fn both<A: Send, B>(first: impl FnOnce() -> A + Send, second: impl FnOnce() -> B) -> (A, B) {
+    let here = Here::now();
     let ((first, notes), second) = thread::scope(|scope| {
-        let first = scope.spawn(move || noting_if(is_noting, first));
+        let first = scope.spawn(move || here.look(first));
         let second = second();
         (first.join().expect("looking doesn't panic"), second)
     });
-    codemap_disk::add(notes);
+    add(notes);
     (first, second)
 }
 
-/// Each thread notes for itself what it looks at on the disk.
-fn noting_if<T>(is_noting: bool, look: impl FnOnce() -> T) -> (T, Notes) {
-    if is_noting { codemap_disk::noting(look) } else { (look(), Notes::default()) }
+/// What another thread has to know of this one.
+struct Here {
+    is_noting: bool,
+    unwritten: Option<Arc<Unwritten>>,
+    planned: Option<Arc<Planned>>,
+}
+
+impl Here {
+    fn now() -> Self {
+        Self { is_noting: is_noting(), unwritten: unwritten_here(), planned: planned_here() }
+    }
+
+    fn look<T>(&self, look: impl FnOnce() -> T) -> (T, Notes) {
+        let look = || match &self.unwritten {
+            Some(files) => beside(Arc::clone(files), look),
+            None => look(),
+        };
+        let look = || match &self.planned {
+            Some(planned) => planned.look(look),
+            None => look(),
+        };
+        if self.is_noting { noting(look) } else { (look(), Notes::default()) }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
     use std::{fs, thread};
 
-    use codemap_disk::{Clock, Remembered, exists, noting};
+    use crate::{Clock, Planned, Remembered, Unwritten, beside, exists, noting};
 
     /// A server that misses one keeps an old answer.
     #[test]
@@ -83,7 +108,7 @@ mod tests {
             let clock = Clock::read(&folder.path().join("clock")).unwrap();
             let paths: Vec<_> = (0..100).map(|index| project.join(index.to_string())).collect();
             let (_, notes) = noting(|| {
-                super::beside(
+                super::both(
                     || exists(&project.join("first")),
                     || super::map(&paths, |path| exists(path)),
                 )
@@ -94,6 +119,34 @@ mod tests {
             fs::write(project.join(changed), "").unwrap();
             assert!(remembered.is_none_or(|remembered| !remembered.is_same()), "{changed}");
         }
+    }
+
+    #[test]
+    fn each_thread_finds_the_unwritten_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let read = |_: &str| Ok(Vec::new());
+        let files = Unwritten::new(&root, [("a.ts", true)].into_iter(), Box::new(read)).unwrap();
+        let file = root.join("a.ts");
+        let found = beside(Arc::new(files), || {
+            super::both(|| exists(&file), || super::map(&[(); 100], |()| exists(&file)))
+        });
+        assert_eq!(found, (true, vec![true; 100]));
+        assert!(!exists(&file));
+    }
+
+    #[test]
+    fn each_thread_finds_the_planned_move() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
+        let (old, new) = (root.join("a.ts"), root.join("lib/a.ts"));
+        fs::write(&old, "").unwrap();
+        let planned = Arc::new(Planned::new(&[(old.clone(), new.clone())], &[]));
+        let is_moved = || exists(&new) && !exists(&old);
+        let found =
+            planned.look(|| super::both(is_moved, || super::map(&[(); 100], |()| is_moved())));
+        assert_eq!(found, (true, vec![true; 100]));
+        assert!(exists(&old));
     }
 
     #[test]

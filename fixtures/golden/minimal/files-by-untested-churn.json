@@ -1,0 +1,22 @@
+[
+  {
+    "file_path": "src/lib/complexity-fixture.ts",
+    "weighted_commits": 22.5,
+    "commit_count": 28,
+    "max_complexity": 19,
+    "coverage_pct": 57.14,
+    "hit_statements": 4,
+    "total_statements": 7,
+    "untested_churn_score": 183.21
+  },
+  {
+    "file_path": "src/api/client.ts",
+    "weighted_commits": 8,
+    "commit_count": 14,
+    "max_complexity": 2,
+    "coverage_pct": 0,
+    "hit_statements": 0,
+    "total_statements": 1,
+    "untested_churn_score": 16
+  }
+]

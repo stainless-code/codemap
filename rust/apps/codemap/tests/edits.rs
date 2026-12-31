@@ -196,6 +196,28 @@ export type D = typeof import('./lib').Bar.key | import('./index').Renamed;
 }
 
 #[test]
+fn a_rename_lists_names_in_quotes_behind_an_import_in_a_type() {
+    let codes = [
+        "export type T = typeof import(\"./lib\")[\"foo\"];",
+        "export type T = (typeof import(\"./lib\"))[\"foo\"];",
+        "export type T = Pick<typeof import(\"./lib\"), \"foo\">;",
+        "type Lib = typeof import(\"./lib\");\nexport type T = Lib[\"foo\"];",
+        "import type * as Lib from \"./lib\";\nexport type T = Pick<typeof Lib, \"foo\">;",
+    ];
+    for code in codes {
+        let files = [("lib.ts", "export const foo = 1;\n"), ("use.ts", code)];
+        let (_folder, said) = rename(&files, &["foo", "bar", "--define-in", "lib.ts"]);
+        let line = code.matches('\n').count() + 1;
+        let expected = format!("1 possible use not renamed — check by hand:\n  - use.ts:{line}");
+        assert!(said.contains(&expected), "{code}\n{said}");
+    }
+    let other = "export type T = keyof typeof import(\"./lib\");\nexport type Other = \"baz\";\n";
+    let files = [("lib.ts", "export const foo = 1;\n"), ("use.ts", other)];
+    let (_folder, said) = rename(&files, &["foo", "bar", "--define-in", "lib.ts"]);
+    assert!(!said.contains("check by hand"), "{said}");
+}
+
+#[test]
 fn a_rename_refuses_a_name_that_is_a_word_in_one_place() {
     let words = "is a word of the language at a.ts:2";
     let cases = [
@@ -784,4 +806,43 @@ fn what_stands_beside_an_unused_import_stays() {
         let (folder, said) = apply(&files, "unused-imports", "include_type_only=0");
         assert_eq!(read(folder.path(), "b.ts"), format!("{before}\n{after}"), "{said}");
     }
+}
+
+/// The index has none of their files.
+#[test]
+fn an_edit_in_another_repository_in_the_project_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let git = |folder: &Path, args: &[&str]| {
+        let author = ["-c", "user.name=a", "-c", "user.email=a@b"];
+        let done = Command::new("git").current_dir(folder).args(author).args(args).output();
+        assert!(done.unwrap().status.success(), "{args:?}");
+    };
+    write(root, &[("a.ts", "one();\n"), ("clone/a.ts", "one();\n"), (".gitignore", "/tree/\n")]);
+    git(&root.join("clone"), &["init", "-q"]);
+    let rows = |path: &str| {
+        format!(
+            r#"[{{"file_path":"{path}","line_start":1,"before_pattern":"one","after_pattern":"two"}}]"#
+        )
+    };
+    let apply = |path: &str| {
+        fs::write(root.join("rows.json"), rows(path)).unwrap();
+        text(&codemap(root, &["apply", "--rows", "rows.json", "--yes", "--json"]).output().unwrap())
+    };
+    // Without a repository around it, the clone is a part of the project.
+    apply("clone/a.ts");
+    assert_eq!(read(root, "clone/a.ts"), "two();\n");
+    fs::write(root.join("clone/a.ts"), "one();\n").unwrap();
+
+    git(root, &["init", "-q"]);
+    git(root, &["add", "a.ts", ".gitignore"]);
+    git(root, &["commit", "-qm", "one"]);
+    git(root, &["worktree", "add", "-q", "tree"]);
+    for path in ["clone/a.ts", "tree/a.ts"] {
+        let said = apply(path);
+        assert!(said.contains("belongs to another worktree or repository"), "{path}: {said}");
+        assert_eq!(read(root, path), "one();\n", "{path}");
+    }
+    apply("a.ts");
+    assert_eq!(read(root, "a.ts"), "two();\n");
 }

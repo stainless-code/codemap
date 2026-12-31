@@ -17,7 +17,7 @@ use rustc_hash::FxHashSet;
 use self::libraries::{Libraries, TestGlobals};
 use self::python::PythonCall;
 use self::receivers::{MemberCall, Receivers, Target};
-use crate::index::{Binding, Form, Index, Kind, Need, Site, Space, Symbol};
+use crate::index::{Binding, Form, Import, Index, Kind, Modules, Need, Site, Space, Symbol};
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
@@ -258,6 +258,14 @@ impl<'a> Resolver<'a> {
             let symbol = target.and_then(|target| self.export_of(target, member));
             return Ok(symbol.map_or(UNRESOLVED, Answer::imported));
         }
+        if let Some(module) = import.and_then(|import| self.exported_module(call.file, import)) {
+            self.receivers.members.reads.start(call.file);
+            self.receivers.members.reads.add(module);
+            if let Some(symbol) = self.export_of(module, member) {
+                self.receivers.members.reads.add(symbol.file);
+                return Ok(Answer::imported(symbol));
+            }
+        }
 
         let required = self.required_module(call.file, receiver, binding);
         if let Some(symbol) = required.and_then(|module| self.export_of(module, member)) {
@@ -325,6 +333,14 @@ impl<'a> Resolver<'a> {
 
     fn export_of(&self, module: File, name: Name) -> Option<&'a Symbol> {
         self.index.exported(module, name, Need::Value)?.symbol()
+    }
+
+    /// `api` in `import { api } from "./barrel"`, where the other file has
+    /// `export * as api from "./api"`.
+    fn exported_module(&self, file: File, import: Import) -> Option<File> {
+        let target = self.index.imports.target_of(file, import)?;
+        let (module, name) = self.index.exports.origin(target, import.imported, Modules::Known)?;
+        (name == Name::STAR).then_some(module)
     }
 
     /// `import * as run from "…"; run()` calls what the module exports as a whole.

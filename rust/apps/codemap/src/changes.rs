@@ -85,7 +85,8 @@ fn answer(project: &Project, request: &Request) -> Result<ChangeFacts, Refusal> 
     let place = project.find_location()?;
     let (root, state_dir) = (&place.root, &place.state_dir);
     let base = changes::find_base(root, &request.base)?;
-    let location = Location { root, state_dir, config_file: place.config_file.as_deref() };
+    let config_file = place.config_file.as_deref();
+    let location = Location { root, state_dir, config_file, may_run: true };
     let mut warn = |line: &str| note(line);
     let settings = SettingsOfChange::read(location, &base.commit, None, &mut warn)?;
     let user = settings.user.clone();

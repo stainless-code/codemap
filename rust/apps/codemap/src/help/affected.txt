@@ -1,4 +1,4 @@
-Usage: codemap affected [--stdin] [--changed-since <ref>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
+Usage: codemap affected [--stdin] [--changed-since <ref>] [--package <name>] [--params k=v] [--test-glob-only] [--no-auto-index] [--json [--with-summary]] [<path>...]
 
 List the test files that import a changed file, directly or through other files.
 Which of them run a certain function, codemap doesn't know: `codemap impact`
@@ -6,6 +6,12 @@ lists the callers of one. stdout has only the list, stderr says what it is.
 With no index yet, a scoped index of the changed files' importer closure answers
 the run; partial coverage is reported on stderr. Pass `--no-auto-index` to read
 the existing index only (no scoped index, no refresh — for read-only CI).
+
+A changed lock file or package.json counts for the packages that it changes:
+the list has the tests that import one of them, or a package that needs it.
+Codemap reads package-lock.json, pnpm-lock.yaml, yarn.lock and bun.lock, and
+compares them with --changed-since, else with HEAD, else with the commit before
+their last change.
 
 Path sources (first match wins):
   1. Positional <path>... arguments
@@ -21,6 +27,9 @@ and a line of --stdin the one of the project. Paths of other packages are
 ignored.
 
 Flags:
+  --package <name>      The tests that reach an import of this package from
+                        outside of the project, or of a package that needs it
+                        (repeatable). Alone, it looks at no changed files.
   --params key=value    Pass recipe params (repeatable). Supported: test_glob,
                         max_depth, test_glob_only. changed_files is built
                         automatically.
@@ -43,7 +52,9 @@ Flags:
                         {tests, max_depth_reached, terminated_by, coverage}. terminated_by is "depth" when max_depth left
                         files unvisited, "unresolved" when an import could
                         not be checked against a deleted file or a package.json
-                        could not be read, else "exhausted".
+                        could not be read, or when nobody knows what an updated
+                        package reaches, else "exhausted". package_updates has
+                        the packages, their versions and who imports them.
   --help, -h            Show this help.
 
 Examples:
@@ -52,4 +63,6 @@ Examples:
   codemap affected src/lib/cache.ts --json
   codemap affected --params test_glob='src/**/__tests__/*' --json
   codemap affected src/lib/cache.ts --no-auto-index --json
+  codemap affected pnpm-lock.yaml
+  codemap affected --package react
   codemap affected --changed-since origin/main --json --with-summary

@@ -96,7 +96,7 @@ impl ImportSources {
 
 /// These characters end an unquoted `url()`.
 /// <https://www.w3.org/TR/css-syntax-3/#consume-url-token>
-fn escape(name: &str) -> String {
+pub(crate) fn escape(name: &str) -> String {
     let mut escaped = String::with_capacity(name.len());
     for c in name.chars() {
         if js::is_space(c) || matches!(c, '"' | '\'' | '(' | ')' | '\\') {

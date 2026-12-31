@@ -271,6 +271,7 @@ export declare function ambient(): void;
 /** @deprecated */
 export function real() {}
 `,
+      "main.ts": 'import "./real";\n',
     });
     const uncovered = (file: string) => ({
       path: file,

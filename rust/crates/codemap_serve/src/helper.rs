@@ -5,14 +5,15 @@
 
 use std::env;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{self, Child, ChildStdin, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_index::Part;
+use codemap_index::{Part, Running};
 use codemap_project::config::UserConfig;
+use codemap_project::git::Identity;
 use codemap_project::{Config, Refusal, program};
 use serde::Deserialize;
 use serde_json::json;
@@ -31,7 +32,7 @@ pub(crate) struct Helper {
     runs: Arc<Runs>,
     /// Without this there is nothing to do any more, so a run ends at once. What it
     /// writes would keep Git from deleting the folder.
-    needs: Option<PathBuf>,
+    needs: Option<Identity>,
     shared: Arc<Shared>,
 }
 
@@ -95,7 +96,7 @@ pub(crate) struct Done {
 }
 
 impl Helper {
-    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<PathBuf>) -> Self {
+    pub(crate) fn new(runs: &Arc<Runs>, needs: Option<Identity>) -> Self {
         let shared = Shared { state: Mutex::new(State::NEW), has_ended: Condvar::new() };
         Self { runs: Arc::clone(runs), needs, shared: Arc::new(shared) }
     }
@@ -118,9 +119,10 @@ impl Helper {
             if call.stop.is_set() || state.is_stopped {
                 return Err(Failure::cancelled());
             }
-            if let Some(place) = self.needs.as_ref().filter(|place| !place.exists()) {
-                let reason = format!("codemap: {} is gone.", place.display());
-                if state.kill().is_some() {
+            if self.needs.as_ref().is_some_and(|needs| !needs.is_there()) {
+                let reason = format!("codemap: {} is gone.", work.config.root.display());
+                if let Some(run) = state.kill() {
+                    Running::forget(&work.config.state_dir, run);
                     state.outcome = Ok(Err(reason.clone()));
                     state.ended += 1;
                 }

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use codemap_answers::errors;
 use codemap_index::{Line, replace_if_damaged};
 use codemap_project::Config;
-use codemap_recipes::{Catalog, Recipe, record_run};
+use codemap_recipes::{Catalog, record_run};
 
 use crate::answer::{Answer, Failure};
 use crate::index::{Index, PATIENCE};
@@ -18,6 +18,9 @@ use crate::settings::Settings;
 use crate::stop::Stop;
 use crate::tools::{self, Tool};
 use crate::watch::Follow;
+use crate::worktrees::{make_folder, tidy};
+
+const HELPER_ENDS: Duration = Duration::from_millis(200);
 
 #[derive(Debug)]
 pub(crate) struct Checkout {
@@ -39,6 +42,8 @@ pub(crate) struct Call {
     pub(crate) deadline: Instant,
     /// The settings that count for it
     pub(crate) config: Arc<Config>,
+    /// Whether the config of a commit may run, if it is a program
+    pub(crate) trusts_base: bool,
     /// Somebody waits for it. The others are the work of a watcher.
     pub(crate) is_question: bool,
 }
@@ -47,15 +52,18 @@ pub(crate) struct Call {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Trust {
     Yes,
-    /// Nobody may have read it yet. So what its text says counts, or else the
+    /// Only the one of the commit that a change is compared with. Nobody may have
+    /// read that of the change yet. So what its text says counts, or else the
     /// settings from before.
+    OnlyBase,
     No,
 }
 
 impl Call {
     /// The same call with time for one more thing.
     pub(crate) fn anew(&self) -> Self {
-        Self::new(self.stop.clone(), Arc::clone(&self.config), Instant::now() + PATIENCE)
+        let deadline = Instant::now() + PATIENCE;
+        Self { stop: self.stop.clone(), config: Arc::clone(&self.config), deadline, ..*self }
     }
 
     /// For work that nobody waits for.
@@ -66,7 +74,7 @@ impl Call {
     }
 
     const fn new(stop: Stop, config: Arc<Config>, deadline: Instant) -> Self {
-        Self { stop, deadline, config, is_question: true }
+        Self { stop, deadline, config, trusts_base: false, is_question: true }
     }
 }
 
@@ -89,6 +97,11 @@ impl Checkout {
             let label = follow.label.clone();
             let follow = move || {
                 checkout.index.watch.follow(&checkout.index, &checkout.settings, &follow);
+                if let Some(gone) = follow.ends_without.filter(|project| !project.is_there()) {
+                    // Until a run that somebody else waits for has noticed it, too.
+                    thread::sleep(HELPER_ENDS);
+                    tidy(gone.top(), &checkout.settings.place.state_dir);
+                }
             };
             if let Err(error) = thread::Builder::new().spawn(follow) {
                 log(format!("{label}: no thread for the file watcher: {error}"));
@@ -109,19 +122,13 @@ impl Checkout {
         catalog
     }
 
-    pub(crate) fn params_of(&self, recipe: &str) -> Vec<String> {
-        let recipe = self.catalog().find(recipe);
-        let params = recipe.iter().flat_map(Recipe::params);
-        params.map(|param| param.name.clone()).collect()
-    }
-
     /// Notes when a recipe ran last. Nobody misses it if that fails.
     pub(crate) fn remember_run(config: &Config, recipe: &str) {
         if !config.recipe_recency {
             return;
         }
-        let recorded =
-            codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, recipe));
+        let recorded = codemap_db::open_existing(&config.database)
+            .and_then(|mut db| record_run(&mut db, recipe));
         if let Err(error) = recorded {
             log(format!("[recency] write failed: {}", errors::message(&error)));
         }
@@ -131,10 +138,20 @@ impl Checkout {
     pub(crate) fn call(&self, stop: Stop, trust: Trust) -> Result<Call, Failure> {
         let config = match trust {
             Trust::Yes => self.settings.now()?,
-            Trust::No => self.settings.without_running()?,
+            // As a server does when it starts there.
+            Trust::OnlyBase if self.settings.are_unread() => self.settings.now()?,
+            Trust::OnlyBase | Trust::No => self.settings.without_running()?,
         };
         let deadline = stop.since + PATIENCE;
-        Ok(Call::new(stop, config, deadline))
+        Ok(Call { trusts_base: trust != Trust::No, ..Call::new(stop, config, deadline) })
+    }
+
+    /// Before a question. Somebody may have deleted the state folder.
+    pub(crate) fn prepare(&self, call: &Call) -> Result<(), Failure> {
+        if !call.config.state_dir.is_dir() {
+            make_folder(&self.settings.place.root, &call.config.state_dir)?;
+        }
+        Ok(())
     }
 
     /// `args` were checked.

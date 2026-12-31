@@ -4,6 +4,7 @@ use indexmap::{IndexMap, IndexSet};
 use rustc_hash::FxHashSet;
 
 use super::groups::{DirectRows, Group, group_of};
+use crate::possible_calls::NotChecked;
 use crate::target_kind::{NoFunction, PropertyKind};
 use crate::walk::{
     CallerWalk, Direction, Directions, Edge, Kind, Termination, WalkedImpact, WalkedNode,
@@ -22,6 +23,7 @@ pub(super) struct Reach<'a> {
     pub(super) is_indexed: bool,
     /// Nothing is known that could be missing.
     pub(super) is_sure: bool,
+    pub(super) not_checked: Option<&'a NotChecked>,
     pub(super) no_function: Option<&'a NoFunction>,
     pub(super) are_uses_cut: bool,
 }
@@ -165,7 +167,7 @@ impl Reach<'_> {
     /// A constant, a type and the like.
     fn other_symbol(
         &self,
-        NoFunction { what, may_hold_function, uses }: &NoFunction,
+        NoFunction { what, may_hold_function, uses, unclear }: &NoFunction,
     ) -> Vec<String> {
         let name = self.name();
         if *may_hold_function {
@@ -177,7 +179,12 @@ impl Reach<'_> {
         vec![
             format!("`{name}` is {what}, so nothing calls it."),
             uses.first().map_or_else(
-                || "codemap knows of no use of it.".to_owned(),
+                || match &unclear[..] {
+                    [] => "codemap knows of no use of it.".to_owned(),
+                    [first, ..] => format!(
+                        "No use of it was found, but something gets its whole module or object in {first}."
+                    ),
+                },
                 |first| {
                     format!(
                         "{} in {} {} it, first {first}.",
@@ -197,6 +204,7 @@ impl Reach<'_> {
             PropertyKind::Getter => "getter",
             PropertyKind::Setter => "setter",
             PropertyKind::GetterAndSetter => "getter and a setter",
+            PropertyKind::EnumMember => "member of an enum",
         };
         let private = if target.is_private { "private " } else { "" };
         let what = format!("`{}` is a {private}{kind}", self.name());
@@ -213,6 +221,9 @@ impl Reach<'_> {
         if uses.is_empty() {
             return match calls {
                 Some(calls) => vec![format!("{what}."), calls],
+                None if self.not_checked.is_some_and(|open| !open.outside_callers.is_empty()) => {
+                    vec![format!("{what}.")]
+                }
                 None => vec![format!("{what}, and codemap knows of no use of it.")],
             };
         }

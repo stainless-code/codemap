@@ -1,13 +1,14 @@
 //! Writes only what has changed since the last run.
 
+use std::fs;
 use std::sync::Arc;
 use std::time::Instant;
 
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, can_type_links_change,
-    write_re_export_chains,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
+    can_type_links_change, write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach};
 use codemap_project::{Config, find_files, git};
@@ -15,6 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::changes::{Changes, find_among};
 use crate::churn;
+use crate::commit::write_down;
 use crate::coverage;
 use crate::draft::Draft;
 use crate::files::read_files;
@@ -28,6 +30,9 @@ use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
 use crate::session::Session;
 use crate::{copies, fingerprint, now, rules, settings};
+
+/// So much is read in a few tenths of a second.
+const SMALL_COPY: u64 = 1 << 30;
 
 /// What an update is going to do.
 pub(crate) struct Plan {
@@ -43,7 +48,7 @@ enum Scope {
     /// All that has changed.
     Project,
     /// The same, for the files of another commit.
-    Commit,
+    Commit(OtherCommit),
     /// Only the files that somebody named.
     Named {
         /// The index doesn't hold the others either.
@@ -63,8 +68,12 @@ impl Plan {
         Self { snapshot, skips_churn, scope: Scope::Project, moved: Vec::new() }
     }
 
-    pub(crate) fn of_commit(snapshot: Snapshot, moved: Vec<Moved>) -> Self {
-        Self { snapshot, skips_churn: true, scope: Scope::Commit, moved }
+    pub(crate) const fn of_commit(
+        snapshot: Snapshot,
+        moved: Vec<Moved>,
+        commit: OtherCommit,
+    ) -> Self {
+        Self { snapshot, skips_churn: true, scope: Scope::Commit(commit), moved }
     }
 
     /// Whether every file is as the index knows it, and leads where it did.
@@ -90,7 +99,11 @@ pub(crate) fn write_changes(
     session: &mut Session,
 ) -> Result<Indexed, Problem> {
     let count = plan.snapshot.changes.count();
-    let _read_ahead = ReadAhead::start(&config.database, count);
+    // A copy is never in memory yet, so that pays for a single file too.
+    let is_small_copy = matches!(plan.scope, Scope::Commit(_))
+        && fs::metadata(&config.database).is_ok_and(|found| found.len() < SMALL_COPY);
+    let read_ahead = if is_small_copy { usize::MAX } else { count };
+    let _read_ahead = ReadAhead::start(&config.database, read_ahead);
     codemap_db::update(&mut db, count, |db| write(db, config, plan, session))
 }
 
@@ -105,12 +118,17 @@ fn write(
     let is_idle = !has_changed && matches!(plan.scope, Scope::Project);
     let are_packages_installed = plan.are_packages_installed();
     let Plan { snapshot, skips_churn, scope, moved } = plan;
+    let other_commit = if let Scope::Commit(commit) = &scope { Some(commit) } else { None };
+    let is_of_commit = other_commit.is_some();
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, mut changes } =
         snapshot;
 
     let python = fingerprint::python(config, &inputs.python_manifests);
     if let Some(python) = &python {
-        let again = python.files_to_read_again(db, &changes)?;
+        let again = python.files_to_read_again(db, &changes, is_of_commit)?;
+        if is_of_commit {
+            write_down(&config.root, &again)?;
+        }
         changes.changed.extend(again);
         changes.changed.sort_unstable();
     }
@@ -129,10 +147,11 @@ fn write(
         is_project_moved: is_moved,
         are_packages_installed,
         import_folders: &import_folders,
+        other_commit,
     };
     let relinked = modules.relink(db, &moves)?;
     let have_others_moved = moves.have_others_moved();
-    if !read.is_empty() || !deleted.is_empty() || have_others_moved {
+    if !read.is_empty() || !deleted.is_empty() || have_others_moved || is_of_commit {
         store_facts(db, config)?;
         modules.update_packages(db, &read, &moves)?;
     }
@@ -140,7 +159,7 @@ fn write(
         have_files_moved: moves.have_files_moved() || !relinked.changed.is_empty(),
         ..compare_links(db, &links)?
     };
-    if has_changed {
+    if has_changed || !read.is_empty() || !relinked.changed.is_empty() {
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     }
     if !read.is_empty() || !deleted.is_empty() {
@@ -155,14 +174,17 @@ fn write(
     }
     session.phases.enter(Phase::Other);
     rules::store(db, config)?;
-    // An edit that leaves the imports as they are changes nothing here.
-    let (mut resolved, mut removed) = (Vec::new(), Vec::new());
-    if edited.have_files_moved || edited.have_specifiers_changed || have_others_moved {
-        resolved = [read, relinked.resolved].concat();
-        removed = deleted.iter().cloned().collect();
-    }
-    let coverage =
-        modules.update_meta(db, &inputs, &mut import_folders, [&resolved, &removed], listed_at)?;
+    let coverage = if is_of_commit {
+        modules.write_meta_of_commit(db, &inputs)?
+    } else {
+        // An edit that leaves the imports as they are changes nothing here.
+        let (mut resolved, mut removed) = (Vec::new(), Vec::new());
+        if edited.have_files_moved || edited.have_specifiers_changed || have_others_moved {
+            resolved = [read, relinked.resolved].concat();
+            removed = deleted.iter().cloned().collect();
+        }
+        modules.update_meta(db, &inputs, &mut import_folders, [&resolved, &removed], listed_at)?
+    };
 
     session.phases.enter(Phase::Churn);
     let is_churn_kept = |stored: &Fingerprint| {
@@ -171,7 +193,7 @@ fn write(
     if matches!(scope, Scope::Part { .. }) {
         // Whoever reads the history needs the whole index.
         fingerprint.churn = String::new();
-    } else if matches!(scope, Scope::Commit) {
+    } else if is_of_commit {
         // It has no history.
     } else if let Some(stored) = stored.filter(is_churn_kept) {
         fingerprint.churn = stored.churn;
@@ -180,7 +202,7 @@ fn write(
         fingerprint.churn = String::new();
     }
     match scope {
-        Scope::Project | Scope::Commit => {
+        Scope::Project | Scope::Commit(_) => {
             set_meta(db, "last_indexed_commit", &commit)?;
             set_meta(db, "files_listed_at", &listed_at.to_string())?;
         }
@@ -367,7 +389,11 @@ fn write_some(
     }
     let project = config;
     let config = draft.as_ref().map_or(config, Draft::config);
-    let mut db = codemap_db::open(&config.database)?;
+    let mut db = if draft.is_some() {
+        codemap_db::open(&config.database)?
+    } else {
+        codemap_db::open_existing(&config.database)?
+    };
     let config = &settings::with_stored(&db, config);
     if draft.is_some() {
         codemap_db::update(&mut db, 0, |db| -> rusqlite::Result<()> {

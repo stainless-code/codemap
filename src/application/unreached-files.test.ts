@@ -101,7 +101,7 @@ describe("the list", () => {
       "lib/used.ts": "// See ../old/noted.ts\nexport {};\n",
       "old/noted.ts": "export {};\n\n\n\n",
       "old/told.ts": "export {};\n",
-      "old/start.ts": 'run("./told.ts");\n',
+      "old/start.ts": 'export const a = run("./told.ts");\n',
       "README.md": "# Old\n\nRun `old/told.ts` or `old/noted.ts`.\n",
     });
     expect(rows.map((row) => [row.file_path, row.named_in])).toEqual([
@@ -603,7 +603,8 @@ describe("a name in another file", () => {
           'load("../lib/lost.ts");\n// ../lib/lost.ts\nload("../tests/lost.ts");\n',
         ...emptyFiles(["lib/lost.ts", "tests/lost.ts"]),
       });
-    const sql = "SELECT * FROM file_mentions ORDER BY line_start";
+    const sql =
+      "SELECT path, named_in, line_start, is_note FROM file_mentions ORDER BY line_start";
     const inCapitals = sql.toUpperCase();
     const recipe = { recipe: "unreached-files" };
     const batch = { statements: ["SELECT 1 AS one", sql, inCapitals] };

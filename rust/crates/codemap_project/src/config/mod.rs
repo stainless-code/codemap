@@ -5,7 +5,6 @@ mod compare;
 mod source;
 mod text;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -371,9 +370,9 @@ impl Config {
                 None => state_dir.join(state::DATABASE),
             },
             include: match user.include {
-                Some(patterns) => {
-                    with_contents(&patterns, |folder| paths::resolve(root, folder).is_dir())
-                }
+                Some(patterns) => with_contents(&patterns, |folder| {
+                    codemap_disk::is_dir(&paths::resolve(root, folder))
+                }),
                 None => default_include(python),
             },
             exclude_tracked_dir_names: if is_custom {
@@ -480,7 +479,7 @@ fn tsconfig(root: &Path, setting: TsconfigPath) -> Result<Tsconfig, Refusal> {
         TsconfigPath::Path(setting) => setting,
     };
     let path = paths::resolve(root, &setting);
-    match fs::metadata(&path) {
+    match codemap_disk::metadata(&path) {
         Err(_) => Err(Refusal(format!(
             r#"Codemap config: tsconfigPath "{setting}" does not exist (looked for {}). Fix the path or remove the setting."#,
             path.display()
@@ -499,12 +498,17 @@ fn with_contents(patterns: &[String], is_folder: impl Fn(&str) -> bool) -> Vec<S
         if body.ends_with('/') {
             return format!("{pattern}**");
         }
-        let literal = body.strip_prefix("./").unwrap_or(body);
-        let names_folder = !literal.contains(['*', '?', '[', ']', '{', '}'])
-            && is_folder(literal.trim_start_matches('/'));
+        let names_folder = plain_path(pattern).is_some_and(&is_folder);
         if names_folder { format!("{pattern}/**") } else { pattern.clone() }
     };
     patterns.iter().map(with_contents).collect()
+}
+
+/// Of a pattern that has no other meaning than one path.
+fn plain_path(pattern: &str) -> Option<&str> {
+    let body = pattern.strip_prefix('!').unwrap_or(pattern);
+    let path = body.strip_prefix("./").unwrap_or(body);
+    (!path.contains(['*', '?', '[', ']', '{', '}'])).then(|| path.trim_start_matches('/'))
 }
 
 /// Which files of a commit count, before they are on the disk.
@@ -518,6 +522,11 @@ pub(crate) struct FileSettings {
 }
 
 impl UserConfig {
+    /// The paths in `include` that mean everything below, if they are folders.
+    pub fn included_paths(&self) -> impl Iterator<Item = &str> {
+        self.include.iter().flatten().filter_map(|pattern| plain_path(pattern))
+    }
+
     /// `is_folder` gets paths below the project.
     pub(crate) fn file_settings(&self, is_folder: impl Fn(&str) -> bool) -> FileSettings {
         FileSettings {

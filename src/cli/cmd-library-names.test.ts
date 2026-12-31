@@ -232,6 +232,8 @@ describe.each([
         "--json",
         "-r",
         "exported-functions-without-callers",
+        "--params",
+        "include_uncertain=1",
       );
       expect(dead.map((row) => row.name)).toContain("act");
     },

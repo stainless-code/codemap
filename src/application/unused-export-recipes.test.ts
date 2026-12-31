@@ -34,6 +34,8 @@ function createProject(files: Record<string, string>) {
 const placesOf = (rows: Row[]) =>
   rows.map((row) => `${row["file_path"]} ${row["name"]}`);
 
+const WITH_UNCERTAIN = "include_uncertain=1,row_limit=-1";
+
 describe("unimported-exports", () => {
   it("lists only exports without a resolved consumer", () => {
     const project = createProject({
@@ -55,6 +57,7 @@ import type { ViaAlias as Alias } from "./alias";
 import type { ViaStar as Star } from "./star";
 import type { Renamed as Named } from "./named";
 import type * as B from "./namespace-barrel";
+import "./homonym";
 type Used = [N.ViaNamespace, Alias, Star, Named, B.ViaBarrelNamespace];`,
     });
     expect(placesOf(project.list())).toEqual([
@@ -90,7 +93,6 @@ import("./lazy-barrel").then(use);`,
       "other.ts Other",
       "outer.ts passed",
       "passed.ts kept",
-      "passed.ts passed",
     ]);
     expect(
       project.query(
@@ -142,7 +144,9 @@ export const direct = 1;`,
     });
     const exportedBy = () =>
       Object.fromEntries(
-        project.list().map((row) => [row["name"], row["exported_by"]]),
+        project
+          .list(WITH_UNCERTAIN)
+          .map((row) => [row["name"], row["exported_by"]]),
       );
     const expected = {
       direct: "public package",
@@ -180,31 +184,31 @@ export * as billing from "./billing";`,
       "closed/package.json": '{"private":true,"main":"index.ts"}',
       "closed/index.ts": 'export { users } from "../db/users";',
     });
-    const readBy = (params?: string) =>
+    const readBy = (params: string) =>
       project
         .list(params)
         .map(
           (row) => `${row["file_path"]} ${row["name"]} ${row["exported_by"]}`,
         );
-    const unexplained = [
-      "closed/index.ts users private package",
+    expect(readBy("row_limit=-1")).toEqual([
       "db/a.ts notPassedOn null",
       "db/users.ts forgotten null",
-    ];
-    expect(readBy("include_known_uses=false")).toEqual(unexplained);
-    expect(readBy()).toEqual([
-      ...unexplained,
+    ]);
+    expect(readBy(WITH_UNCERTAIN)).toEqual([
+      "db/a.ts notPassedOn null",
+      "db/users.ts forgotten null",
+      "closed/index.ts users private package",
+      "app/page.tsx metadata entry file",
       "db/a.ts a entry file",
       "db/all.ts * entry file",
       "db/all.ts b entry file",
       "db/billing.ts invoices entry file",
-      "db/more.ts posts entry file",
-      "db/users.ts users entry file",
-      "meta.ts metadata entry file",
-      "app/page.tsx metadata entry file",
       "db/index.ts * entry file",
       "db/index.ts billing entry file",
       "db/index.ts users entry file",
+      "db/more.ts posts entry file",
+      "db/users.ts users entry file",
+      "meta.ts metadata entry file",
     ]);
   });
 
@@ -228,22 +232,22 @@ use(Renamed, own, useState);`,
     });
     expect(
       project
-        .list()
+        .list(WITH_UNCERTAIN)
         .map(
           (row) =>
-            `${row["file_path"]} ${row["name"]} ${row["kind"]} ${row["re_export_source"]} ${row["used_in_file"]}`,
+            `${row["file_path"]} ${row["name"]} ${row["kind"]} ${row["re_export_source"]} ${row["why"]}`,
         ),
     ).toEqual([
-      "code.ts lost value null 0",
-      "imported.ts used re-export ./code 0",
-      "inner.ts lost re-export ./code 0",
-      "outer.ts lost re-export ./inner 0",
-      "outside.ts z re-export zod 0",
-      "second.ts used re-export ./code 0",
-      "star.ts * re-export ./code 0",
-      "unread-star.ts * re-export ./code 0",
-      "unread-star.ts * re-export ./inner 0",
-      "whole.ts code re-export ./code 0",
+      "outer.ts lost re-export ./inner no_use_found",
+      "outside.ts z re-export zod no_use_found",
+      "star.ts * re-export ./code no_use_found",
+      "code.ts lost value null passed_on",
+      "imported.ts used re-export ./code file_not_imported",
+      "inner.ts lost re-export ./code passed_on",
+      "second.ts used re-export ./code file_not_imported",
+      "unread-star.ts * re-export ./code file_not_imported",
+      "unread-star.ts * re-export ./inner file_not_imported",
+      "whole.ts code re-export ./code file_not_imported",
     ]);
   });
 
@@ -256,6 +260,8 @@ use(Renamed, own, useState);`,
       "a/Button.stories.test.tsx": "export const inTest = 1;",
       "b/package.json": '{"name":"b","private":true,"exports":"./b.ts"}',
       "b/b.ts": "export const inPrivate = 1;",
+      "main.ts":
+        'import "./a/Button.stories.test";\nimport "./b/b";\nimport "./c";',
       "c.ts": `export const lost = 1;\n${used}`,
     });
     const unexplained = [
@@ -263,12 +269,13 @@ use(Renamed, own, useState);`,
       "b/b.ts inPrivate",
       "c.ts lost",
     ];
-    expect(placesOf(project.list())).toEqual([
+    expect(placesOf(project.list())).toEqual([...unexplained, "c.ts used"]);
+    expect(placesOf(project.list(WITH_UNCERTAIN))).toEqual([
       ...unexplained,
       "c.ts used",
+      "a/Button.stories.tsx Primary",
       "a/public.ts lost",
       "a/public.ts used",
-      "a/Button.stories.tsx Primary",
     ]);
     expect(placesOf(project.list("include_known_uses=false"))).toEqual(
       unexplained,

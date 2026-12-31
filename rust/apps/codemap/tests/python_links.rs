@@ -468,7 +468,17 @@ fn a_package_has_the_modules_that_it_loads() {
     assert_eq!(callers(&root, "area"), ["main.py <module>"]);
     assert_eq!(callers(&root, "make"), ["main.py <module>"]);
     let list = unused(&root, "unimported-exports", "path_prefix=lib/,include_uncertain=1");
-    assert_eq!(list, ["HUGE no no_use_found -", "quiet no no_use_found -",]);
+    assert_eq!(
+        list,
+        [
+            "HUGE no no_use_found -",
+            "Point unknown called_from_outside -",
+            "SMALL unknown called_from_outside -",
+            "SMALL unknown handed_on tests/test_all.py:2",
+            "draw unknown handed_on main.py:5",
+            "quiet no no_use_found -",
+        ]
+    );
 }
 
 /// `requests` is another module for TypeScript than for Python.

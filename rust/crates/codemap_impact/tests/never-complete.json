@@ -71,6 +71,73 @@
       },
       "export": "Unit",
       "is": "object that holds its functions itself"
+    },
+    "an object literal that is the default export": {
+      "files": {
+        "lib.ts": "export default { NAME() {} };"
+      },
+      "export": "default",
+      "is": "object that holds its functions itself"
+    },
+    "a part of an object that is the default export": {
+      "files": {
+        "lib.ts": "export default { part: { NAME() {} } };"
+      },
+      "export": "default",
+      "part": ".part",
+      "is": "object that holds its functions itself"
+    },
+    "module.exports with a function in it": {
+      "files": {
+        "lib.js": "module.exports = { NAME() {} };"
+      },
+      "export": "NAME",
+      "is": "function"
+    },
+    "module.exports of CommonJS as a whole": {
+      "files": {
+        "lib.js": "module.exports = { NAME() {} };"
+      },
+      "export": "default",
+      "is": "object that holds its functions itself"
+    },
+    "a part of an object": {
+      "files": {
+        "lib.ts": "export const api = { part: { NAME() {} } };"
+      },
+      "export": "api",
+      "part": ".part",
+      "is": "object that holds its functions itself"
+    },
+    "a part of an object that isn't only written there": {
+      "files": {
+        "lib.ts": "import { base } from \"./base\";\nexport const api = { ...base, part: { NAME() {} } };"
+      },
+      "export": "api",
+      "part": ".part",
+      "is": "object that holds its functions itself"
+    },
+    "an object that a call gets": {
+      "files": {
+        "lib.ts": "export const app = create({ NAME() {} });"
+      },
+      "export": "app",
+      "is": "object that holds its functions itself"
+    },
+    "an object that a function returns": {
+      "files": {
+        "lib.ts": "export function make() { return { NAME() {} }; }"
+      },
+      "export": "make",
+      "part": "()",
+      "is": "object that holds its functions itself"
+    },
+    "a function that is set on an object": {
+      "files": {
+        "lib.ts": "export const box: any = create();\nbox.NAME = () => {};"
+      },
+      "export": "box",
+      "is": "object that holds its functions itself"
     }
   },
   "arrives": {
@@ -109,6 +176,14 @@
       "statement": "import * as all from \"./barrel\";",
       "value": "all.got",
       "barrel": "export { EXPORT as got } from \"./lib\";"
+    },
+    "require with a path of the run time": {
+      "statement": "const { EXPORT: got } = require(path());",
+      "value": "got"
+    },
+    "import() with a path of the run time": {
+      "statement": "const { EXPORT: got } = await import(path());",
+      "value": "got"
     }
   },
   "uses": {
@@ -127,7 +202,8 @@
       "a new name without a type": "const { NAME: run } = VALUE as any; run();",
       "the same name, passed on": "const { NAME } = VALUE; [1].map(NAME);",
       "a string key": "const { \"NAME\": run } = VALUE; run();",
-      "a key of the run time": "for (const key of keys()) VALUE[key]();"
+      "a key of the run time": "for (const key of keys()) VALUE[key]();",
+      "a key from an object": "const Keys = { Run: \"NAME\" }; (VALUE as any)[Keys.Run]();"
     },
     "object that holds its functions itself": {
       "a call": "VALUE.NAME();",
@@ -151,7 +227,8 @@
       "a new variable": "const same = VALUE;",
       "an assignment": "let same; same = VALUE;",
       "the rest of a pattern": "const { other, ...rest } = VALUE;",
-      "a return": "return VALUE;"
+      "a return": "return VALUE;",
+      "a key from an object": "const Keys = { Run: \"NAME\" }; (VALUE as any)[Keys.Run]();"
     }
   }
 }

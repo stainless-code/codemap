@@ -20,7 +20,6 @@ mod languages;
 mod lock;
 mod memory;
 mod open;
-mod parallel;
 mod part;
 mod phases;
 mod pool;
@@ -33,6 +32,7 @@ mod rules;
 mod run;
 mod session;
 mod settings;
+mod start;
 mod symbol_code;
 mod update;
 mod worktree;
@@ -55,7 +55,7 @@ pub use full::index_in_memory;
 pub use imports_only::read_imports;
 pub use inspect::has_current_files;
 pub use lock::{Lock, Running, is_alive};
-pub use memory::Memory;
+pub use memory::{Current, KnownFiles, Memory};
 pub use open::{
     Need, Opened, count_files, has_index, has_whole_index, open_current, open_if_current,
     open_imports, open_only_imports, open_part,
@@ -63,6 +63,7 @@ pub use open::{
 pub use part::{Choose, Part};
 pub use read::is_known_extension;
 pub use run::{Mode, Problem, run_files, run_full, run_update};
+pub use start::Start;
 pub use symbol_code::{Indexed, Place, SymbolCode, SymbolReader};
 
 /// One line for the person who runs codemap.

@@ -3,11 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde_json::Value;
 
 use super::{UserConfig, check, text};
-use crate::{PINNED, Refusal, program, state};
+use crate::{PINNED, Refusal, paths, program, state};
 
 /// Where settings come from, for the messages.
 #[derive(Clone, Copy, Debug)]
@@ -40,14 +42,48 @@ pub fn find(state_dir: &Path, file: Option<&Path>) -> Result<Option<PathBuf>, Re
         Some(file) => vec![file.to_owned()],
         None => state::CONFIGS.iter().map(|name| state_dir.join(name)).collect(),
     };
-    let Some(file) = candidates.into_iter().find(|file| file.exists()) else { return Ok(None) };
-    if file.is_file() {
+    let Some(file) = candidates.into_iter().find(|file| codemap_disk::exists(file)) else {
+        return Ok(None);
+    };
+    if codemap_disk::is_file(&file) {
         return Ok(Some(file));
     }
     Err(Refusal(format!(
         "Codemap config {} isn't a regular file. Delete it, or put a file in its place.",
         file.display()
     )))
+}
+
+/// A program can take its settings from other files. Those that it imports by a
+/// relative path count too, for whoever notes what the settings depend on. What it
+/// reads while it runs, nobody can know.
+fn look_at_imports(file: &Path, text: &str) {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        let import = r#"\b(?:from|import|require)\s*\(?\s*["'](\.{1,2}/[^"'\n]+)["']"#;
+        Regex::new(import).expect("a valid pattern")
+    });
+    /// `./a.js` can be `a.ts`, and `./a` a folder.
+    const ENDINGS: [&str; 9] =
+        ["", ".ts", ".js", ".mts", ".mjs", ".cjs", ".json", "/index.ts", "/index.js"];
+    const MOST: usize = 50;
+    let mut seen = vec![file.to_owned()];
+    let mut open = vec![(file.to_owned(), text.to_owned())];
+    while let Some((file, text)) = open.pop() {
+        for import in IMPORT.captures_iter(&text) {
+            let path = paths::resolve(file.parent().unwrap_or(&file), &import[1]);
+            let path = path.to_string_lossy();
+            for start in [Some(&*path), path.strip_suffix(".js")].into_iter().flatten() {
+                for ending in ENDINGS {
+                    let file = PathBuf::from(format!("{start}{ending}"));
+                    if seen.len() < MOST && codemap_disk::is_file(&file) && !seen.contains(&file) {
+                        let text = codemap_disk::read_to_string(&file).unwrap_or_default();
+                        seen.push(file.clone());
+                        open.push((file, text));
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl UserConfig {
@@ -65,10 +101,15 @@ impl UserConfig {
         file: &Path,
         warn: &mut dyn FnMut(&str),
     ) -> Result<Option<Self>, Refusal> {
-        let bytes = fs::read(file).map_err(|error| {
+        let bytes = codemap_disk::read(file).map_err(|error| {
             Refusal(format!("Codemap config {} can't be read: {error}", file.display()))
         })?;
-        Self::from_text(Source { file, commit: None }, &String::from_utf8_lossy(&bytes), warn)
+        let text = String::from_utf8_lossy(&bytes);
+        let settings = Self::from_text(Source { file, commit: None }, &text, warn)?;
+        if settings.is_none() && codemap_disk::is_noting() {
+            look_at_imports(file, &text);
+        }
+        Ok(settings)
     }
 
     /// Nothing if the file would have to be run.

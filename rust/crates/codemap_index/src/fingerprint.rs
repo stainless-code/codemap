@@ -35,13 +35,7 @@ pub(crate) fn settings(config: &Config) -> String {
 }
 
 fn without_inputs(config: &Config, commit: &str) -> Fingerprint {
-    let nothing = ResolverInputs {
-        fingerprint: String::new(),
-        installed: String::new(),
-        tsconfig_files: Vec::new(),
-        tracked_manifests: Vec::new(),
-        python_manifests: Vec::new(),
-    };
+    let nothing = ResolverInputs::default();
     with_settings(config, |settings| Fingerprint::new(settings, &nothing, commit))
 }
 

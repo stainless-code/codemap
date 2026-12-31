@@ -74,6 +74,11 @@ const SYMBOLS: &str = "
     WHERE file_path = ? AND (class_scope_id IS NOT NULL OR value_type IS NOT NULL)
     ORDER BY id";
 
+/// `, "or"` as a step: the value may be something else.
+fn is_certain(value_type: &str) -> bool {
+    !value_type.contains(r#","or"]"#) && !value_type.contains(r#","or",""#)
+}
+
 const HERITAGE: &str = "
     SELECT h.relation = 'extends', COALESCE(h.base_qualified_name, h.base_simple_name),
            base.file_path, base.class_scope_id, h.child_class_scope_id
@@ -283,12 +288,13 @@ impl<'a> ClassMembers<'a> {
             let id = row.get(0)?;
             let name_text = row.text(1)?;
             let kind = row.text(2)?;
-            let value_type = match row.optional_text(7)? {
+            let json = row.optional_text(7)?.filter(|json| is_certain(json));
+            let value_type = match json {
                 Some(json) => self.value_types.parse(json, self.texts).ok(),
                 None => None,
             };
             let typed = Typed { id, file, scope: row.get(4)?, value_type };
-            if row.optional_text(7)?.is_some() {
+            if json.is_some() {
                 members.typed.insert(id, typed);
             }
             let Some(class_scope) = row.get(5)? else { continue };

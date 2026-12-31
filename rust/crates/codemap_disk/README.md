@@ -14,7 +14,16 @@ Without `noting`, the functions are those of `std::fs`.
 
 ## What is there
 
-`kind` says what is at a path, and `names` which names a folder has. Everybody asks these two, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file that counts as there without being on the disk, such as one of another commit, needs only these places, and `read` for what is in it.
+`kind` says what is at a path, `names` which names a folder has, and `entries` the kind of each. Everybody asks these, also `oxc-resolver` (`door.rs` in `codemap_modules`) and the spelling on a disk that ignores case. So a file can count as there without being on the disk: `beside` takes a list of such files for one look on this thread (`Unwritten`), as an index of another commit does. Another thread that helps has to be told: `map` and `both` do that, any other takes `unwritten_here` along. Whoever reads one gets what the list says is in it. `metadata` and `read_dir` only know the disk.
+
+## What will be there
+
+`Planned` is the disk as it will be after a move that nobody has made yet. Inside `planned.look(|| …)`, all of these functions answer for it, on this thread and those of `map` and `both`: a moved file is at its new place and no longer at the old one, a new folder has its names, an emptied one is gone, and a link into an emptied folder leads nowhere. So the resolver can say where an import will lead before a file is written. `read_dir` is the exception, because it gives a type of `std`: whoever should know about a move asks `entries`. A look is for one of the two, `Planned` or `Unwritten`, never for both at once.
+
+```rust
+let planned = Arc::new(Planned::new(&[(old_path, new_path)], &emptied_folders));
+planned.look(|| is_file(&new_path)); // true, and the disk is as before
+```
 
 ## What it compares
 
@@ -28,8 +37,8 @@ Two changes in a row can have the same time: on ext4 the clock only moves every 
 
 It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
-What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure.
+What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure. Git reads while nobody here looks, so for a missing file that only Git reads, `git_rules.rs` names the nearest folder that exists (`stays_still`): if a name came or went in it during the look, nobody is sure. Later, only the file counts, because in a home folder names come and go all day.
 
 ## Nobody looks past it
 
-`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, see `parallel.rs` in `codemap_index`. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.
+`tests/door.rs` fails if somebody does, in the crates that take part in the look. Another thread has to note for itself, so whoever needs some takes `map` or `both` (`threads.rs`), and the same test refuses every other thread there. Git reads the disk by itself, so `git_rules.rs` and `folders.rs` in `codemap_project` name what it goes by.

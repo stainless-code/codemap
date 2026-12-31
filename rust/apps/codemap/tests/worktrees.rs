@@ -6,6 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,15 @@ fn git(folder: &Path, args: &[&str]) {
     let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
     let done = command("git", folder).args(author).args(args).output().unwrap();
     assert!(done.status.success(), "{args:?}: {done:?}");
+}
+
+/// On Windows, that has to wait until no program runs in there any more.
+fn rename(from: &Path, to: &Path) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while let Err(error) = fs::rename(from, to) {
+        assert!(cfg!(windows) && Instant::now() < end, "{error}");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn write(folder: &Path, path: &str, text: &str) {
@@ -55,7 +65,8 @@ impl Repository {
     }
 
     fn at(&self, path: &str) -> PathBuf {
-        dunce::canonicalize(self.folder.path()).unwrap().join(path)
+        let folder = dunce::canonicalize(self.folder.path()).unwrap();
+        path.split('/').fold(folder, |folder, name| folder.join(name))
     }
 
     /// Its function is called `in` and the last part of the path.
@@ -64,6 +75,20 @@ impl Repository {
         let name = path.rsplit('/').next().unwrap();
         git(&self.at("main"), &["worktree", "add", "-q", "-b", name, place.to_str().unwrap()]);
         write(&place, "src/own.ts", &format!("export function in_{name}() {{ return 2; }}\n"));
+    }
+
+    /// Gives whether Git could do it. If a run is just writing there, Git leaves the
+    /// rest, and a person has to delete that. Then the run has to end at once.
+    fn remove(&self, path: &str) -> bool {
+        let place = self.at(path);
+        let args = ["worktree", "remove", "--force", place.to_str().unwrap()];
+        let done = command("git", &self.at("main")).args(args).output().unwrap();
+        if !done.status.success() {
+            thread::sleep(Duration::from_millis(500));
+            assert!(!place.join(".codemap/index.lock").exists(), "the run goes on: {done:?}");
+            drop(fs::remove_dir_all(&place));
+        }
+        done.status.success()
     }
 
     fn text(&self, path: &str) -> String {
@@ -249,6 +274,39 @@ fn apply_writes_only_where_somebody_says_so() {
 }
 
 #[test]
+fn move_writes_only_where_somebody_says_so() {
+    let repository = Repository::new();
+    let other = repository.text("other");
+    let mut server = Server::start(&repository.at("main"));
+    let is_there = |path: &str| repository.at(path).exists();
+    let full = format!("{other}/src/a.ts");
+    let new = format!("{other}/src/b.ts");
+    let arguments = json!({ "from": full, "to": new, "yes": true });
+    let said = server.ask("move", &arguments).unwrap_err();
+    assert!(said.contains("`move` writes only there if you name it"), "{said}");
+    for (from, to, root) in [
+        ("src/a.ts", "../other/src/b.ts", None),
+        ("src/a.ts", &*format!("{other}/src/b.ts"), None),
+        (&*full, "src/b.ts", None),
+        (&*repository.text("main/src/a.ts"), "src/b.ts", Some(&*other)),
+    ] {
+        let mut arguments = json!({ "from": from, "to": to, "yes": true });
+        if let Some(root) = root {
+            arguments["root"] = root.into();
+        }
+        let said = server.ask("move", &arguments).unwrap_err();
+        assert!(said.contains("are in two worktrees"), "{from} {to}: {said}");
+    }
+    assert!(is_there("other/src/a.ts") && is_there("main/src/a.ts"));
+
+    let arguments = json!({ "from": "src/a.ts", "to": "src/b.ts", "yes": true, "root": other });
+    let said = server.ask("move", &arguments).unwrap();
+    assert_eq!(worktree(&said), Some(other));
+    assert!(is_there("other/src/b.ts") && !is_there("other/src/a.ts"), "{said:?}");
+    assert!(is_there("main/src/a.ts") && !is_there("main/src/b.ts"), "{said:?}");
+}
+
+#[test]
 fn settings_are_those_of_the_worktree_and_run_only_if_it_is_named() {
     let repository = Repository::new();
     let other = repository.at("other");
@@ -285,7 +343,7 @@ fn a_worktree_that_is_deleted_is_let_go() {
         }
         let root = json!({ "root": repository.text("other") });
         assert!(server.finds("in_other", &root).0, "{round}");
-        git(&main, &["worktree", "remove", "--force", repository.at("other").to_str().unwrap()]);
+        repository.remove("other");
         git(&main, &["branch", "-qD", "other"]);
         thread::sleep(Duration::from_millis(2500));
         assert!(!repository.at("other").exists(), "{round}: somebody made it again");
@@ -318,7 +376,7 @@ fn worktrees_in_all_places() {
     assert!(server.finds("in_other", &json!({ "root": repository.text("other") })).0);
 
     // Somebody moves it without telling Git.
-    fs::rename(repository.at("other"), repository.at("moved")).unwrap();
+    rename(&repository.at("other"), &repository.at("moved"));
     let moved = json!({ "name": "a", "root": repository.text("moved") });
     let said = server.ask("show", &moved).unwrap_err();
     assert!(said.contains("git worktree repair"), "{said}");
@@ -416,4 +474,182 @@ fn many_worktrees_at_once_begin_with_a_copy() {
     assert_eq!(seen, [0, 1, 2, 3, 4, 5], "after {:?}", started.elapsed());
     let log = fs::read_to_string(repository.at("log")).unwrap();
     assert!(log.contains("Started from a copy of"), "{log}");
+}
+
+/// Leaves the file `ran` beside itself as soon as somebody runs it.
+fn program(marker: &Path, more: &str) -> String {
+    let marker = json!(marker);
+    format!(
+        "import {{ renameSync, writeFileSync }} from 'node:fs';\nwriteFileSync({marker}, '');\n{more}\nexport default {{ excludeDirNames: ['dist'] }};\n"
+    )
+}
+
+#[test]
+fn the_config_of_a_commit_runs_only_if_the_worktree_is_named() {
+    let repository = Repository::new();
+    let (other, ran) = (repository.at("other"), repository.at("ran"));
+    write(&other, ".codemap/config.ts", &program(&ran, ""));
+    git(&other, &["add", "-A"]);
+    git(&other, &["commit", "-qm", "two"]);
+    let mut server = Server::start(&repository.at("main"));
+    let params = json!({ "path_prefix": format!("{}/src/", other.display()) });
+    let mut question = json!({ "recipe": "large-functions", "params": params, "base": "other" });
+    let said = server.ask("query_recipe", &question).unwrap_err();
+    assert!(said.contains("doesn't run for a call that doesn't name this worktree"), "{said}");
+    assert!(!ran.exists());
+    question["root"] = json!(other);
+    server.ask("query_recipe", &question).unwrap();
+    assert!(ran.exists());
+}
+
+#[test]
+fn whatever_writes_needs_the_name_of_the_worktree() {
+    let repository = Repository::new();
+    repository.add("main/inside/deep");
+    let (main, other) = (repository.at("main"), repository.text("other"));
+    let report = "TN:\nSF:src/a.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n";
+    for place in ["other", "main/inside/deep"] {
+        write(&repository.at(place), "coverage.info", report);
+    }
+    let row = json!([{ "file_path": "inside/deep/src/a.ts", "line_start": 1, "before_pattern": "both", "after_pattern": "all" }]);
+    let params = json!({ "path_prefix": format!("{other}/src/") });
+    let mut server = Server::start(&main);
+    for (tool, arguments) in [
+        ("save_baseline", json!({ "name": "x", "recipe": "unimported-exports", "params": params })),
+        ("ingest_coverage", json!({ "path": format!("{other}/coverage.info") })),
+        ("ingest_coverage", json!({ "path": "inside/deep/coverage.info" })),
+        ("apply", json!({ "rows": row, "yes": true })),
+        ("apply", json!({ "rows": row, "dry_run": true })),
+    ] {
+        let said = server.ask(tool, &arguments).unwrap_err();
+        assert!(said.contains(r#"Add \"root\""#), "{tool} {arguments}: {said}");
+    }
+    for place in ["other", "main/inside/deep"] {
+        assert!(!repository.at(place).join(".codemap").exists(), "{place}");
+    }
+    let named = json!({ "path": format!("{other}/coverage.info"), "root": other });
+    assert_eq!(worktree(&server.ask("ingest_coverage", &named).unwrap()), Some(other));
+
+    // With `root` too, a worktree inside of the one that is named is another one.
+    let mut server = Server::start(&repository.at("other"));
+    let arguments = json!({ "rows": row, "yes": true, "root": main });
+    let said = server.ask("apply", &arguments).unwrap();
+    assert!(said[0].contains("belongs to another worktree or repository"), "{said:?}");
+    let file = repository.at("main/inside/deep/src/a.ts");
+    assert!(fs::read_to_string(file).unwrap().contains("both"));
+}
+
+#[test]
+fn arguments_are_those_of_the_recipe_in_the_worktree() {
+    let repository = Repository::new();
+    for (place, name) in [("main", "ours"), ("other", "theirs")] {
+        let params = format!(
+            "---\nparams:\n  - name: {name}\n    type: string\n    required: true\n---\nMine\n"
+        );
+        let recipes = repository.at(place).join(".codemap/recipes");
+        write(&recipes, "mine.md", &params);
+        write(&recipes, "mine.sql", &format!("SELECT :{name} AS given"));
+    }
+    let mut server = Server::start(&repository.at("main"));
+    let other = repository.text("other");
+    let misplaced = json!({ "recipe": "mine", "theirs": "a", "root": other });
+    let said = server.ask("query_recipe", &misplaced).unwrap_err();
+    assert!(said.contains(r#"go into params: {"theirs":"a"}"#), "{said}");
+    let misplaced = json!({ "recipe": "mine", "ours": "a", "root": other });
+    let said = server.ask("query_recipe", &misplaced).unwrap_err();
+    assert!(!said.contains("go into params"), "{said}");
+}
+
+/// The config swaps the folder while the call waits for it. Windows doesn't let anybody
+/// do that while a program runs in there.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_takes_the_place_of_a_worktree_is_not_read() {
+    let repository = Repository::new();
+    let [other, foreign, away] = ["other", "foreign", "away"].map(|name| repository.at(name));
+    write(&foreign, "src/own.ts", "export function foreignOnly() {}\n");
+    git(&foreign, &["init", "-q", "-b", "main"]);
+    let swap = format!(
+        "renameSync({}, {});\nrenameSync({}, {});",
+        json!(other),
+        json!(away),
+        json!(foreign),
+        json!(other)
+    );
+    write(&other, ".codemap/config.ts", &program(&repository.at("ran"), &swap));
+    let mut server = Server::start(&repository.at("main"));
+    let question = json!({ "name": "foreignOnly", "root": other });
+    let said = server.ask("show", &question).unwrap_err();
+    assert!(repository.at("ran").exists() && away.exists(), "{said}");
+    assert!(said.contains("was replaced meanwhile"), "{said}");
+    assert!(!other.join(".codemap").exists(), "somebody has indexed it");
+    let said = server.ask("show", &question).unwrap_err();
+    assert!(said.contains("isn't a worktree"), "{said}");
+}
+
+#[test]
+fn a_worktree_that_is_made_anew_has_its_own_settings() {
+    let repository = Repository::new();
+    let (main, other) = (repository.at("main"), repository.at("other"));
+    let time = std::time::SystemTime::now() - Duration::from_secs(60);
+    let configure = |file: &str| {
+        write(&other, ".codemap/config.json", &format!("{{ \"include\": [\"src/{file}.ts\"] }}"));
+        let config = fs::File::options().write(true).open(other.join(".codemap/config.json"));
+        config.unwrap().set_modified(time).unwrap();
+    };
+    configure("own");
+    let mut server = Server::start(&main);
+    let named = json!({ "root": other });
+    assert!(!server.finds("both", &named).0);
+    repository.remove("other");
+    git(&main, &["worktree", "add", "-q", "-b", "again", other.to_str().unwrap()]);
+    configure("a.b"); // As long as the other one.
+    fs::rename(other.join("src/a.ts"), other.join("src/a.b.ts")).unwrap();
+    assert!(server.finds("both", &named).0);
+}
+
+/// A run that has begun before must not make the folder again. Then Git couldn't make
+/// another worktree there.
+#[test]
+fn a_deleted_worktree_never_comes_back() {
+    let rounds = std::env::var("ROUNDS").map_or(6, |rounds| rounds.parse().unwrap());
+    let refused = AtomicUsize::new(0);
+    let go = |seed: usize, starts_there: bool| {
+        let repository = Repository::new();
+        let (main, other) = (repository.at("main"), repository.at("other"));
+        for index in 0..200 {
+            write(&main, &format!("src/many/{index}.ts"), "export const a = 1;\n");
+        }
+        git(&main, &["add", "-A"]);
+        git(&main, &["commit", "-qm", "many"]);
+        let mut server = Server::start(&main);
+        for round in 0..rounds {
+            let mut inside = starts_there.then(|| Server::start(&other));
+            let root = json!({ "root": other });
+            match &mut inside {
+                Some(inside) => assert!(inside.finds("both", &json!({})).0),
+                None => assert!(server.finds("both", &root).0),
+            }
+            write(&other, "src/later.ts", "export function later() {}\n");
+            let pause = (seed * 131 + round * 97) % 450;
+            thread::sleep(Duration::from_millis(u64::try_from(pause).unwrap()));
+            if !repository.remove("other") {
+                refused.fetch_add(1, Ordering::Relaxed);
+            }
+            if round % 2 == 0 {
+                thread::sleep(Duration::from_millis(700));
+                assert!(!other.exists(), "{round}, after {pause} ms: it came back");
+            }
+            drop(inside);
+            git(&main, &["worktree", "prune"]);
+            git(&main, &["worktree", "add", "-q", "--detach", other.to_str().unwrap()]);
+        }
+    };
+    thread::scope(|scope| {
+        for seed in 0..4 {
+            let go = &go;
+            scope.spawn(move || go(seed, seed % 2 == 1));
+        }
+    });
+    println!("Git was in the way of a run {refused:?} times in {} rounds", rounds * 4);
 }

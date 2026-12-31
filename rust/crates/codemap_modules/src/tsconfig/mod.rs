@@ -6,7 +6,7 @@ mod file;
 mod inclusion;
 
 use std::cell::OnceCell;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexSet;
@@ -18,7 +18,7 @@ use crate::door::Resolver;
 use crate::json::text_list;
 use crate::memo::Memo;
 use crate::moved::{Moved, follow};
-use crate::paths::{ends_with_one, real_path, resolve, text};
+use crate::paths::{ends_with_one, inside, real_path, resolve, text};
 use crate::specifier::is_relative;
 use file::{FileLists, Options, PathMap, TsconfigFile};
 use inclusion::Inclusion;
@@ -215,6 +215,11 @@ impl Tsconfigs {
             .is_some_and(|merged| merged.options.keep_type_imports())
     }
 
+    /// Without a tsconfig, nobody knows how the file gets to run.
+    pub(crate) fn drop_unused_imports(&self, file: &Path) -> bool {
+        !self.configs_for(file).is_empty() && !self.keeps_type_imports(file)
+    }
+
     /// Whether a tsconfig for files in this folder has `moduleSuffixes`.
     pub(crate) fn has_suffixes(&self, folder: &Path) -> bool {
         let nearest = match &self.setting {
@@ -261,6 +266,13 @@ impl Tsconfigs {
             fragment: text(&options.jsx_fragment_factory),
             namespace: text(&options.react_namespace),
         }
+    }
+
+    pub(crate) fn refuses_unused_locals(&self, file: &Path) -> bool {
+        let is_set = |config: &PathBuf| {
+            self.merged_of(config).options.no_unused_locals == Some(Value::Bool(true))
+        };
+        self.configs_for(file).iter().any(is_set)
     }
 
     /// The config that includes the file, or else those beside each other.
@@ -522,6 +534,34 @@ impl Mapping {
         Some(text(&resolve(base, specifier)))
     }
 
+    /// The pattern of `paths` that decides about an import.
+    pub(crate) fn pattern<'a>(&'a self, specifier: &'a str) -> Option<&'a str> {
+        self.pattern_for(specifier).map(|(pattern, ..)| pattern)
+    }
+
+    /// What the patterns with a `*` call the file at `path`, each with its
+    /// pattern.
+    pub(crate) fn names_of(&self, path: &str) -> Vec<(&str, String)> {
+        let mut names = Vec::new();
+        for (pattern, targets) in &self.paths {
+            let Some((before, after)) = pattern.split_once('*') else { continue };
+            for target in targets {
+                let star = target
+                    .split_once('*')
+                    .and_then(|(start, end)| path.strip_prefix(start)?.strip_suffix(end));
+                if let Some(star) = star.filter(|star| !star.is_empty()) {
+                    let star = with_slashes(star);
+                    names.push((pattern.as_str(), format!("{before}{star}{after}")));
+                }
+            }
+        }
+        names
+    }
+
+    pub(crate) fn name_below_base(&self, path: &Path) -> Option<String> {
+        inside(self.base_url.as_ref()?, path)
+    }
+
     /// The pattern, what its `*` stands for, and where it leads. TypeScript takes
     /// an exact one, else the one with the longest prefix.
     fn pattern_for<'a>(&'a self, specifier: &'a str) -> Option<(&'a str, &'a str, &'a [String])> {
@@ -545,6 +585,10 @@ impl Mapping {
         }
         best
     }
+}
+
+fn with_slashes(path: &str) -> String {
+    if MAIN_SEPARATOR == '/' { path.to_owned() } else { path.replace(MAIN_SEPARATOR, "/") }
 }
 
 fn folder(path: &Path) -> &Path {

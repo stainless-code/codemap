@@ -87,7 +87,11 @@ pub(crate) fn base_index(project: &Project) -> Result<ExitCode, Refusal> {
 /// By the settings that the server uses, which has said what is wrong with them.
 fn work_of_server(project: &Project) -> Result<(Config, Option<Part>), Refusal> {
     let (settings, part) = work_from_server()?;
-    let Location { root, state_dir, .. } = project.location()?;
+    let Location { root, state_dir, .. } = project.find_location()?;
+    // The server has made it. If it is gone, so is the project.
+    if !state_dir.is_dir() {
+        return Err(Refusal(format!("codemap: the folder {} is gone.", state_dir.display())));
+    }
     let config = Config::resolve(&root, &state_dir, settings, &Overrides::default(), &mut |_| {})?;
     Ok((config, part))
 }

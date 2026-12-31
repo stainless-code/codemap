@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use codemap_js::oxc::ast::ast::{ImportDeclaration, ImportDeclarationSpecifier, Statement};
 use codemap_js::oxc::span::{GetSpan, Span};
 use codemap_js::{Allocator, Source};
-use codemap_modules::Jsx;
+use codemap_modules::{Jsx, Modules};
 use codemap_text::js;
 use regex::Regex;
 use rustc_hash::FxHashSet;
@@ -18,9 +18,12 @@ use crate::rename::skipped::uses_type_in_docs;
 use crate::rows::{Row, text, whole_number};
 use crate::sources::is_module_statement;
 
+/// Why a statement stays without its names: `import "./init"`.
+const RUNS_WHEN_LOADED: &str = "runs_when_loaded";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
-pub(super) struct UnusedImports {
+pub(super) struct UnusedImports<'a> {
+    modules: &'a dyn Fn() -> &'a Modules,
     path: String,
     text: String,
     /// Names that JSX uses without saying so, such as `React`.
@@ -60,9 +63,14 @@ struct Change<'a> {
     after: String,
 }
 
-impl UnusedImports {
+impl<'a> UnusedImports<'a> {
     /// `jsx` says how JSX is compiled, if there is any.
-    pub(super) fn of(path: &str, text: String, jsx: Option<&dyn Fn() -> Jsx>) -> Self {
+    pub(super) fn of(
+        path: &str,
+        text: String,
+        modules: &'a dyn Fn() -> &'a Modules,
+        jsx: Option<&dyn Fn() -> Jsx>,
+    ) -> Self {
         static LINK: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"\{@link(?:code|plain)?\s+([\p{ID_Start}$_][\p{ID_Continue}$]*)")
                 .expect("a valid pattern")
@@ -90,7 +98,7 @@ impl UnusedImports {
                 for_jsx = names_for_jsx(&blocks.join("\n"), &jsx());
             }
         }
-        Self { path: path.to_owned(), text, for_jsx, linked, docs }
+        Self { modules, path: path.to_owned(), text, for_jsx, linked, docs }
     }
 
     pub(super) fn rows(&self, row: &Row, line: u64) -> Vec<Row> {
@@ -118,7 +126,11 @@ impl UnusedImports {
             return vec![base];
         }
         let is_statement = text(row, "edit_kind") == Some("statement");
-        let changes = if is_statement {
+        let loads = if removed.len() == names.len() { self.loads(row) } else { None };
+        let changes = if let Some(seen_at) = loads {
+            set(&mut base, &[("why", RUNS_WHEN_LOADED.into()), ("seen_at", seen_at)]);
+            self.only_load(line, last_line)
+        } else if is_statement {
             self.cut_statement(line, last_line, &removed)
         } else {
             self.cut_line(line, &names, &removed).map(|change| vec![change])
@@ -180,6 +192,39 @@ impl UnusedImports {
             let after = format!("{mark}export {{}}{end}");
             set(row, &[("after_pattern", after.into())]);
         }
+    }
+
+    /// What does something when the statement loads it: a file, or a package,
+    /// which has no place in the project.
+    fn loads(&self, row: &Row) -> Option<Value> {
+        let file = text(row, "edit_loads")?;
+        if (self.modules)().drops_unused_imports(&self.path) {
+            return None;
+        }
+        if !file.is_empty() {
+            return Some(file.into());
+        }
+        let may_run = (self.modules)().package_may_run(&self.path, text(row, "source")?);
+        may_run.then_some(Value::Null)
+    }
+
+    /// `import "./init";` for `import { unused } from "./init";`
+    fn only_load(&self, first: u64, last: u64) -> Option<Vec<Change<'_>>> {
+        let arena = Allocator::default();
+        let source = Source::read(&arena, &self.path, &self.text)?;
+        let statement = find_statement(&source, first, last)?;
+        let kept = &self.text[statement.source.span.start as usize..statement.span.end as usize];
+        let (first, last) = (u32::try_from(first).ok()?, u32::try_from(last).ok()?);
+        let before = line_of(&self.text, first)?;
+        let start = &before[..before.find("import")?];
+        let mut lines = kept.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line));
+        let mut after = vec![format!("{start}import {}", lines.next()?)];
+        after.extend(lines.map(str::to_owned));
+        let changes = (first..=last).enumerate().filter_map(|(at, line)| {
+            let after = after.get(at).cloned().unwrap_or_default();
+            Some(Change { line, before: line_of(&self.text, line)?, after })
+        });
+        Some(changes.filter(|change| change.before != change.after).collect())
     }
 
     fn cut_line(&self, line: u64, names: &[Name], removed: &[&str]) -> Option<Change<'_>> {

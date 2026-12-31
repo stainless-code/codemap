@@ -1,0 +1,44 @@
+{
+  "tools": [
+    {
+      "name": "move",
+      "description": "Move a file or a folder and correct every import that leads to it and every import in it, instead of repairing them yourself. New names are written like the old ones: relative or by an alias, with or without an ending. Args: from, to (a new path that ends with / is a folder for the file), dry_run (say what would change) or yes (do it), commit_message (commit exactly the files of the move; refused if one has uncommitted changes). Answer: {mode, applied, moved: [{from, to}], changed: [{file_path, line_start, before, after}], left_alone: [{file_path, line_start, text, reason}], conflicts, summary}, with the paths after the move. Paths that aren't imports, such as those in package.json or a workflow, stay: read left_alone and change those by hand. All or nothing.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "The file or the folder.",
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "description": "Its new path.",
+            "type": "string",
+            "minLength": 1
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "yes": {
+            "type": "boolean"
+          },
+          "commit_message": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["from", "to"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ]
+}

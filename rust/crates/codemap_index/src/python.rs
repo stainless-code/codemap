@@ -37,7 +37,7 @@ impl PythonProject {
         if let Some(names) = known().get(package) {
             return Arc::clone(names);
         }
-        let source = std::fs::read(self.root.join(package)).unwrap_or_default();
+        let source = codemap_disk::read(&self.root.join(package)).unwrap_or_default();
         let own = Target::File(package.to_owned());
         let is_own_module = |source: Option<String>| {
             source.is_some_and(|source| self.modules.find(package, &source) == own)
@@ -54,15 +54,18 @@ impl PythonProject {
 
     /// Files with the same text as before whose rows are other ones now, because
     /// a name in one of their imports has become a module, or no longer is one.
+    /// Another commit can also lack a module that Git ignores, and that no index
+    /// has. So all names are asked about.
     pub(crate) fn files_to_read_again(
         &self,
         db: &Connection,
         changes: &Changes,
+        is_of_commit: bool,
     ) -> rusqlite::Result<Vec<String>> {
         let mut is_known = db.prepare_cached("SELECT 1 FROM files WHERE path = ?")?;
         let mut moved: FxHashSet<&str> = FxHashSet::default();
         // It can give any of its modules' names to something else.
-        let mut has_package_changed = false;
+        let mut has_package_changed = is_of_commit;
         for path in changes.paths() {
             let Some(module) = path.strip_suffix(".py").or_else(|| path.strip_suffix(".pyi"))
             else {
@@ -75,7 +78,7 @@ impl PythonProject {
                 moved.extend(module.split('/'));
             }
         }
-        if moved.is_empty() {
+        if moved.is_empty() && !is_of_commit {
             return Ok(Vec::new());
         }
         let read_already: FxHashSet<&String> = changes.paths().collect();
@@ -96,7 +99,7 @@ impl PythonProject {
             let is_other = if name == "*" {
                 let Some((package, name)) = split(source) else { continue };
                 let first = source.split('.').next().unwrap_or_default();
-                (first.is_empty() || moved.contains(first))
+                (is_of_commit || first.is_empty() || moved.contains(first))
                     && !self.brings_module(path, package, name)
             } else {
                 (has_package_changed || moved.contains(name))
