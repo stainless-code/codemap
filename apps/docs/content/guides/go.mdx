@@ -62,6 +62,14 @@ In gin, nothing looks unused. The first line counts 7 more that a public package
 
 Functions that something outside Go calls count as possibly used: `//export`, `//go:linkname`, assembly and plugins.
 
+## What a change did
+
+```bash
+codemap changes --base main
+```
+
+This lists the functions, methods, types, constants and variables that you added, changed, moved or removed, and who uses them. Moving a function to another file of its package breaks nobody, so it counts as moved. When you remove a method that an interface of the project asks for, a line says so. [More about changes](/guides/changes).
+
 ## Build tags
 
 Codemap reads all files, whatever the system or the tags, and doesn't work out which of them a build takes. When a function stands in `open_unix.go` and `open_windows.go`, a call leads to the first one, and the list of unused functions treats both as one. An answer with such files says so:
@@ -74,7 +82,6 @@ binding/binding.go is for one system or has a build tag. codemap doesn't know wh
 
 | Command | In Go |
 | --- | --- |
-| `codemap changes` | Says how many `.go` files it didn't compare |
 | `codemap rename`, `codemap move`, `codemap apply` | Refuse Go code, and change nothing |
 | `unimported-exports`, `unreached-files` | Leave out Go, and say how many files |
 

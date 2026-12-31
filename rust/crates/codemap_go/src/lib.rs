@@ -11,6 +11,7 @@ mod ends;
 mod imports;
 mod names;
 mod parse;
+mod parts;
 mod scan;
 mod symbols;
 mod tests;
@@ -26,6 +27,7 @@ use codemap_text::{Lines, Tags};
 use comments::Comments;
 pub use imports::{NoPackages, Packages};
 use parse::{Parsed, with_tree};
+pub use parts::{Parts, parts};
 use walk::Walk;
 
 /// In `files.language`.

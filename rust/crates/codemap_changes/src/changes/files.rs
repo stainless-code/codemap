@@ -3,7 +3,7 @@
 use codemap_commits::ChangedFile;
 use codemap_db::{UNREAD_MANIFESTS, rusqlite};
 use codemap_modules::is_manifest;
-use codemap_text::{has_python_ending, js};
+use codemap_text::{has_go_ending, has_python_ending, js};
 use indexmap::IndexMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
@@ -77,7 +77,7 @@ pub(crate) fn sort_files<'a>(
         if compared_elsewhere.contains(path) {
             continue;
         }
-        let is_code = is_code(path) || has_python_ending(path) && current.or(old).is_some();
+        let is_code = is_code(path) || is_other_code(path) && current.or(old).is_some();
         match current.or(old) {
             _ if !is_code && !is_manifest(path) => {
                 *by_extension.entry(extension(path)).or_default() += 1;
@@ -111,6 +111,11 @@ fn is_code(path: &str) -> bool {
         ".mjsx",
     ];
     CODE.iter().any(|ending| path.ends_with(ending))
+}
+
+/// In a language that the project can leave out of its index.
+fn is_other_code(path: &str) -> bool {
+    has_python_ending(path) || has_go_ending(path)
 }
 
 /// `extname` of Node: a name that starts with its only dot has none.

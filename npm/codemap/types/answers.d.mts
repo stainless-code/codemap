@@ -228,6 +228,10 @@ interface ChangesAnswer {
   changed_settings: string[] | null;
   package_names: PackageNames[];
   removed_exports_in_use: RemovedExport[];
+  /** Only in Go. */
+  other_versions?: OtherVersion[];
+  /** Only for Go: removed methods that an interface of the project asks for. */
+  asked_methods?: AskedMethod[];
   /** Only in Python. */
   still_called?: StillCalled[];
   import_cycles: ImportCycle[];
@@ -277,6 +281,27 @@ interface RemovedExport {
   files_outside_change: string[];
 }
 
+/** A declaration that is gone from one file, and is still in another one of its package. */
+interface OtherVersion {
+  name: string;
+  file_path: string;
+  still_in: Place;
+}
+
+/** A line of a file, written `src/save.ts:3`. */
+interface Place {
+  file_path: string;
+  line_start: number;
+}
+
+/** A method that is gone, though its type had every method of this interface before. */
+interface AskedMethod {
+  name: string;
+  file_path: string;
+  interface: string;
+  interface_in: Place;
+}
+
 interface StillCalled {
   name: string;
   file_path: string;
@@ -286,12 +311,6 @@ interface StillCalled {
    * there if it has a method of that name.
    */
   unless_inherited_from: string | null;
-}
-
-/** A line of a file, written `src/save.ts:3`. */
-interface Place {
-  file_path: string;
-  line_start: number;
 }
 
 interface ImportCycle {
