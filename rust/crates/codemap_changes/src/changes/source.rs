@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use codemap_js::{Outline, outline};
-use codemap_text::{has_python_ending, js};
+use codemap_text::{has_go_ending, has_python_ending, js};
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -30,6 +30,7 @@ pub(crate) struct Source {
     parsed: OnceCell<Parsed>,
 }
 
+#[derive(Default)]
 struct Parsed {
     /// Without comments, and without spaces at the end.
     code_lines: Vec<String>,
@@ -84,6 +85,16 @@ impl Source {
 
     fn parsed(&self) -> &Parsed {
         self.parsed.get_or_init(|| {
+            if has_go_ending(&self.path) {
+                let codemap_go::Parts { comments, function_bodies, code_lines } =
+                    codemap_go::parts(&self.text);
+                return Parsed {
+                    code_lines,
+                    code: blank(&self.text, &comments),
+                    function_bodies,
+                    ..Parsed::default()
+                };
+            }
             let outline = outline_of(&self.text, &self.path);
             let code_lines = self.without_comments(&outline.comments);
             Parsed {
@@ -226,7 +237,13 @@ pub(crate) fn compare(
     if old.own_code(old_source) == now.own_code(source) {
         Difference::Nothing
     } else if old.own_code_without_comments(old_source) == now.own_code_without_comments(source) {
-        Difference::OnlyComments
+        // `gofmt` lines up what stands below each other.
+        let words = |code: Vec<&str>| -> Vec<String> {
+            code.iter().map(|line| line.split_ascii_whitespace().collect()).collect()
+        };
+        let is_spacing = has_go_ending(&source.path)
+            && words(old.own_code(old_source)) == words(now.own_code(source));
+        if is_spacing { Difference::Nothing } else { Difference::OnlyComments }
     } else {
         Difference::Code
     }

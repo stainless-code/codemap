@@ -682,6 +682,20 @@
             "$ref": "#/$defs/RemovedExport"
           }
         },
+        "other_versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OtherVersion"
+          },
+          "description": "Only in Go."
+        },
+        "asked_methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskedMethod"
+          },
+          "description": "Only for Go: removed methods that an interface of the project asks for."
+        },
         "still_called": {
           "type": "array",
           "items": {
@@ -893,6 +907,68 @@
       ],
       "description": "An export that is gone, although files that didn't change import it."
     },
+    "OtherVersion": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "still_in": {
+          "$ref": "#/$defs/Place"
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "still_in"
+      ],
+      "description": "A declaration that is gone from one file, and is still in another one of its package."
+    },
+    "Place": {
+      "type": "object",
+      "properties": {
+        "file_path": {
+          "type": "string"
+        },
+        "line_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ],
+      "description": "A line of a file, written `src/save.ts:3`."
+    },
+    "AskedMethod": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "interface": {
+          "type": "string"
+        },
+        "interface_in": {
+          "$ref": "#/$defs/Place"
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "interface",
+        "interface_in"
+      ],
+      "description": "A method that is gone, though its type had every method of this interface before."
+    },
     "StillCalled": {
       "type": "object",
       "properties": {
@@ -922,24 +998,6 @@
         "places",
         "unless_inherited_from"
       ]
-    },
-    "Place": {
-      "type": "object",
-      "properties": {
-        "file_path": {
-          "type": "string"
-        },
-        "line_start": {
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "file_path",
-        "line_start"
-      ],
-      "description": "A line of a file, written `src/save.ts:3`."
     },
     "ImportCycle": {
       "type": "object",

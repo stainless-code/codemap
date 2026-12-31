@@ -17,6 +17,7 @@ workspace = true
 codemap_answers.workspace = true
 codemap_commits.workspace = true
 codemap_db.workspace = true
+codemap_go.workspace = true
 codemap_impact.workspace = true
 codemap_index.workspace = true
 codemap_js.workspace = true

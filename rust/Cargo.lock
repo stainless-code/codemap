@@ -249,6 +249,7 @@ dependencies = [
  "codemap_answers",
  "codemap_commits",
  "codemap_db",
+ "codemap_go",
  "codemap_impact",
  "codemap_index",
  "codemap_js",

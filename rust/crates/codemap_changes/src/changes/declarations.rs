@@ -75,11 +75,12 @@ impl Symbol {
     fn read(row: &Row) -> rusqlite::Result<Self> {
         let name: String = row.get("name")?;
         let width: i64 = row.get("name_width")?;
+        let receiver: Option<String> = row.get("receiver")?;
         Ok(Self {
             id: row.get("id")?,
             file_path: row.get("file_path")?,
             is_private: width == i64::from(js::utf16_len(&name)) + 1,
-            name,
+            name: receiver.map_or_else(|| name.clone(), |of| format!("{of}.{name}")),
             kind: row.get("kind")?,
             signature: row.get("signature")?,
             line_start: row.get("line_start")?,
