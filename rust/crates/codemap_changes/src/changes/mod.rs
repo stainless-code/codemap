@@ -7,6 +7,7 @@ mod declarations;
 mod exports;
 mod facts;
 mod files;
+mod go;
 mod lost_uses;
 mod markdown;
 mod nearest_test;

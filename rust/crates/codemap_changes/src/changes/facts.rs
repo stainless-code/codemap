@@ -7,7 +7,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_impact::{PackageUpdate, Place};
 use codemap_modules::Modules;
 use codemap_project::Config;
-use codemap_text::js;
+use codemap_text::{has_go_ending, js};
 use indexmap::IndexSet;
 use rustc_hash::{FxHashMap, FxHashSet};
 use schemars::JsonSchema;
@@ -19,6 +19,7 @@ use super::exports::{
     PackageEntries, compare_package_names, find_declarations_of, find_removed_exports_in_use,
 };
 use super::files::{find_files_without_change, sort_files};
+use super::go::{self, OtherVersion, find_other_versions};
 use super::lost_uses::find_lost_uses;
 use super::nearest_test::{NearestTests, Packages};
 use super::open_aliases::OpenAliases;
@@ -45,6 +46,9 @@ pub struct ChangeFacts {
     pub changed_settings: Option<Vec<String>>,
     pub package_names: Vec<PackageNames>,
     pub removed_exports_in_use: Vec<RemovedExport>,
+    /// Only in Go.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_versions: Vec<OtherVersion>,
     /// Only in Python.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_called: Vec<StillCalled>,
@@ -231,6 +235,11 @@ pub(super) fn describe_change(
     };
     let (import_cycles, grown_cycles) = compare_import_cycles(before.db, now.db, files)?;
 
+    let mut lost_last_use = find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?;
+    // By imports, which says too little about Go.
+    lost_last_use.retain(|lost| lost.name.is_none() || !has_go_ending(&lost.file_path));
+    lost_last_use.extend(go::find_lost_uses(&before, &now, files)?);
+
     Ok(ChangeFacts {
         files: Files {
             changed: files.len(),
@@ -248,10 +257,11 @@ pub(super) fn describe_change(
         changed_settings: settings.changed,
         package_names: compare_package_names(before.db, now.db)?,
         removed_exports_in_use: removed_in_use,
+        other_versions: find_other_versions(&now, &changes)?,
         still_called: find_still_called(&now, &changes)?,
         import_cycles,
         grown_cycles,
-        lost_last_use: find_lost_uses(&before, &now, &modules, files, &changes, &mut unread)?,
+        lost_last_use,
         list: describe_listed(now.db, config, listed, &paths, &aliases)?,
         left_out: left_out.iter().map(|ranked| 1 + ranked.methods().len()).sum(),
         removed_without_use_outside: settled

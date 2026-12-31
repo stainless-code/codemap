@@ -32,6 +32,7 @@ pub(crate) fn is_without_facts(facts: &ChangeFacts) -> bool {
         && facts.changed_settings.as_ref().is_none_or(Vec::is_empty)
         && facts.package_names.is_empty()
         && facts.removed_exports_in_use.is_empty()
+        && facts.other_versions.is_empty()
         && facts.still_called.is_empty()
         && facts.import_cycles.is_empty()
         && facts.grown_cycles.is_empty()
@@ -186,6 +187,19 @@ fn describe_exports(facts: &ChangeFacts) -> String {
         .iter()
         .map(|(names, entries)| format!("Exports of {}: {names}", first_of(entries, LISTED)))
         .collect();
+    let other_versions: Vec<String> = facts
+        .other_versions
+        .iter()
+        .map(|gone| {
+            let Place { file_path, line_start } = &gone.still_in;
+            format!(
+                "{} is removed from {}, but its package still has one in {}",
+                code(&gone.name),
+                code(&gone.file_path),
+                code(&format!("{file_path}:{line_start}"))
+            )
+        })
+        .collect();
     let still_called: Vec<String> = facts
         .still_called
         .iter()
@@ -222,6 +236,7 @@ fn describe_exports(facts: &ChangeFacts) -> String {
         lines.push(format!("- Changed settings of Codemap: {}", names.join(", ")));
     }
     lines.extend(first_lines(&packages, "other exports of packages"));
+    lines.extend(first_lines(&other_versions, "declarations with another version"));
     lines.extend(first_lines(&still_called, "removed functions that are still called"));
     lines.extend(first_lines(&still_imported, "removed exports that are still imported"));
     lines.extend(first_lines(&cycles, "new import cycles"));
