@@ -21,8 +21,8 @@ impl<'a> Receivers<'a> {
         let ends = path.match_indices('.').map(|(at, _)| at).chain([path.len()]);
         let mut found = None;
         for end in ends.collect::<Vec<_>>().into_iter().rev() {
-            let name = self.members.texts.known_name(&path[..end]);
-            found = name.and_then(|name| self.index.python_thing(file, name, scope));
+            let name = self.members.texts.name(&path[..end]);
+            found = self.index.python_thing(file, name, scope);
             if found.is_some() {
                 let rest = path[end..].split('.').filter(|part| !part.is_empty());
                 for part in rest {
@@ -34,8 +34,9 @@ impl<'a> Receivers<'a> {
                     if !self.index.python.has(module) {
                         return None;
                     }
-                    let name = self.members.texts.known_name(part);
-                    found = name.and_then(|name| self.index.offered(module, name));
+                    // A file that isn't loaded yet may have it, and looking for it says so.
+                    let name = self.members.texts.name(part);
+                    found = self.index.offered(module, name);
                 }
                 break;
             }

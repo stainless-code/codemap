@@ -86,6 +86,8 @@ export function pythonSteps(project: Project): Record<string, () => string> {
       const text = pick([
         `def made${n}(x: ${typed}):\n    x.${method}()\n`,
         `def made${n}() -> ${typed}: ...\ndef use${n}():\n    made${n}().${method}()\n`,
+        `class Made${n}:\n    def __init__(self, x: ${typed}):\n        self.it = x\n        self.own = ${name}()\n    def run(self):\n        self.it.${method}()\n        self.own.${method}()\n`,
+        `made${n} = ${name}()\ndef use${n}():\n    made${n}.${method}()\n    x = ${name}()\n    if isinstance(x.it, ${name}): x.it.${method}()\n    x.${method}()\n`,
         `class Made${n}:\n    it: ${typed}\n    def run(self):\n        self.it.${method}()\ndef use${n}(x: Made${n}):\n    x.it.${method}()\n`,
       ]);
       return insert(

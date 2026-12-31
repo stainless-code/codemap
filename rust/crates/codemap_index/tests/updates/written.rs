@@ -195,3 +195,26 @@ fn a_call_follows_the_types_that_are_written() {
         assert_eq!(targets(&project, "f"), expected, "{text}");
     }
 }
+
+/// The type stands behind `from .shapes import *`, in a file that an update doesn't load
+/// before somebody asks for it.
+#[test]
+fn a_type_behind_a_star_import_is_found_again() {
+    let project = Project::empty();
+    let user = "from service import Service\ndef f(s: Service): s.shape.draw()\n";
+    let files = [
+        ("img/__init__.py", "from .shapes import *\n"),
+        ("img/shapes.py", "class Shape:\n    def draw(self): pass\n"),
+        ("service.py", "import img\nclass Service:\n    shape: img.Shape\n"),
+        ("use.py", user),
+    ];
+    for (path, text) in files {
+        project.write(path, text);
+    }
+    project.run(Way::Update);
+    assert_eq!(targets(&project, "f"), "Shape.draw");
+    project.write("use.py", &format!("import os\n{user}"));
+    project.run(Way::Update);
+    project.assert_is_like_new("with one more import");
+    assert_eq!(targets(&project, "f"), "Shape.draw");
+}
