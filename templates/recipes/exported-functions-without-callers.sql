@@ -111,17 +111,20 @@ taken(module, name, why, place) AS MATERIALIZED (
   WHERE e.file_path IN (SELECT path FROM unread_files)
   GROUP BY e.file_path
 ),
+go_functions AS MATERIALIZED (
+  SELECT s.id, s.file_path, s.name,
+    rtrim(s.file_path, replace(s.file_path, '/', '')) AS folder
+  FROM files f
+  CROSS JOIN symbols s ON s.file_path = f.path AND s.kind = 'function' AND s.scope_local_id = 0
+  WHERE f.language = 'go'
+),
 -- In Go, a package can have a function once for each system, in a file each. All uses
 -- lead to one of them.
 twins_in_use(file_path, name) AS MATERIALIZED (
   SELECT s.file_path, s.name
-  FROM files f
-  CROSS JOIN symbols s ON s.file_path = f.path AND s.kind = 'function' AND s.scope_local_id = 0
-  CROSS JOIN symbols t ON t.name = s.name AND t.kind = 'function' AND t.scope_local_id = 0
-    AND t.file_path != s.file_path
-    AND rtrim(t.file_path, replace(t.file_path, '/', '')) = rtrim(s.file_path, replace(s.file_path, '/', ''))
+  FROM go_functions s
+  JOIN go_functions t ON t.folder = s.folder AND t.name = s.name AND t.file_path != s.file_path
   CROSS JOIN bindings b ON b.resolved_symbol_id = t.id
-  WHERE f.language = 'go'
 ),
 -- `import * as x` and `export { x }`, or `export * as x from`
 whole_modules(file_path, name, module) AS MATERIALIZED (
@@ -223,6 +226,20 @@ named(module, name, place) AS MATERIALIZED (
   )
   GROUP BY module, name
 ),
+-- The strongest reason has the lowest number. With 0 it's a use.
+reasons(file_path, name, is_use, reason) AS MATERIALIZED (
+  SELECT file_path, name, why IS NULL,
+    CASE ifnull(why, '')
+      WHEN '' THEN '0'
+      WHEN 'called_from_outside' THEN '1'
+      WHEN 'not_followed' THEN '2'
+      WHEN 'loaded_by_computed_name' THEN '3'
+      WHEN 'handed_on' THEN '4'
+      WHEN 'file_not_imported' THEN '5'
+      ELSE '6'
+    END || ifnull(why, '') || ' ' || ifnull(place, '')
+  FROM taken_from_module
+),
 uncalled AS MATERIALIZED (
   SELECT
     s.id, s.name, s.file_path, s.line_start, s.is_default_export,
@@ -231,31 +248,21 @@ uncalled AS MATERIALIZED (
     u.seen_at AS uncertain_at,
     c.coverage_pct,
     (
-      -- The strongest reason has the lowest number. With 0 it's a use.
-      SELECT MIN(
-        CASE ifnull(t.why, '')
-          WHEN '' THEN '0'
-          WHEN 'called_from_outside' THEN '1'
-          WHEN 'not_followed' THEN '2'
-          WHEN 'loaded_by_computed_name' THEN '3'
-          WHEN 'handed_on' THEN '4'
-          WHEN 'file_not_imported' THEN '5'
-          ELSE '6'
-        END || ifnull(t.why, '') || ' ' || ifnull(t.place, '')
-      )
-      FROM taken_from_module t
-      WHERE t.file_path = s.file_path
-        AND iif(
-          s.parent_name IS NULL,
-          t.name IN (s.name, iif(s.is_default_export = 1, 'default', s.name)),
-          -- Whoever offers a namespace offers its functions. Whoever takes it may
-          -- use others.
-          t.why IS NOT NULL AND t.name IN (
-            SELECT n.name FROM symbols n
-            WHERE n.file_path = s.file_path AND n.parent_name IS NULL
-              AND s.line_start BETWEEN n.line_start AND n.line_end
-          )
-        )
+      -- Two names in an `IN` would make SQLite read all of the file for each function.
+      SELECT MIN(t.reason)
+      FROM (
+        SELECT s.name AS name, 1 AS is_own WHERE s.parent_name IS NULL
+        UNION ALL
+        SELECT 'default', 1 WHERE s.parent_name IS NULL AND s.is_default_export = 1
+        UNION ALL
+        -- Whoever offers a namespace offers its functions. Whoever takes it may
+        -- use others.
+        SELECT n.name, 0 FROM symbols n
+        WHERE s.parent_name IS NOT NULL AND n.file_path = s.file_path AND n.parent_name IS NULL
+          AND s.line_start BETWEEN n.line_start AND n.line_end
+      ) asked
+      CROSS JOIN reasons t ON t.file_path = s.file_path AND t.name = asked.name
+      WHERE asked.is_own = 1 OR t.is_use = 0
     ) AS outside,
     iif(s.parent_name IS NULL, o.place, (
       -- `Shapes.draw()` for `namespace Shapes { export function draw() {} }`

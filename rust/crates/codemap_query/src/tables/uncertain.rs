@@ -16,7 +16,7 @@ use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 use regex::Regex;
 
-use super::published;
+use super::{go, published};
 
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
@@ -51,6 +51,9 @@ pub(super) fn fill(
     db.execute_batch(include_str!("uncertain_files.sql"))?;
     add_asked_for(db, "other_condition", uses_under_conditions(db)?)?;
     add_asked_for(db, "import_leads_nowhere", lost_imports(db, &codemap_index::modules(config))?)?;
+    if config.previews.go {
+        go::add(db, config, files)?;
+    }
     if !config.previews.python {
         return Ok(());
     }

@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use crate::Problem;
 use crate::place::Place;
 use crate::sql::{json, rows};
+use crate::versions::versions;
 use crate::walk::CallerWalk;
 
 const TARGETS: &str = concat!(
@@ -30,6 +31,34 @@ pub(super) fn called_from_outside(
             "`{name}` is also a method of `{interface}`: code of Go or of a package that gets such an object may call it, and codemap doesn't see that."
         )
     }))
+}
+
+const PLACES: &str = "
+    SELECT s.id, s.file_path, s.name FROM json_each(?) id CROSS JOIN symbols s ON s.id = id.value
+    ORDER BY s.file_path";
+
+/// The callers of a function belong to the version for their own system, but codemap reads
+/// no build tags.
+pub(super) fn with_other_versions(
+    db: &Connection,
+    target_ids: &[i64],
+) -> rusqlite::Result<Option<String>> {
+    let read = |ids: &[i64]| -> rusqlite::Result<Vec<(i64, String, String)>> {
+        rows(db, PLACES, [json(ids)], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    };
+    let targets = read(target_ids)?;
+    let own = targets.iter().filter(|(_, file, _)| codemap_text::has_go_ending(file));
+    let mut others = versions(db, own.map(|(id, file, _)| (*id, &**file)))?;
+    others.retain(|id| !target_ids.contains(id));
+    let others = read(&others)?;
+    let Some((_, file, name)) = others.first() else { return Ok(None) };
+    let more = match others.len() {
+        1 => String::new(),
+        count => format!(" and {} more", count - 1),
+    };
+    Ok(Some(format!(
+        "`{name}` also stands in {file}{more}, for another system or build tag. codemap doesn't know which file a build takes, so callers of one count for all."
+    )))
 }
 
 const METHODS: &str = "

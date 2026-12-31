@@ -44,7 +44,9 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 26] = [
+const REASONS: [(&str, &str); 28] = [
+    ("behind_link", "that another package may use through a symbolic link"),
+    ("called_by_other_code", "that C, assembly or a line such as `//go:linkname` names"),
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that a public package, a framework or a command offers to others"),
     (
