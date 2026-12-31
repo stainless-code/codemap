@@ -687,6 +687,8 @@ fn a_folder_moves_with_everything_in_it() {
     git(&project, &["init", "-q"]);
     git(&project, &["add", "-A"]);
     git(&project, &["commit", "-qm", "all"]);
+    // Git doesn't know these, and nothing is in them.
+    fs::create_dir_all(project.root.join("src/old/in/empty/deep")).unwrap();
     let moved = project.check_move("src/old", "lib/new");
     assert_eq!(moved.project.compile(), "");
     assert_eq!(

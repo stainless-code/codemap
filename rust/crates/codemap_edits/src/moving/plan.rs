@@ -1,6 +1,6 @@
 //! Which files get which new place.
 
-use std::fs;
+use std::fs::{self, DirEntry};
 use std::path::Path;
 
 use codemap_modules::Planned;
@@ -271,7 +271,7 @@ impl<'a> Walk<'a> {
         for entry in entries.flatten() {
             let path = format!("{folder}/{}", entry.file_name().to_string_lossy());
             let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-            if is_folder && self.folders.contains(&*path) {
+            if is_folder && (self.folders.contains(&*path) || is_hollow(&entry.path())) {
                 is_empty &= self.empties(&path);
             } else if !self.moved.contains(&*path) {
                 is_empty = false;
@@ -287,6 +287,15 @@ impl<'a> Walk<'a> {
 
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// Whether there is no file in the folder, at any depth.
+fn is_hollow(folder: &Path) -> bool {
+    let is_hollow = |entry: DirEntry| {
+        entry.file_type().is_ok_and(|kind| kind.is_dir()) && is_hollow(&entry.path())
+    };
+    fs::read_dir(folder)
+        .is_ok_and(|entries| entries.into_iter().all(|entry| entry.is_ok_and(is_hollow)))
 }
 
 /// Git lists the folder of one, and nothing in it.
