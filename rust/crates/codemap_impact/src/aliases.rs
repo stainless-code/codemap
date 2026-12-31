@@ -115,6 +115,34 @@ pub fn aliases_without_a_file(
     Ok(unresolved)
 }
 
+/// Imports that nobody could follow and that may mean one of `reached`. In order
+/// of the files that they are in, without `reached` itself.
+pub fn aliases_that_may_lead_to(
+    db: &Connection,
+    modules: &Modules,
+    reached: &[String],
+) -> rusqlite::Result<Vec<NamedImport>> {
+    let mut unresolved = unresolved_names(db)?;
+    if unresolved.is_empty() {
+        return Ok(unresolved);
+    }
+    let packages = declared_packages(db)?;
+    let paths = ends_of_paths(reached);
+    let known: FxHashSet<&str> = reached.iter().map(String::as_str).collect();
+    unresolved.retain(|NamedImport { file, specifier, .. }| {
+        let can_be_package = PACKAGE_NAME.is_match(specifier);
+        !known.contains(&**file)
+            && paths.contains(path_behind_alias(specifier))
+            && !(can_be_package && packages.contains(package_name(specifier)))
+            && (!can_be_package
+                || modules.has_alias_into_project(file, specifier)
+                || !is_built_in(specifier) && names_a_folder(specifier, reached))
+    });
+    unresolved.sort_by(|a, b| (&a.file, &a.specifier).cmp(&(&b.file, &b.specifier)));
+    unresolved.dedup_by(|a, b| (&a.file, &a.specifier) == (&b.file, &b.specifier));
+    Ok(unresolved)
+}
+
 fn unresolved_names(db: &Connection) -> rusqlite::Result<Vec<NamedImport>> {
     let mut unresolved = rows(db, UNRESOLVED, [], |row| {
         let (file, specifier, is_type_only) = (row.get(0)?, row.get(1)?, row.get(2)?);

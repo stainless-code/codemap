@@ -38,6 +38,7 @@ export const inOrderOfRules = (tables: Iterable<string>): string[] => {
     "imports",
     "scopes",
     "function_params",
+    "parse_errors",
   ];
   return [...tables].toSorted((a, b) => first.indexOf(b) - first.indexOf(a));
 };
@@ -175,10 +176,9 @@ const leadsToMovedName: Column = (_, __, { reference_id }) => {
 
 const sourcesOfCalls = new Set<string>();
 
-/** `rule.save()`, where another `rule` stands in a block of the file. */
+/** `rule.save()` or `rules[0]()`, where another `rule` stands in a block of the file. */
 const callsMovedName: Column = (_, after, row) => {
-  const [first] = String(row["callee_name"]).split(".");
-  if (!movedNames.has(inFileOf(row, first))) return false;
+  if (!movedNames.has(usedName(row))) return false;
   sourcesOfCalls.add(inFileOf(row, String(after).split(" ")[0]));
   return true;
 };
@@ -260,6 +260,26 @@ const leadsIntoNamespace: Column = (_, __, row, old) => {
   if (isWanted) filesThroughNamespace.add(fileOf(row));
   return isWanted;
 };
+
+/** `app.get("/", …).post(…)`: the type that `get` returns was cut before. */
+const isOnReturnedType: Column = (before, after, { callee_name }) =>
+  before === null &&
+  after !== null &&
+  /\)\??\.#?\w+$/.test(String(callee_name));
+
+/** What one version doesn't read, because the code is nested too deeply. */
+const tooDeepBefore = new Set<unknown>();
+
+const noteParseErrors = (errors: readonly Row[]) => {
+  for (const { file_path, message } of errors) {
+    if (
+      /^(?:nested too deeply|parser threw: Maximum call)/.test(String(message))
+    )
+      tooDeepBefore.add(file_path);
+  }
+};
+
+const isReadNow = (row: Row): boolean => tooDeepBefore.has(fileOf(row));
 
 /** Imports that lead to another file, or no longer to one. */
 const linksBefore = new Set<string>();
@@ -368,13 +388,11 @@ const usesQuotedModule: Column = (_, __, row, old) => {
   );
 };
 
-const callsQuotedModule: Column = (_, __, row, old) => {
-  const callee = row["callee_symbol_id"];
-  if (old["callee_symbol_id"] !== null || !declaredInModules.has(callee)) {
-    return false;
-  }
-  return true;
-};
+/** A function that such a module declares, or a member of a type in it. */
+const callsQuotedModule: Column = (_, __, row, old) =>
+  old["callee_symbol_id"] === null &&
+  (declaredInModules.has(row["callee_symbol_id"]) ||
+    declaredInModules.has(row["receiver_symbol_id"]));
 
 const typeLinks: [from: unknown, to: unknown][] = [];
 const filesInTypeCycles = new Set<unknown>();
@@ -619,6 +637,7 @@ export const WANTED: readonly Wanted[] = [
       "bindings.resolved_symbol_id": usesQuotedModule,
       "calls.callee_resolution_kind": callsQuotedModule,
       "calls.callee_symbol_id": callsQuotedModule,
+      "calls.receiver_symbol_id": callsQuotedModule,
       "symbols.is_default_export": isDefaultOfModule,
       "symbols.is_exported": isDefaultOfModule,
       "type_heritage.base_file_path": usesQuotedModule,
@@ -669,6 +688,31 @@ export const WANTED: readonly Wanted[] = [
           (rest === before || isCompleteType(before, rest, row, old))
         );
       },
+    },
+  },
+  {
+    name: "A call on what a method returns has its target",
+    columns: {
+      "calls.callee_resolution_kind": isOnReturnedType,
+      "calls.callee_symbol_id": isOnReturnedType,
+      "calls.receiver_symbol_id": isOnReturnedType,
+      "calls.receiver_type": isOnReturnedType,
+    },
+  },
+  {
+    name: "Code that is nested deeply is read",
+    gone: { parse_errors: isReadNow },
+    added: {
+      bindings: isReadNow,
+      exports: isReadNow,
+      file_metrics: isReadNow,
+      references: isReadNow,
+      scopes: isReadNow,
+      symbols: isReadNow,
+    },
+    columns: {
+      "file_metrics.const_count": (_, __, row) => isReadNow(row),
+      "file_metrics.export_count": (_, __, row) => isReadNow(row),
     },
   },
   {
@@ -866,6 +910,7 @@ export class Findings {
     before: readonly Row[],
     after: readonly Row[],
   ): Difference[] {
+    if (table === "parse_errors") noteParseErrors(before);
     if (table === "imports") noteImports(after);
     if (table === "import_specifiers") noteSpecifiers(after);
     if (table === "symbols") {

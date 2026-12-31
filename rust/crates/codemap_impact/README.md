@@ -70,6 +70,12 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 
+- **`affected` names imports through an alias that nobody can follow,** if they may mean a file that the change reaches. SvelteKit and Nuxt write the tsconfig with `$lib` or `~` when somebody installs the dependencies. In a fresh checkout of huggingface/chat-ui, 2,510 imports lead nowhere, and for `src/lib/APIClient.ts` the TypeScript version just says that no test file imports it. Here `summary.terminated_by` is `unresolved`, and the answer adds:
+
+  ```text
+  codemap affected: `$lib/APIClient` in src/lib/components/NavMenu.svelte and 14 more imports lead to no file, and may mean ones that this change reaches, so tests may be missing.
+  ```
+
 - **`affected` refuses a path that was never there.** `codemap affected src/nope.ts` ends with 1:
 
   ```text

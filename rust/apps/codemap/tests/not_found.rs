@@ -203,3 +203,37 @@ fn file_says_what_may_be_meant() {
         assert_eq!(answer.code, Some(1));
     }
 }
+
+/// SvelteKit writes the tsconfig with `$lib` when somebody installs it.
+#[test]
+fn affected_names_imports_through_an_alias_that_nobody_can_follow() {
+    let (_folder, root) = project();
+    fs::create_dir_all(root.join("src/lib")).unwrap();
+    for (path, code) in [
+        ("tsconfig.json", "{ \"extends\": \"./.svelte-kit/tsconfig.json\" }"),
+        ("src/lib/api.ts", "export const api = 1;\n"),
+        ("src/lib/other.ts", "import { api } from \"./api\";\nexport const other = api;\n"),
+        ("src/lib/alone.ts", "export const alone = 1;\n"),
+        ("src/page.ts", "import { other } from \"$lib/other\";\nother;\n"),
+        ("src/page.test.ts", "import \"./page\";\ntest(\"page\", () => {});\n"),
+        ("src/zod.ts", "import { z } from \"zod\";\nz;\n"),
+    ] {
+        fs::write(root.join(path), code).unwrap();
+    }
+    let warning = "`$lib/other` in src/page.ts leads to no file, and may mean one that this change reaches, so tests may be missing.";
+    for (asked, is_open) in [
+        ("src/lib/other.ts", true),
+        ("src/lib/api.ts", true),
+        ("src/lib/alone.ts", false),
+        ("src/zod.ts", false),
+    ] {
+        for options in [&[][..], &["--json", "--with-summary"]] {
+            let answer = codemap(&root, &[&["affected", asked], options].concat());
+            let says = format!("{}{}", answer.out, answer.err);
+            assert_eq!(says.contains(warning), is_open, "{asked}: {says}");
+            if !options.is_empty() {
+                assert_eq!(answer.out.contains("\"unresolved\""), is_open, "{}", answer.out);
+            }
+        }
+    }
+}
