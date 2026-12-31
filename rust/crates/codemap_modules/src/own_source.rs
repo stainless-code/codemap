@@ -283,7 +283,11 @@ fn targets_of(package: &Manifest, subpath: &str, conditions: &[&str]) -> Targets
 }
 
 /// `Some(null)` means that the package forbids it.
-fn select_target<'a>(entry: &'a Value, conditions: &[&str], for_types: bool) -> Option<&'a Value> {
+pub(crate) fn select_target<'a>(
+    entry: &'a Value,
+    conditions: &[&str],
+    for_types: bool,
+) -> Option<&'a Value> {
     match entry {
         Value::String(_) | Value::Null => Some(entry),
         Value::Array(items) => {

@@ -160,7 +160,7 @@ impl Resolver {
     pub(crate) fn is_own(&self, file: &str, specifier: &str) -> bool {
         self.tsconfigs.is_alias(&self.root.join(file), specifier)
             || self.packages.package_of_import(file, specifier).is_some()
-            || match self.packages.mapped_by_deno(file, specifier) {
+            || match self.packages.mapped(file, specifier) {
                 Some(Mapped::Place(_)) => true,
                 Some(Mapped::Package(name)) => {
                     self.packages.package_of_import(file, &name).is_some()
@@ -209,7 +209,7 @@ impl Resolver {
         if query.importer == Importer::Stylesheet {
             return if is_css_file(source) { self.find_in_project(&query, source) } else { None };
         }
-        if let Some(found) = self.find_mapped_by_deno(&query, file, source) {
+        if let Some(found) = self.find_mapped(&query, file, source) {
             return Some(found);
         }
         let own_package =
@@ -246,8 +246,8 @@ impl Resolver {
             })
     }
 
-    fn find_mapped_by_deno(&self, query: &Query, file: &str, source: &str) -> Option<String> {
-        match self.packages.mapped_by_deno(file, source)? {
+    fn find_mapped(&self, query: &Query, file: &str, source: &str) -> Option<String> {
+        match self.packages.mapped(file, source)? {
             Mapped::Place(path) => self.find(query, &text(&self.root.join(path)), false).path(),
             Mapped::Package(name) => {
                 let package = self.packages.package_of_import(file, &name)?;

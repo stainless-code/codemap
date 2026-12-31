@@ -280,8 +280,8 @@ impl<'a> Finder<'a> {
         if Path::new(source).has_root() {
             return (vec![self.relative(Path::new(source))], Vec::new());
         }
-        let by_deno = self.resolver.packages().mapped_by_deno(file, source);
-        let source = match &by_deno {
+        let mapped_to = self.resolver.packages().mapped(file, source);
+        let source = match &mapped_to {
             Some(Mapped::Place(place)) => return (vec![place.clone()], Vec::new()),
             Some(Mapped::Package(name)) => name,
             Some(Mapped::Elsewhere) | None => source,

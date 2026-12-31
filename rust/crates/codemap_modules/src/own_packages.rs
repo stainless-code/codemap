@@ -10,8 +10,9 @@ use crate::deno::{ImportMap, Mapped, package_of_registry};
 use crate::json::{is_truthy, texts};
 use crate::manifest::{Found, Manifest, entry_of};
 use crate::memo::Memo;
+use crate::own_source::select_target;
 use crate::paths::{self, ends_with_one, folder_of, folders_up_from, is_in_folder};
-use crate::specifier::{is_relative, package_name};
+use crate::specifier::{is_package, is_relative, package_name};
 use crate::version_range::satisfies;
 use crate::workspaces::workspace_folders;
 
@@ -62,10 +63,17 @@ impl OwnPackages {
         found.map(|found| found.package)
     }
 
-    /// Where the `imports` of a `deno.json` lead, if one of them speaks of the import.
-    pub(crate) fn mapped_by_deno(&self, file: &str, specifier: &str) -> Option<Mapped> {
+    /// Where the `imports` of a `deno.json` lead, if one of them speaks of the import,
+    /// or those of a `package.json`, if that is another package of the project.
+    pub(crate) fn mapped(&self, file: &str, specifier: &str) -> Option<Mapped> {
         if is_relative(specifier) {
             return None;
+        }
+        if specifier.starts_with('#')
+            && let Some(name) = self.package_behind(folder_of(file), specifier)
+            && self.package_of_import(file, &name).is_some()
+        {
+            return Some(Mapped::Package(name));
         }
         let maps = self.import_maps_for(folder_of(file));
         let target = maps.iter().find_map(|map| map.target_of(file, specifier));
@@ -114,6 +122,14 @@ impl OwnPackages {
         };
         let targets = texts(entry).into_iter();
         targets.map(|target| paths::join(&manifest.folder, &target.replace('*', star))).collect()
+    }
+
+    /// `@acme/lib/task` for `#lib/task`, with `"#lib/*": "@acme/lib/*"` in `imports`.
+    fn package_behind(&self, folder: &str, specifier: &str) -> Option<String> {
+        let manifest = self.own_package_json(folder)?;
+        let (entry, star) = entry_of(manifest.fields.get("imports")?, specifier);
+        let target = select_target(entry?, &["node", "import"], false)?.as_str()?;
+        is_package(target).then(|| target.replace('*', star))
     }
 
     pub(crate) fn nearest_manifest(&self, folder: &str) -> Option<Rc<Manifest>> {

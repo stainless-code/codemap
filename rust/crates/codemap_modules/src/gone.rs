@@ -126,8 +126,8 @@ impl GonePaths<'_> {
             let is_outside = path == ".." || path.starts_with("../");
             return explained(if is_outside { Vec::new() } else { vec![path] });
         }
-        let by_deno = self.modules.resolver.packages().mapped_by_deno(importer, specifier);
-        let (specifier, is_by_deno) = match &by_deno {
+        let mapped_to = self.modules.resolver.packages().mapped(importer, specifier);
+        let (specifier, is_mapped) = match &mapped_to {
             Some(Mapped::Place(path)) => return explained(vec![path.clone()]),
             Some(Mapped::Package(name)) => (&**name, true),
             Some(Mapped::Elsewhere) => return explained(Vec::new()),
@@ -181,7 +181,7 @@ impl GonePaths<'_> {
             }
         }
         let from_base = mappings.iter().filter_map(|mapping| mapping.place_below_base(specifier));
-        Candidates { paths: in_project(from_base.collect()), is_explained: is_by_deno }
+        Candidates { paths: in_project(from_base.collect()), is_explained: is_mapped }
     }
 
     fn private_imports(&self, folder: &str) -> Option<Rc<PrivateImports>> {
