@@ -56,14 +56,16 @@ fn files_of_packages<'a>(
     Ok(built)
 }
 
-/// Packages of which a server runs the app: `uvicorn shop.main:app` in a `Dockerfile`.
+/// Packages of which a server runs the app: `uvicorn shop.main:app` or
+/// `gunicorn "shop:create_app()"` in a `Dockerfile`. A notebook only shows one.
 fn manifests_of_started<'a>(
     db: &Connection,
     modules: &'a PythonModules,
 ) -> rusqlite::Result<FxHashSet<&'a str>> {
     let mut apps = db.prepare(
         "SELECT DISTINCT path, named_in FROM temp.name_mentions
-         WHERE is_note = 0 AND name GLOB '*app*' AND named_in NOT GLOB '*.py'",
+         WHERE is_note = 0 AND ('_' || name || '_' GLOB '*_app_*' OR name = 'application')
+           AND named_in NOT GLOB '*.py' AND named_in NOT GLOB '*.ipynb'",
     )?;
     let mut apps = apps.query([])?;
     let mut manifests = FxHashSet::default();

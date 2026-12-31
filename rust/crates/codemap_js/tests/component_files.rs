@@ -136,6 +136,11 @@ fn the_options_api_has_its_own_names() {
         assert!(in_template.into_iter().all(|one| one.unindexed_scope_local_id.is_some()));
         assert_eq!(rows.exports.len(), 1);
     });
+    let source = "<script>\nimport Cart from './Cart.vue'\nexport default { components: { Cart } }\n</script>\n<template><Cart /></template>\n";
+    read("src/Shop.vue", source, |rows| {
+        let tag = rows.references.iter().find(|one| one.kind == ReferenceKind::Jsx).unwrap();
+        assert_eq!((tag.name, tag.unindexed_scope_local_id), ("Cart", None));
+    });
 }
 
 #[test]

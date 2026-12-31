@@ -46,7 +46,7 @@ codemap query --recipe find-call-sites --params callee=this.foo
 
 Only what is written as a call is in the list, under the name in front of its `()`. So `<Save />`, `@Save` without `()` and a tagged template are not in it, `save.call(null)` is `save.call`, and `this.#save()` is `this.save`. A `super()` has no row. `codemap impact` counts components and uses without a call too.
 
-In a `.vue`, `.svelte`, `.astro` or `.mdx` file, Codemap reads only the imports. If a call by this name is written in one, a message says in how many lines, and `codemap search` finds them.
+In a `.svelte`, `.astro` or `.mdx` file, or a `.vue` file with a template in another language, Codemap reads only the imports. If a call by this name is written in one, a message says in how many lines, and `codemap search` finds them.
 
 A common name has thousands of calls. Ask for one folder, or for all rows:
 

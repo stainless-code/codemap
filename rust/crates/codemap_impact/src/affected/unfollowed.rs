@@ -43,7 +43,7 @@ impl Unfollowed {
                 Some(loads) => loads,
                 none => none.insert(PatternLoads::read(db)?),
             };
-            let more = MoreImporters { gone: Some(&gone.importers), loads };
+            let more = MoreImporters { gone: Some(&gone.importers), loads, without: None };
             if importers_of(db, std::slice::from_ref(path), 1, more)?.len() == 1 {
                 files.push(path.clone());
             }

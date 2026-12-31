@@ -238,6 +238,7 @@ impl<'a> Run<'a> {
         session.phases.enter(Phase::IndexCreate);
         codemap_db::create_indexes(db)?;
         session.phases.enter(Phase::Other);
+        codemap_modules::update_given(db)?;
         self.store_meta(db)?;
         modules.write_packages(db)?;
         session.phases.enter(Phase::ModuleCycles);

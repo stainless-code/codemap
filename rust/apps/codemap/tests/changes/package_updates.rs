@@ -268,3 +268,57 @@ fn changes_lists_the_packages_of_deno_json() {
     assert_eq!(packages[0]["undeclared_in"], json!(["src/money_test.ts"]));
     assert_eq!(packages[1]["package_files"][0]["file_path"], "deno.json");
 }
+
+#[test]
+fn changes_names_the_packages_of_a_lock_file() {
+    let project = project();
+    project.write(&[("package-lock.json", &lock(&[("money", "1.1.0"), ("deep", "1.0.1")]))]);
+    let text = project.codemap(&["changes"]).out;
+    for part in [
+        "1 file: 1 compared, 0 in tests, 0 not compared.",
+        "- Updated packages `money 1.0.0 → 1.1.0`, `cart` through `deep 1.0.0 → 1.0.1`: imported by 1 file",
+    ] {
+        assert!(text.contains(part), "no {part:?} in\n{text}");
+    }
+    let facts: Value = serde_json::from_str(&project.codemap(&["changes", "--json"]).out).unwrap();
+    let money = facts["package_updates"].as_array().unwrap().iter();
+    let money = money.clone().find(|update| update["package"] == "money").unwrap();
+    assert_eq!(money["after"], "1.1.0", "{money}");
+    assert_eq!(money["import_files"], 1, "{money}");
+}
+
+/// Both files change, and the new package is in the list of `package.json`.
+#[test]
+fn a_new_package_is_listed_once() {
+    let project = project();
+    let (mut manifest, mut text): (Value, Value) =
+        (serde_json::from_str(MANIFEST).unwrap(), serde_json::from_str(&lock(&[])).unwrap());
+    manifest["dependencies"]["fresh"] = "1".into();
+    text["packages"][""] = manifest.clone();
+    text["packages"]["node_modules/fresh"] = json!({ "version": "1.0.0" });
+    project.write(&[
+        ("package.json", &manifest.to_string()),
+        ("package-lock.json", &text.to_string()),
+    ]);
+    let text = project.codemap(&["changes"]).out;
+    assert_eq!(text.matches("fresh").count(), 1, "{text}");
+}
+
+#[test]
+fn a_lock_file_that_nobody_can_read_is_named() {
+    let project = project();
+    project.write(&[("package-lock.json", "<<<<<<< HEAD\n{}\n")]);
+    let text = project.codemap(&["changes"]).out;
+    let part = "Which packages `package-lock.json` changes: it has conflicts of a merge";
+    assert!(text.contains(part), "no {part:?} in\n{text}");
+}
+
+/// A comment on a pull request shows it, and the names come from the change.
+#[test]
+fn a_version_is_no_markdown() {
+    let project = project();
+    project.write(&[("package-lock.json", &lock(&[("money", "1`\n# [a](https://b.c)")]))]);
+    let text = project.codemap(&["changes"]).out;
+    assert!(!text.contains("\n# [a]"), "{text}");
+    assert!(text.contains("``money 1.0.0 → 1`"), "{text}");
+}

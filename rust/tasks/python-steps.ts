@@ -71,6 +71,33 @@ export function pythonSteps(project: Project): Record<string, () => string> {
         `from ${nameOf(target)} import ${base}\nclass Made${made++}(${base}):\n    def save(self):\n        self.check()\n        super().save()\n\n`,
       );
     },
+    "change the bases of a class": () => {
+      const found = modules().filter((path) =>
+        /^class \w+\(.+\):$/m.test(read(path)),
+      );
+      if (found.length === 0) return "no class with a base";
+      const path = pick(found);
+      const text = read(path);
+      const [whole, start, bases] = pick([
+        ...text.matchAll(/^(class \w+)\(([^()=]+)\):$/gm),
+      ]) ?? ["", "", ""];
+      if (!whole) return "no class with a plain base";
+      const target = pick(modules());
+      const own = pickName(target);
+      const all = bases!.split(",").map((base) => base.trim());
+      const [before, after] = pick([
+        [`from ${nameOf(target)} import ${own}\n`, [own, ...all]],
+        ["from unittest import TestCase\n", ["TestCase", ...all]],
+        ["from nowhere import Unknown\n", ["Unknown", ...all]],
+        ["", all.toReversed()],
+        ["", all.slice(1)],
+      ] as [string, string[]][]);
+      write(
+        path,
+        text.replace(whole, `${before}${start}(${after.join(", ")}):`),
+      );
+      return `${path} ${whole} -> ${after.join(", ")}`;
+    },
     "write a type": () => {
       const target = pick(modules());
       const name = pickName(target);

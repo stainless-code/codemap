@@ -6,7 +6,7 @@ use std::time::Instant;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FileStore, set_meta};
 use codemap_modules::{
-    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit,
+    ExportGraph, Fingerprint, ModuleLinks, Modules, Moved, Moves, OtherCommit, Relinked,
     can_type_links_change, write_re_export_chains,
 };
 use codemap_names::{ChangedNames, Changes as NameChanges, Reach, RustBefore};
@@ -149,7 +149,7 @@ fn write(
         import_folders: &import_folders,
         other_commit,
     };
-    let relinked = modules.relink(db, &moves)?;
+    let relinked = relink(db, &modules, &moves, has_changed)?;
     let have_others_moved = moves.have_others_moved();
     if !read.is_empty() || !deleted.is_empty() || have_others_moved || is_of_commit {
         store_facts(db, config)?;
@@ -219,6 +219,20 @@ fn write(
     set_meta(db, "index_fingerprint", &fingerprint.to_string())?;
     session.phases.enter(Phase::Commit);
     Ok(Indexed { mode: Mode::Incremental, files: files.files, deleted: deleted.len(), coverage })
+}
+
+/// The written imports first, because a name that a file imports isn't given to it.
+fn relink(
+    db: &Connection,
+    modules: &Modules,
+    moves: &Moves,
+    has_changed: bool,
+) -> rusqlite::Result<Relinked> {
+    let mut relinked = modules.relink(db, moves)?;
+    if has_changed || moves.other_commit.is_some() {
+        relinked.changed.extend(codemap_modules::update_given(db)?);
+    }
+    Ok(relinked)
 }
 
 /// The files whose rows are new, and those that are gone.

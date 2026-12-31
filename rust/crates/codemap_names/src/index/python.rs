@@ -14,9 +14,6 @@ use super::{Binding, Index, Kind, Loaded, Symbol};
 use crate::sql::{Chosen, Columns};
 use crate::texts::{File, Name, Texts};
 
-/// As far as re-exports are followed.
-const MAX_DEPTH: usize = 20;
-
 pub(crate) struct Python {
     files: FxHashSet<File>,
     /// Scopes that show their names only to themselves.
@@ -154,6 +151,13 @@ impl Python {
     }
 }
 
+/// The modules between which a name is handed on.
+struct Way<'a> {
+    module: File,
+    name: Name,
+    before: Option<&'a Self>,
+}
+
 impl<'a> Index {
     /// `name` is one name, or a module as `import a.b` names it.
     pub(crate) fn resolve_python(&'a self, file: File, name: Name, scope: u32) -> Binding<'a> {
@@ -183,38 +187,39 @@ impl<'a> Index {
                     return Some(Thing::Symbol(symbol));
                 }
                 if let Some(import) = self.python.import(file, here, name) {
-                    return Some(self.imported_thing(file, import, 0));
+                    return Some(self.imported_thing(file, import, None));
                 }
             }
             next = scopes.parent(here);
         }
-        if let Some(found) = self.offered_at(file, name, 0) {
+        if let Some(found) = self.offered_at(file, name, None) {
             return Some(found);
         }
         // `import a.b` is known by its whole name only inside of the file.
         let import = self.python.import(file, 0, name)?;
-        Some(self.imported_thing(file, import, 0))
+        Some(self.imported_thing(file, import, None))
     }
 
     /// What `from module import name` brings.
     pub(crate) fn offered(&'a self, module: File, name: Name) -> Option<Thing<'a>> {
-        self.offered_at(module, name, 0)
+        self.offered_at(module, name, None)
     }
 
-    fn imported_thing(&'a self, file: File, import: Import, depth: usize) -> Thing<'a> {
+    fn imported_thing(&'a self, file: File, import: Import, way: Option<&Way>) -> Thing<'a> {
         match import.target {
             None => Thing::Outside(file, import.source),
             Some(target) if import.name == Name::STAR => Thing::Module(target),
-            Some(target) => {
-                self.offered_at(target, import.name, depth + 1).unwrap_or(Thing::Missing)
-            }
+            Some(target) => self.offered_at(target, import.name, way).unwrap_or(Thing::Missing),
         }
     }
 
-    fn offered_at(&'a self, module: File, name: Name, depth: usize) -> Option<Thing<'a>> {
-        if depth > MAX_DEPTH {
+    /// `way` is how the search came here.
+    fn offered_at(&'a self, module: File, name: Name, way: Option<&Way>) -> Option<Thing<'a>> {
+        let mut before = std::iter::successors(way, |way| way.before);
+        if before.any(|way| (way.module, way.name) == (module, name)) {
             return None;
         }
+        let way = Some(&Way { module, name, before: way });
         let imported =
             self.python.has(module).then(|| self.exports.re_export(module, name)).flatten();
         // One that leads out of the project may stand for a module that is only
@@ -227,7 +232,7 @@ impl<'a> Index {
             } else if target == module && import.name == name {
                 Thing::Missing
             } else {
-                self.offered_at(target, import.name, depth + 1).unwrap_or(Thing::Missing)
+                self.offered_at(target, import.name, way).unwrap_or(Thing::Missing)
             });
         }
         if let Some(symbol) = self.declared_at_top(module, name) {
@@ -238,10 +243,18 @@ impl<'a> Index {
         }
         // The later one replaces the names of the ones before. Code that a tool has
         // written makes its names only when it runs, so they stand in the `.pyi`.
+        // In `pkg/__init__.py`, `from .b import *` can bring a name that `b` has from `pkg`,
+        // and then an earlier one has it.
         let starred = self.python.stars_of(module);
-        starred
-            .chain(self.python.stubs.as_ref()?.get(&module).copied())
-            .find_map(|file| self.offered_at(file, name, depth + 1))
+        let mut missing = None;
+        for file in starred.chain(self.python.stubs.as_ref()?.get(&module).copied()) {
+            match self.offered_at(file, name, way) {
+                Some(Thing::Missing) => missing = Some(Thing::Missing),
+                None => {}
+                found => return found,
+            }
+        }
+        missing
     }
 
     /// The last one: `@overload` and `if` can come before it.

@@ -15,6 +15,8 @@ CREATE INDEX IF NOT EXISTS idx_symbols_name_covering ON symbols(name, kind, file
     CREATE INDEX IF NOT EXISTS idx_imports_source ON imports(source, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_resolved ON imports(resolved_path, file_path);
     CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
+    -- Every update reads them. Empty without Nuxt.
+    CREATE INDEX IF NOT EXISTS idx_imports_given ON imports(kind, file_path) WHERE kind = 'given';
 
     CREATE INDEX IF NOT EXISTS idx_exports_name ON exports(name, file_path, kind, is_default);
     CREATE INDEX IF NOT EXISTS idx_exports_position ON exports(file_path, line_start);

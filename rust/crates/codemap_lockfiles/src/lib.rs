@@ -48,6 +48,12 @@ pub fn is_lockfile(path: &str) -> bool {
     NAMES.contains(&name) || name == BINARY || OTHERS.contains(&name)
 }
 
+/// Whether this crate knows the kind of lock file, even if only Bun can read it.
+pub fn is_readable(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    NAMES.contains(&name) || name == BINARY
+}
+
 /// Which package a name leads to, in each place that asks for one.
 #[derive(Debug, Default)]
 pub struct Lock {

@@ -30,6 +30,53 @@ pub const PLAIN_DECORATORS: [&str; 25] = [
     "wraps",
 ];
 
+/// A base class that isn't in the project. What nobody knows can have any member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutsideBase {
+    /// `ABC`, `Generic` and `Protocol`
+    Empty,
+    Enum,
+    TestCase,
+    Unknown,
+}
+
+impl OutsideBase {
+    /// `source` is the module of the import, `written` the name in the code.
+    pub fn of(source: Option<&str>, written: &str) -> Self {
+        let name = written.rsplit('.').next().unwrap_or(written);
+        match (source, name) {
+            (Some("abc"), "ABC")
+            | (Some("typing" | "typing_extensions"), "Generic" | "Protocol") => Self::Empty,
+            (Some("enum"), "Enum" | "Flag") => Self::Enum,
+            (Some("unittest"), "TestCase" | "IsolatedAsyncioTestCase") => Self::TestCase,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub fn may_have(self, member: &str) -> bool {
+        #[rustfmt::skip]
+        const OF_TEST_CASE: [&str; 28] = [
+            "addAsyncCleanup", "addClassCleanup", "addCleanup", "addTypeEqualityFunc", "asyncSetUp",
+            "asyncTearDown", "countTestCases", "debug", "defaultTestResult", "doClassCleanups",
+            "doCleanups", "enterAsyncContext", "enterClassContext", "enterContext",
+            "failureException", "id", "longMessage", "loop_factory", "maxDiff", "run", "setUp",
+            "setUpClass", "shortDescription", "skipTest", "subTest", "tearDown", "tearDownClass",
+            "fail",
+        ];
+        match self {
+            Self::Empty => matches!(member, "__init_subclass__" | "__class_getitem__"),
+            Self::Enum => member.starts_with('_') || matches!(member, "name" | "value"),
+            // Of the names with a `_` in front, each version of Python has others.
+            Self::TestCase => {
+                member.starts_with('_')
+                    || member.starts_with("assert")
+                    || OF_TEST_CASE.contains(&member)
+            }
+            Self::Unknown => true,
+        }
+    }
+}
+
 /// `import_module(f"plugins.{name}")`: which modules a name can mean that Python puts
 /// together when it runs. The same for the path of a file that it loads.
 ///
@@ -166,6 +213,25 @@ pub const PYTHON_BUILTINS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_base_from_outside_has() {
+        for (source, written, member, may_have) in [
+            (Some("typing"), "Generic", "__init__", false),
+            (Some("typing"), "typing.Protocol", "run", false),
+            (Some("asyncio"), "asyncio.Protocol", "run", true),
+            (Some("abc"), "ABC", "run", false),
+            (Some("enum"), "Enum", "label", false),
+            (Some("enum"), "Enum", "__str__", true),
+            (Some("unittest"), "TestCase", "make_user", false),
+            (Some("unittest"), "unittest.TestCase", "setUp", true),
+            (Some("django.test"), "TestCase", "make_user", true),
+            (None, "Base", "run", true),
+        ] {
+            let base = OutsideBase::of(source, written);
+            assert_eq!(base.may_have(member), may_have, "{written} {member}");
+        }
+    }
 
     #[test]
     fn a_name_that_is_put_together_fits_some_modules() {

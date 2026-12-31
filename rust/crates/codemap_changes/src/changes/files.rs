@@ -57,12 +57,12 @@ fn read_indexed(side: &Side, paths: &[&str]) -> rusqlite::Result<FxHashMap<Strin
     Ok(found.into_iter().map(state).collect())
 }
 
-/// `compared_manifests` are those whose packages are listed.
+/// `compared_elsewhere` are manifests and lock files whose packages are listed.
 pub(crate) fn sort_files<'a>(
     before: &Side,
     now: &Side,
     files: &'a [ChangedFile],
-    compared_manifests: &FxHashSet<&str>,
+    compared_elsewhere: &FxHashSet<&str>,
 ) -> rusqlite::Result<Sorted<'a>> {
     let olds: Vec<&str> = files.iter().filter_map(|file| file.before.as_deref()).collect();
     let news: Vec<&str> = files.iter().filter_map(|file| file.after.as_deref()).collect();
@@ -74,7 +74,7 @@ pub(crate) fn sort_files<'a>(
         let old = file.before.as_ref().and_then(|path| in_base.get(path));
         let current = file.after.as_ref().and_then(|path| in_now.get(path));
         let is_broken = [old, current].into_iter().flatten().any(|indexed| indexed.is_broken);
-        if compared_manifests.contains(path) {
+        if compared_elsewhere.contains(path) {
             continue;
         }
         let is_code = is_code(path);

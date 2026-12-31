@@ -74,7 +74,7 @@ Each row names an exact column and a whole name, so `nowish` stays as it is when
 - **A path** (`replacement=Date.now`): every use, also behind an alias, a default import or a namespace. An imported `clock` in `clock.now` counts only if the file of the deprecated symbol imports the same one. The import stays. Remove it with [`unused-imports`](./unused-imports.md).
 - If a file already imports the replacement, only the uses change, and the old import stays.
 
-`.vue`, `.svelte`, `.astro` and `.mdx` files stay as they are, because Codemap reads only their imports. `codemap apply` lists the lines with the name in those that import it.
+`.svelte`, `.astro` and `.mdx` files stay as they are, and so does a `.vue` file with a template in another language, because Codemap reads only their imports. `codemap apply` lists the lines with the name in those that import it.
 
 The deprecated declaration, the uses inside it and its exports stay. The replacement stays too, so `clock() { return now(); }` never calls itself.
 

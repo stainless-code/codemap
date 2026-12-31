@@ -13,6 +13,8 @@ import_rows AS (
   FROM imports i
   CROSS JOIN params p
   WHERE i.source = p.old_source
+    -- Nobody has written an import that a framework gives.
+    AND i.kind != 'given'
     AND i.file_path NOT IN (SELECT path FROM other_language_files)
     AND (COALESCE(p.in_file, '') = '' OR instr(i.file_path || '/', rtrim(p.in_file, '/') || '/') = 1)
 ),

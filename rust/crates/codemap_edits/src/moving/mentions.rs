@@ -185,7 +185,7 @@ impl Mentions<'_> {
         }
         let others = self.ask.list(
             "SELECT DISTINCT source, resolved_path FROM imports
-             WHERE resolved_path IS NOT NULL AND source NOT LIKE '.%'",
+             WHERE resolved_path IS NOT NULL AND kind <> 'given' AND source NOT LIKE '.%'",
             [],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         );

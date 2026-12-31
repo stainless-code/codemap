@@ -5,7 +5,7 @@ when: Use when you look for a text, such as an error message, a setting or a CSS
 
 **`codemap search <text>...`** (MCP and HTTP: `search` with `{texts}`) lists every line that contains a text, in all files that Git doesn't ignore, and the function around it. It reads the files as they are now and needs no index.
 
-- **Use it for** an error message, an environment variable, a storage key, a CSS class, a comment, and for files without symbols: `.env`, `.vue`, `.html`, `.md`.
+- **Use it for** an error message, an environment variable, a storage key, a CSS class, a comment, and for files without symbols: `.env`, `.svelte`, `.html`, `.md`.
 - **Use it when you need that function next,** for example for `impact`. For the lines alone, your own search is as good.
 - **Not for a name.** `show` finds where it is defined, `impact` who calls it, also where the call is written in another way.
 - **Several texts** find the lines with any of them. `regex: true` makes them JavaScript regular expressions, line by line.
