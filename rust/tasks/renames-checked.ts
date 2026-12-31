@@ -209,7 +209,10 @@ for (let done = 0; done < Number(count); done++) {
   const named = new Set(
     skipped.map((place) => `${place.file_path}:${place.line_start}`),
   );
-  const wrong = newErrors(before, files, named);
+  // Without a use that the answer names, a private member looks unused.
+  const wrong = newErrors(before, files, named).filter(
+    (error) => skipped.length === 0 || !/ TS6133 /.test(error),
+  );
   if (wrong.length > 0) fault(what, wrong);
 
   if (args.length > 2 && !isTaken) {

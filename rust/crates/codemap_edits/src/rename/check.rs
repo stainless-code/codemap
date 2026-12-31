@@ -332,6 +332,13 @@ impl<'a> Check<'a, '_> {
         {
             return Err(if is_module(Some(&first.signature)) {
                 format!("{} is the name of a module, not a symbol.", first.place())
+            } else if targets.len() > 1 && targets.iter().any(|target| self.is_private(target)) {
+                let place = |target: &Target| format!("{} ({})", target.place(), target.kind);
+                format!(
+                    "more than one class has a member \"{}\": {}. A private one can be renamed: say which with --define-in <file> and --define-line <line>.",
+                    first.name,
+                    targets.iter().take(5).map(place).collect::<Vec<_>>().join(", ")
+                )
             } else {
                 format!(
                     "{} is a {} of {}. codemap can't find every use of a class member, so it does not rename it.",
@@ -358,7 +365,14 @@ impl<'a> Check<'a, '_> {
                 ));
             }
             let around = self.around(target);
-            if around.is_property && !self.is_private(target) {
+            if around.is_property && self.is_private(target) {
+                if self.members().is_none() {
+                    return Err(format!(
+                        "{place} is a private member of {}, and others have the name too. Say which one with --define-in <file> and --define-line <line>.",
+                        target.parent.as_deref().unwrap_or("a class")
+                    ));
+                }
+            } else if around.is_property {
                 return Err(format!(
                     "{place} is a constructor parameter that is also a class property. codemap can't find every use of a class member, so it does not rename it."
                 ));

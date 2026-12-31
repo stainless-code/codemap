@@ -91,7 +91,7 @@ impl Look {
     ) {
         let is_hash = matches!(key, PropertyKey::PrivateIdentifier(_));
         let is_private = is_hash
-            || matches!(key, PropertyKey::StaticIdentifier(_))
+            || matches!(key, PropertyKey::StaticIdentifier(id) if id.name != "constructor")
                 && accessibility == Some(TSAccessibility::Private);
         if is_private
             && contains(key.span(), self.at)

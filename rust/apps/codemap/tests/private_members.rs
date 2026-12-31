@@ -26,6 +26,18 @@ fn rename(code: &str, others: &[(&str, &str)], args: &[&str]) -> (Project, Vec<S
     (project, places)
 }
 
+#[test]
+fn several_classes_need_a_choice() {
+    let class = "export class A { constructor(private size: number) { this.size; } }\n";
+    let project = Project::new(&[(FILE, class), ("src/b.ts", class)]);
+    let said = text(&project.run(&["rename", "size", "count", "--yes"]));
+    assert!(
+        said.contains("src/a.ts:1 is a private member of A, and others have the name too."),
+        "{said}"
+    );
+    assert_eq!(project.read(FILE), class);
+}
+
 fn refusal(code: &str, others: &[(&str, &str)], args: &[&str]) -> String {
     let project = Project::new(&[&[(FILE, code)], others].concat());
     let output = project.run(&[&["rename"], args, &["--define-in", FILE, "--yes"]].concat());
@@ -184,6 +196,17 @@ fn what_others_can_use_is_refused() {
             "export class A { #size = 1; #count = 2 }\n",
             ["size", "count"],
             "\"count\" is already used at src/a.ts:1",
+        ),
+        ("export class A { private constructor() {} }\n", ["constructor", "make"], is_a_member),
+        (
+            "export class A { private size = 1 }\nexport class B { size = this }\n",
+            ["size", "count"],
+            "more than one class has a member \"size\": src/a.ts:1 (property), src/a.ts:2 (property).",
+        ),
+        (
+            "export class A { constructor(private size: number) {} }\nexport class B { constructor(private size: number) {} }\n",
+            ["size", "count"],
+            "src/a.ts has more than one definition of \"size\": src/a.ts:1 (param), src/a.ts:2 (param).",
         ),
         (
             "import { Base } from './base';\nexport class A extends Base { private size = 1 }\n",
