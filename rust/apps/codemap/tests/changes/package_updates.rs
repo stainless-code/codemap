@@ -209,8 +209,8 @@ fn a_package_that_the_project_does_not_have_is_refused() {
         ("packages/ui/index.ts", "export const ui = 1;\n"),
     ]);
     for (name, reason) in [
-        ("mony", "doesn't have a package `mony`"),
-        ("mony", "Did you mean `money`?"),
+        ("moneys", "doesn't have a package `moneys`"),
+        ("moneys", "Did you mean `money`?"),
         ("@shop/ui", "Name the files that changed in `packages/ui`"),
     ] {
         let answer = project.codemap(&["affected", "--package", name]);

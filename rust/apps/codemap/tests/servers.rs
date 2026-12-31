@@ -1034,6 +1034,6 @@ fn an_agent_asks_what_the_update_of_a_package_reaches() {
     let answer = server.receive()["result"]["content"].to_string();
     assert!(answer.contains("1 test file imports `money`"), "{answer}");
     assert!(answer.contains("a.test.ts") && !answer.contains("b.test.ts"), "{answer}");
-    server.ask_tool(2, "affected", &json!({ "packages": ["mony"] }));
+    server.ask_tool(2, "affected", &json!({ "packages": ["moneys"] }));
     assert!(server.receive_text(2).contains("Did you mean `money`?"));
 }
