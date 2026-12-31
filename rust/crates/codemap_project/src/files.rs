@@ -59,13 +59,13 @@ pub fn find_files_of_commit(config: &Config) -> Files {
 /// Which of these files an index reads, by their names alone. `true` in the
 /// place of each that it may read.
 pub fn pick_files(user: &UserConfig, files: &[&str]) -> Vec<bool> {
-    let FileSettings { include, exclude_dir_names, skip_bundled_files, previews } = user
+    let FileSettings { include, exclude_dir_names, skip_bundled_files, languages } = user
         .file_settings(|folder| {
             let folder = paths::in_folder(folder);
             files.iter().any(|path| path.starts_with(&folder))
         });
     let globs = globs(&include, "", &exclude_dir_names);
-    let finds_scripts = finds_scripts(previews.python, &include);
+    let finds_scripts = finds_scripts(languages.python, &include);
     let takes = |path: &str| {
         let may_be_script = finds_scripts && scripts::has_no_ending(path);
         (may_be_script || globs.takes(path))
@@ -169,7 +169,7 @@ impl IncludedInAnyCase {
             let patterns: Vec<String> = patterns.iter().map(|one| in_any_case(one)).collect();
             Globs::new(&patterns, &[])
         });
-        Self { globs, finds_scripts: finds_scripts(config.previews.python, &config.include) }
+        Self { globs, finds_scripts: finds_scripts(config.languages.python, &config.include) }
     }
 
     pub fn takes(&self, path: &str) -> bool {
@@ -195,7 +195,7 @@ struct Wanted<'a> {
 impl<'a> Wanted<'a> {
     fn new(config: &'a Config, excluded: &[String]) -> Self {
         let root = config.root.to_string_lossy();
-        let with_scripts = finds_scripts(config.previews.python, &config.include).then(|| {
+        let with_scripts = finds_scripts(config.languages.python, &config.include).then(|| {
             let mut include = config.include.clone();
             include.push(scripts::PATTERN.to_owned());
             globs(&include, &root, excluded)

@@ -40,7 +40,7 @@ pub(crate) fn read_files(
         wants: Wants {
             clone_tokens: config.clones.enabled,
             projects: projects.clone(),
-            previews: config.previews,
+            languages: config.languages,
         },
         unwritten: codemap_disk::unwritten_here(),
     });
@@ -113,12 +113,12 @@ fn content_of(
     finished: Finished<Result<Content, Unreadable>>,
 ) -> Result<Content, Unreadable> {
     let wants =
-        &Wants { clone_tokens: false, projects: projects.clone(), previews: config.previews };
+        &Wants { clone_tokens: false, projects: projects.clone(), languages: config.languages };
     match finished {
         Finished::Read(content) => content,
         Finished::Crashed(_) => {
             let parser =
-                language_of(path, "", config.previews).0.map_or("parser", Language::parser);
+                language_of(path, "", config.languages).0.map_or("parser", Language::parser);
             read(
                 &config.root,
                 path,

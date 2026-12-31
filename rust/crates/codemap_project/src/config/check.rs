@@ -75,7 +75,7 @@ const fn fields(of: &'static [Field]) -> Kind {
 }
 
 /// Not documented until version 1, so no message and no published type names it.
-const PREVIEWS: [&str; 4] = ["python", "go", "rust", "moreLanguages"];
+const PREVIEWS: [&str; 3] = ["python", "rust", "moreLanguages"];
 
 const SAFE: f64 = 9_007_199_254_740_991.0;
 const ANY_NUMBER: Limits = Limits { is_whole: false, above: None, from: None, to: None };
@@ -182,9 +182,9 @@ const SETTINGS: &[Field] = &[
         Kind::Bool,
     ),
     optional(PREVIEWS[0], "Reads Python files too.", Kind::Bool),
-    optional(PREVIEWS[1], "Reads Go files too.", Kind::Bool),
-    optional(PREVIEWS[2], "Reads Rust files too.", Kind::Bool),
-    optional(PREVIEWS[3], "Reads Java files too.", Kind::Bool),
+    optional("go", "Reads Go files. Default: `true`.", Kind::Bool),
+    optional(PREVIEWS[1], "Reads Rust files too.", Kind::Bool),
+    optional(PREVIEWS[2], "Reads Java files too.", Kind::Bool),
     optional(
         "testReads",
         "Tests that read files instead of importing them, for `codemap affected`.",

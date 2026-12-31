@@ -8,7 +8,7 @@ use codemap_db::rows::{Cell, Rows, Table};
 use codemap_db::rusqlite::Connection;
 use codemap_db::{FileStore, create_indexes, create_tables};
 use codemap_names::link_rust;
-use codemap_project::{Config, Previews};
+use codemap_project::{Config, Languages};
 
 use crate::Problem;
 use crate::files::threads;
@@ -43,7 +43,7 @@ pub(crate) fn read_imports_until(
         root: config.root.clone(),
         paths,
         projects: projects.clone(),
-        previews: config.previews,
+        languages: config.languages,
     });
     let mut pool = Pool::start(Arc::clone(&files), total, threads())?;
     let mut store = FileStore::new(&db)?;
@@ -55,7 +55,7 @@ pub(crate) fn read_imports_until(
             Finished::Read(rows) => rows.iter().try_for_each(|rows| store.add(rows))?,
             // The file is there, and nobody knows what it imports.
             Finished::Crashed(_) | Finished::TimedOut(_) => {
-                let language = language_of(path, "", config.previews).1;
+                let language = language_of(path, "", config.languages).1;
                 store.add(&rows_of_file(path, language).0)?;
             }
         }
@@ -74,7 +74,7 @@ struct Files {
     root: PathBuf,
     paths: Vec<String>,
     projects: Projects,
-    previews: Previews,
+    languages: Languages,
 }
 
 impl Work for Files {
@@ -87,7 +87,7 @@ impl Work for Files {
     fn read(&self, index: usize) -> Option<Rows> {
         let path = &*self.paths[index];
         let (source, _) = read_text(&self.root.join(path)).ok()?;
-        let (language, name) = language_of(path, first_line(&source), self.previews);
+        let (language, name) = language_of(path, first_line(&source), self.languages);
         let (mut rows, place) = rows_of_file(path, name);
         if let Some(language) = language {
             let file = SourceFile {

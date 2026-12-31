@@ -20,7 +20,7 @@ mod typed;
 use std::fmt;
 
 pub use bundled::is_bundled_text;
-pub use config::{Config, Previews};
+pub use config::{Config, Languages};
 pub use files::{
     Files, Included, IncludedInAnyCase, find_files, find_files_of_commit, no_match_message,
     pick_files,

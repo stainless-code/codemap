@@ -19,14 +19,14 @@
       "nope": 1,
       "include": 1
     },
-    "is": "Codemap config: include: Invalid input: expected array, received number. \"nope\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: include: Invalid input: expected array, received number. \"nope\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
     "config": {
       "includes": []
     },
-    "is": "Codemap config: \"includes\" is not a setting. Did you mean `include`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"includes\" is not a setting. Did you mean `include`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -530,7 +530,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -591,9 +593,9 @@
     "config": {
       "include": [],
       "nope": 1,
-      "nop": 2
+      "nothing": 2
     },
-    "is": "Codemap config: \"nope\" is not a setting. Correct the name or delete it. \"nop\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"nope\" is not a setting. Correct the name or delete it. \"nothing\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -601,7 +603,7 @@
       "exclude": [],
       "skipBundledFile": true
     },
-    "is": "Codemap config: \"exclude\" is not a setting. Did you mean `include`, `excludeDirNames`? Correct the name or delete it. \"skipBundledFile\" is not a setting. Did you mean `skipBundledFiles`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"exclude\" is not a setting. Did you mean `include`, `excludeDirNames`? Correct the name or delete it. \"skipBundledFile\" is not a setting. Did you mean `skipBundledFiles`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -719,7 +721,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -830,7 +834,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -899,7 +905,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -993,7 +1001,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -1085,7 +1095,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": [
         "node_modules",
@@ -1183,7 +1195,7 @@
       "include": ["**/*.ts"],
       "extra": 1
     },
-    "is": "Codemap config: \"extra\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"extra\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -1372,7 +1384,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": ["custom"],
       "excludeTracked": ["custom"],
@@ -1427,7 +1441,9 @@
         "!**/.envrc",
         "!**/.*shrc",
         "!**/credentials.toml",
-        "!**/secrets.toml"
+        "!**/secrets.toml",
+        "**/*.go",
+        "!**/vendor/*/**/*.go"
       ],
       "exclude": ["Deep", ".hidden"],
       "excludeTracked": ["Deep", ".hidden"],

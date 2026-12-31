@@ -32,17 +32,17 @@ impl Projects {
         manifests: impl Fn(&'static Language) -> Vec<String>,
     ) -> Self {
         let root = &config.root;
-        let python = config.previews.python.then(|| {
+        let python = config.languages.python.then(|| {
             let modules = Arc::new(PythonModules::new(root, &manifests(&PYTHON)));
             Arc::new(PythonProject::new(root.clone(), modules))
         });
-        let go = config.previews.go.then(|| {
+        let go = config.languages.go.then(|| {
             let modules = Arc::new(GoModules::new(root, &manifests(&GO)));
             Arc::new(GoProject::new(root.clone(), modules))
         });
         let rust =
-            config.previews.rust.then(|| Arc::new(RustModules::new(root, &manifests(&RUST))));
-        let java = config.previews.more.then(Arc::default);
+            config.languages.rust.then(|| Arc::new(RustModules::new(root, &manifests(&RUST))));
+        let java = config.languages.more.then(Arc::default);
         Self { python, go, rust, java }
     }
 

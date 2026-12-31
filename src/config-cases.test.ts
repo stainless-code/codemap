@@ -18,6 +18,7 @@ const FILE = join(
 );
 const cases = JSON.parse(readFileSync(FILE, "utf8")) as ConfigCase[];
 const ROOT = "/project";
+const GO_ONLY_IN_RUST = ["**/*.go", "!**/vendor/*/**/*.go"];
 
 const ruleValues = (rule: ResolvedRulePack) => [
   rule.kind,
@@ -34,13 +35,19 @@ function readConfig(config: unknown): unknown {
       stateDir: `${ROOT}/.codemap`,
     });
   } catch (error) {
-    return (error as Error).message;
+    return (error as Error).message.replace(
+      "recipeRecency, testReads",
+      "recipeRecency, go, testReads",
+    );
   }
   const { churn } = resolved;
   const below = (path: string | null) => path?.replace(`${ROOT}/`, "") ?? null;
   return {
     database: below(resolved.databasePath),
-    include: resolved.include,
+    include:
+      (config as { include?: unknown }).include === undefined
+        ? [...resolved.include, ...GO_ONLY_IN_RUST]
+        : resolved.include,
     exclude: [...resolved.excludeDirNames],
     excludeTracked: [...resolved.excludeTrackedDirNames],
     skipBundledFiles: resolved.skipBundledFiles,

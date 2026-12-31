@@ -8,6 +8,8 @@ search:
   keywords:
     [
       "languages",
+      "go",
+      "golang",
       "python",
       "vue",
       "svelte",
@@ -18,7 +20,7 @@ search:
     ]
 ---
 
-**Today:** TypeScript, JavaScript and CSS in full, the imports of Vue, Svelte, Astro and MDX files, and a text search in every text file that Git doesn't ignore.
+**Today:** TypeScript, JavaScript, Vue, Go and CSS, the imports of Svelte, Astro and MDX files, and a text search in every text file that Git doesn't ignore.
 
 ## File type by file type
 
@@ -26,14 +28,16 @@ search:
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | TypeScript and JavaScript: `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` | Functions, classes, types, React components, tests, imports, exports, and who calls what   |
 | `.css`                                                                           | Variables, classes, keyframes and `@import`                                                |
-| `.vue` `.svelte` `.astro` `.mdx`                                                 | What the file imports. Not the template, and not what its scripts define                   |
+| `.vue`                                                                           | Its script like TypeScript, and which functions, variables and components its template uses |
+| `.go`                                                                            | Functions, methods, types, tests, imports, and who calls what. [More about Go](/guides/go) |
+| `.svelte` `.astro` `.mdx`                                                        | What the file imports. Not the template, and not what its scripts define                   |
 | `.md` `.mdc` `.json` `deno.jsonc` `.yaml` `.yml` `.sh`                           | The number of lines, and notes such as `TODO`                                              |
 | `.toml` `.prisma`, `Dockerfile`, `Makefile`, and files such as `.babelrc`        | The number of lines, and which packages from your `package.json` they name                 |
-| Everything else, for example Python, Go, Java or SCSS                            | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
+| Everything else, for example Python, Java or SCSS                                | Nothing in the index. [`codemap search`](/guides/search) still finds a text in these files |
 
 The text search reads your files as they are now, also new ones that you haven't added to Git. It leaves out files that Git ignores, binary files and files over 20 MB. In a folder without Git it doesn't read `.gitignore`, and leaves out only folders such as `node_modules` and `dist`.
 
-So for a project with a Vue frontend and Python services, Codemap answers for the `.ts` and `.js` files. It knows which components import them. It can't say which function a template calls, and it knows nothing about the Python code except its text.
+So for a project with a Vue frontend and Python services, Codemap answers for the `.ts`, `.js` and `.vue` files. It knows nothing about the Python code except its text. A Vue template in another language, such as Pug, isn't read.
 
 ## Projects of Deno
 
@@ -57,7 +61,7 @@ $ codemap impact History.undo --direction up --depth 1
 
 **Every use of a property.** `codemap impact InstanceWrapper.subtype` lists the lines that use the name `subtype`. Only where the code names the class or interface of the object does Codemap know that a line is about this property. Even `this.subtype` inside the class counts as a guess.
 
-It doesn't list the lines that build an object with `subtype: …`, nor the uses of a private `#name`. The answer names the search for both. It reads no uses in `.vue`, `.svelte`, `.astro` and `.mdx` files.
+It doesn't list the lines that build an object with `subtype: …`, nor the uses of a private `#name`. The answer names the search for both. It reads no uses in `.svelte`, `.astro` and `.mdx` files.
 
 **A call through a name that only the running program knows.** Codemap reads `api["save"]()` like `api.save()`. With `api[key]()`, it names the line for every function of `api`, as a place to look at. When it knows neither the key nor what `api` is, it can't warn you.
 

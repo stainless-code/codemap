@@ -153,12 +153,14 @@ impl Coverage {
         }
         let all = all.finish();
         codemap_db::set_meta(db, KEY, &js::stringify(&all.for_storage()))?;
-        if !resolver.languages.is_empty() {
+        if by_language.keys().any(|&language| language != SCRIPTS) {
             let by_language: BTreeMap<&str, ResolutionCoverage> = by_language
                 .into_iter()
                 .map(|(language, counter)| (language, counter.finish().for_storage()))
                 .collect();
             codemap_db::set_meta(db, BY_LANGUAGE, &js::stringify(&by_language))?;
+        } else {
+            codemap_db::remove_meta(db, BY_LANGUAGE)?;
         }
         Ok(all)
     }
