@@ -417,6 +417,8 @@ for (let done = 0; done < Number(count); done++) {
     for (const error of errors) {
       const [line, code] = error.split(" ");
       if (known.includes(`${line} ${code}`)) continue;
+      const missing = /^\d+ TS2307 Cannot find module '([^']+)'/.exec(error);
+      if (missing && isOwnPackage(missing[1]!)) continue;
       if (named.has(`${file}:${line}`)) continue;
       lost.push(`${file}:${error}`);
     }
