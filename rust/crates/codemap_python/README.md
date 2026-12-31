@@ -134,7 +134,7 @@ In mixed projects, without Python and with it, one run each:
 
 ## On by default
 
-A proposal, as of 31 December 2026. Python is behind the setting `previews.python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
+A proposal, as of 31 December 2026. Python is behind the setting `python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
 
 | The bar                                    | Measured                                                                                                                         | Holds             |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
