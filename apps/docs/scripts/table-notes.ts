@@ -233,6 +233,10 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       test_files: {
         holds: "A view: files with tests, and all others in a test folder.",
       },
+      test_data_files: {
+        holds:
+          "A view: files that a test reads as data, such as those in `fixtures/`.",
+      },
       coverage: {
         holds:
           "Coverage of functions, after [`codemap ingest-coverage`](/reference/cli#ingest-coverage).",
