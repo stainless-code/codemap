@@ -281,6 +281,11 @@ interface StillCalled {
   name: string;
   file_path: string;
   places: Place[];
+  /**
+   * A class outside of the project that its own class inherits from. The calls lead
+   * there if it has a method of that name.
+   */
+  unless_inherited_from: string | null;
 }
 
 /** A line of a file, written `src/save.ts:3`. */

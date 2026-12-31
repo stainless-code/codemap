@@ -112,3 +112,33 @@ fn a_function_that_its_own_file_still_calls_is_named() {
     }
     assert!(!text.contains("`Box.stays`"), "{text}");
 }
+
+/// Taking away an override is everyday work, and the call then runs the method of the
+/// library.
+#[test]
+fn a_method_that_a_library_may_have_too_is_not_missed() {
+    let files = |save: &str, attribute: &str| {
+        let own = format!("{save}    def run(self):\n        self.save()\n");
+        format!(
+            "from outside import Base\n\n\nclass Above(Base):\n{own}\n\nclass Below(Above):\n    x = 1\n{own}\n\nclass Plain(object):\n{own}\n\nclass Any:\n    def __getattr__(self, name):\n        return print\n\n{own}\n\nclass Given:\n    def __init__(self, save):\n{attribute}\n{own}"
+        )
+    };
+    let save = "    def save(self):\n        return 1\n\n";
+    let attribute = "        self.save = save\n";
+    let project = Project::new(&[
+        (".codemap/config.json", "{ \"python\": true }"),
+        ("mail.py", &files(save, attribute)),
+    ]);
+    project.write(&[("mail.py", &files("", attribute))]);
+    let text = project.codemap(&["changes", "--base", "HEAD"]).out;
+    let lines: Vec<&str> = text.split('\n').filter(|line| line.contains("still called")).collect();
+    assert_eq!(
+        lines,
+        [
+            "- `Above.save` is removed, but still called in `mail.py:6`, unless `Base` has it",
+            "- `Below.save` is removed, but still called in `mail.py:12`, unless `Base` has it",
+            "- `Plain.save` is removed, but still called in `mail.py:17`",
+        ],
+        "{text}"
+    );
+}

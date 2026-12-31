@@ -196,7 +196,9 @@ fn describe_exports(facts: &ChangeFacts) -> String {
                 .map(|place| format!("{}:{}", place.file_path, place.line_start))
                 .collect();
             let places = first_of(&places, LISTED);
-            format!("{} is removed, but still called in {places}", code(&gone.name))
+            let unless = gone.unless_inherited_from.as_ref();
+            let unless = unless.map_or_default(|base| format!(", unless {} has it", code(base)));
+            format!("{} is removed, but still called in {places}{unless}", code(&gone.name))
         })
         .collect();
     let still_imported: Vec<String> = facts
