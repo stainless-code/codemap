@@ -938,7 +938,7 @@ interface ImpactTarget {
 
 type NodeKind = "symbol" | "file" | "package";
 
-type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member";
+type PropertyKind = "property" | "getter" | "setter" | "getter and setter" | "enum_member" | "type_member";
 
 type Directions = "up" | "down" | "both";
 
@@ -998,6 +998,7 @@ interface ImpactSummary {
 type ImpactEnd = "depth" | "limit" | "callers_may_be_missing" | "not_everything_checked" | "exhausted";
 
 interface PossibleCalls {
+  /** Functions. */
   total: number;
   /** Those that may call the target itself. */
   direct: number;
@@ -1011,6 +1012,8 @@ interface PossibleCallPlace {
   callee_name: string;
   file_path: string;
   line_start: number;
+  /** Other lines of the same function that may call it, too. */
+  more_lines?: number[];
   calls: number;
   may_call: string[];
 }
