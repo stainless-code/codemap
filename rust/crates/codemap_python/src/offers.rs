@@ -1,7 +1,10 @@
 //! What a module offers under each name, once it is loaded.
 
+use std::ops::Range;
+
 use indexmap::IndexMap;
-use ruff_python_ast::{Expr, ExprList, ExprTuple, Stmt};
+use ruff_python_ast::visitor::Visitor;
+use ruff_python_ast::{Expr, ExprList, ExprTuple, Stmt, StringLiteral};
 use ruff_text_size::{Ranged, TextSize};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
@@ -160,6 +163,11 @@ pub(crate) struct Listed<'a> {
 /// module has no such list.
 pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
     let mut listed: Option<Listed> = None;
+    add_listed(body, &mut listed);
+    listed
+}
+
+fn add_listed<'a>(body: &'a [Stmt], listed: &mut Option<Listed<'a>>) {
     for statement in body {
         let values = match statement {
             Stmt::Assign(assign) if assign.targets.iter().any(is_all) => {
@@ -181,6 +189,17 @@ pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
                 }
                 _ => continue,
             },
+            // `if HAS_AUDIO: __all__ += ["play"]`
+            Stmt::If(one) => {
+                add_listed(&one.body, listed);
+                one.elif_else_clauses.iter().for_each(|other| add_listed(&other.body, listed));
+                continue;
+            }
+            Stmt::Try(one) => {
+                add_listed(&one.body, listed);
+                add_listed(&one.orelse, listed);
+                continue;
+            }
             _ => continue,
         };
         let listed = listed.get_or_insert_with(|| Listed { names: Vec::new(), is_complete: true });
@@ -188,7 +207,34 @@ pub(crate) fn listed_names(body: &[Stmt]) -> Option<Listed<'_>> {
             listed.is_complete &= add_texts(value, &mut listed.names);
         }
     }
-    listed
+}
+
+/// Where these texts stand, without their quotes.
+pub(crate) fn listed_places(body: &[Stmt]) -> Option<Vec<Range<usize>>> {
+    struct Texts(Vec<Range<usize>>);
+    impl<'a> Visitor<'a> for Texts {
+        fn visit_string_literal(&mut self, text: &'a StringLiteral) {
+            self.0.push(crate::uses::range(text.content_range()));
+        }
+    }
+    let mut texts = Texts(Vec::new());
+    let mut has_list = false;
+    for statement in body {
+        let is_list = match statement {
+            Stmt::Assign(assign) => assign.targets.iter().any(is_all),
+            Stmt::AnnAssign(assign) => is_all(&assign.target),
+            Stmt::AugAssign(assign) => is_all(&assign.target),
+            Stmt::Expr(line) => line.value.as_call_expr().is_some_and(|call| {
+                call.func.as_attribute_expr().is_some_and(|it| is_all(&it.value))
+            }),
+            _ => false,
+        };
+        if is_list {
+            has_list = true;
+            texts.visit_stmt(statement);
+        }
+    }
+    has_list.then_some(texts.0)
 }
 
 fn is_all(target: &Expr) -> bool {

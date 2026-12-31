@@ -1,0 +1,23 @@
+{
+  "kind": "structure",
+  "question": "Which methods does the trait `Sink` in crates/searcher/src/sink.rs declare?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'method' AND s.parent_name = 'Sink' AND s.file_path = 'crates/searcher/src/sink.rs'"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/searcher/src/sink.rs#Sink.begin",
+    "crates/searcher/src/sink.rs#Sink.binary_data",
+    "crates/searcher/src/sink.rs#Sink.context",
+    "crates/searcher/src/sink.rs#Sink.context_break",
+    "crates/searcher/src/sink.rs#Sink.finish",
+    "crates/searcher/src/sink.rs#Sink.matched"
+  ],
+  "found": "syn 3.0.14"
+}

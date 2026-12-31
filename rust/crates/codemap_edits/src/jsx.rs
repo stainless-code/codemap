@@ -14,7 +14,7 @@ pub(crate) enum Way {
     Classic,
     /// The compiler brings the import itself.
     Automatic,
-    /// It stays JSX, for a build that decides.
+    /// It stays JSX, or nobody says anything: the build decides.
     Kept,
 }
 
@@ -48,8 +48,8 @@ impl Calls {
         } else {
             match options.mode.as_deref() {
                 Some("react-jsx" | "react-jsxdev") => Way::Automatic,
-                Some("preserve") => Way::Kept,
-                _ => Way::Classic,
+                Some("preserve") | None => Way::Kept,
+                Some(_) => Way::Classic,
             }
         };
         let namespace = options.namespace.as_deref().unwrap_or(REACT);

@@ -96,7 +96,7 @@ pub(super) fn find_manifests(
                     open.push(path);
                 }
             } else if !kind.is_symlink()
-                && (is_manifest(name) || project.python && codemap_text::is_python_manifest(name))
+                && (is_manifest(name) || project.python && codemap_text::is_python_manifest(&path))
             {
                 paths.push(path);
             }

@@ -1,0 +1,35 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `tokens` (crates/codemap_answers/src/sql.rs)? Many variables have this name.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "tokens",
+      "--in",
+      "crates/codemap_answers/src/sql.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_answers/src/errors.rs#asks_for_stored_rows",
+    "crates/codemap_answers/src/sql.rs#check",
+    "crates/codemap_answers/src/sql.rs#first_keyword",
+    "crates/codemap_answers/src/sql.rs#sources",
+    "crates/codemap_plan/src/name_checks.rs#are_names_compared_exactly",
+    "crates/codemap_query/src/notices/member_calls.rs#asked_names",
+    "crates/codemap_query/src/notices/missing.rs#lines_in",
+    "crates/codemap_query/src/notices/unfollowed.rs#find",
+    "crates/codemap_query/src/tables/views.rs#has_path",
+    "crates/codemap_recipes/src/recipe.rs#check_sql"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

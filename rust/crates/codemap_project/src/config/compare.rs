@@ -28,6 +28,7 @@ impl UserConfig {
             ("skipBundledFiles", old.skip_bundled_files == new.skip_bundled_files),
             ("python", old.previews.python == new.previews.python),
             ("go", old.previews.go == new.previews.go),
+            ("rust", old.previews.rust == new.previews.rust),
             ("tsconfigPath", before.tsconfig_path == self.tsconfig_path),
             ("clones", old.clones == new.clones),
             ("churn", old.churn == new.churn),

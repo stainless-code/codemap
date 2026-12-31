@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -422,7 +422,7 @@ CREATE TABLE IF NOT EXISTS files (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       target_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
-      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function')),
+      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function','struct','enum','union','variant','trait','type','const','static','module','macro')),
       name TEXT NOT NULL,
       line INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
@@ -906,15 +906,19 @@ built_in(path) AS (
         OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
         OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
         OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
+        OR '/' || path GLOB '*/tests/*data/*' OR '/' || path GLOB '*/test/*data/*'
     ),
     in_tests(path) AS (
       SELECT path FROM files
-      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+      WHERE language = 'python' AND language IN ('python','go','rust')
+        AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
     ),
     in_use(path) AS (
       SELECT path FROM in_tests t
       WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
-        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        -- A test tool can look for other names, but data looks like tests too.
+        OR replace(path, rtrim(path, replace(path, '/', '')), '') GLOB '*test*'
+          AND EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
         OR EXISTS (
           SELECT 1 FROM dependencies d
           WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
@@ -1014,6 +1018,11 @@ built_in(path) AS (
     -- longer than most queries.
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
+
+    -- Files of Python whose unused imports may stay, as the settings of a linter say
+    -- it. Filled like `uncertain_uses`.
+    CREATE VIEW IF NOT EXISTS kept_import_files AS
+    SELECT '' AS path, '' AS said_in WHERE 0;
 
     -- The names in files such as .env.example. Empty here, for the same reason.
     CREATE VIEW IF NOT EXISTS env_file_variables AS

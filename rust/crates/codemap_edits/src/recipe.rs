@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use codemap_answers::{Rows, errors, sql};
-use codemap_modules::{Modules, Planned, Tsconfig};
+use codemap_modules::{Modules, Planned, PythonModules, Tsconfig, folders_on_search_path};
 use codemap_project::{Config, config, find_files, paths};
 use indexmap::IndexMap;
 use rusqlite::Connection;
@@ -20,7 +20,9 @@ use crate::commit::check_is_clean;
 use crate::imports::{self, Fill, For};
 use crate::migrate::Migration;
 use crate::rename::skipped::Unseen;
-use crate::rename::{Project, RECIPE as RENAME, Rename, Renamed};
+use crate::rename::{
+    Project, PythonRename, RECIPE as RENAME, Rename, Renamed, is_for_python, said,
+};
 use crate::replacement::{RECIPE as REPLACED, Replaced, Replacement, module_in};
 use crate::rows::{Row, text};
 use crate::target::Root;
@@ -280,6 +282,13 @@ impl<'a> LazyProject<'a> {
     ) -> Result<(Vec<Row>, Vec<Place>), Problem> {
         let mut values = with_project_paths(self.config, values)?;
         let rename = Rename::of(&values);
+        match self.rename_in_python(db, &rename) {
+            Ok(None) => {}
+            Ok(Some(Renamed { rows, skipped })) => return Ok((rows, skipped)),
+            // Nothing has the old name after the first pass.
+            Err(Problem::Refused(_)) if is_repeat => return Ok((Vec::new(), Vec::new())),
+            Err(problem) => return Err(problem),
+        }
         for (value, name) in values.iter_mut().zip(rename.name_values()) {
             *value = name;
         }
@@ -297,6 +306,30 @@ impl<'a> LazyProject<'a> {
             }
             Err(problem) => Err(problem),
         }
+    }
+}
+
+impl LazyProject<'_> {
+    /// Nothing if the symbol isn't one of Python.
+    fn rename_in_python(
+        &self,
+        db: &Connection,
+        rename: &Rename,
+    ) -> Result<Option<Renamed>, Problem> {
+        let ask = Ask::new(db);
+        if !is_for_python(&ask, rename) {
+            ask.finish()?;
+            return Ok(None);
+        }
+        let root = &self.config.root;
+        let manifests = codemap_index::python_manifests(self.config);
+        let modules = PythonModules::new(root, &manifests);
+        modules.add_folders(folders_on_search_path(db)?);
+        let renamed =
+            PythonRename { ask: &ask, root, modules: &modules, manifests: &manifests, rename }
+                .run();
+        ask.finish()?;
+        renamed.map(Some).map_err(|reason| Problem::Refused(said(&reason)))
     }
 }
 
@@ -328,7 +361,15 @@ pub fn rename_refusal(
     config: &Config,
     values: &[Value],
 ) -> Result<Option<String>, Problem> {
-    LazyProject::new(config).open(db).refusal(&Rename::of(values))
+    let rename = Rename::of(values);
+    let ask = Ask::new(db);
+    let is_for_python = is_for_python(&ask, &rename);
+    ask.finish()?;
+    if is_for_python {
+        let reason = "it is a symbol of Python, which these rows don't know. `codemap rename` with --dry-run says what it would change.";
+        return Ok(Some(said(reason)));
+    }
+    LazyProject::new(config).open(db).refusal(&rename)
 }
 
 pub(crate) fn modules_of(config: &Config) -> Modules {
