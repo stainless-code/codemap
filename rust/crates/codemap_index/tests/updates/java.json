@@ -27,5 +27,41 @@
   "package.json": [
     "{\"name\":\"x\"}",
     "{\"name\":\"x\",\"main\":\"web/use.ts\"}"
+  ],
+  "core/src/main/java/shop/Order.java": [
+    "package shop;\npublic class Order extends Base implements Priced {\n  Item first;\n  public static class Line { int count; Item item() { return null; } }\n  Item first() { return first; }\n  void add(Item one) { first().price(); }\n  void add(int one) { add(first); this.item().price(); }\n}\n",
+    "package shop;\npublic class Order {\n  public static class Line extends Item { Line() { super(null); } }\n  Order first() { return this; }\n  void add(Item one) { new Line(); }\n}\nclass Second { static Item first; }\n",
+    "package shop.other;\npublic class Order extends Base { void add(Object one) {} }\n",
+    "package shop;\ninterface Unrelated {}\n"
+  ],
+  "core/src/main/java/shop/Base.java": [
+    "package shop;\nclass Base {\n  static class Item { int price() { return 1; } }\n  Item item() { return new Item(); }\n}\n",
+    "package shop;\nclass Base { shop.Item item() { return null; } void add(Object one) {} }\n",
+    "package shop;\ninterface Base extends Priced { class Priced {} }\n"
+  ],
+  "core/src/main/java/shop/Item.java": [
+    "package shop;\npublic record Item(Order of) implements Priced { public int price() { return of().first().price(); } }\n",
+    "package shop;\nenum Item { ONE { int price() { return 2; } }; int price() { return ONE.price(); } }\n"
+  ],
+  "core/src/main/java/shop/Priced.java": [
+    "package shop;\npublic interface Priced { int price(); }\n",
+    "package shop;\npublic interface Priced {}\n"
+  ],
+  "core/src/test/java/shop/Order.java": [
+    "package shop;\nclass Order extends Base {}\n",
+    "package shop;\nclass OrderTest { @Priced Order order = new Order(); }\n"
+  ],
+  "web/src/main/java/web/Page.java": [
+    "package web;\nimport shop.Order;\nimport shop.Order.Line;\nclass Page {\n  Order order;\n  Line line = new Line();\n  Second second;\n  void show() { order.first().price(); order.add(1); line.item().price(); }\n}\n",
+    "package web;\nimport shop.*;\nimport other.*;\nclass Page extends Order {\n  Item item;\n  Second second;\n  void show() { add(null); first().price(); item.price(); Second.first.price(); }\n}\n",
+    "package web;\nimport static shop.Order.first;\nclass Page implements shop.Priced { Order order; void show() { first(); price(); } }\n",
+    "package web;\nimport shop.other.Order;\nclass Page extends Order { Line line; void show() { new Order() { void run() { add(line); } }; } }\n"
+  ],
+  "web/src/main/java/other/Item.java": [
+    "package other;\npublic class Item {}\n",
+    "package other;\npublic class Second {}\n"
+  ],
+  "core/src/main/java/shop/other/Order.java": [
+    "package shop.other;\npublic class Order { public class Line {} }\n"
   ]
 }

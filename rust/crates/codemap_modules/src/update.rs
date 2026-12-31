@@ -123,6 +123,14 @@ impl Modules {
 
     /// Resolves the imports of all other files that can lead elsewhere now.
     pub fn relink(&self, db: &Connection, moves: &Moves) -> rusqlite::Result<Relinked> {
+        let is_untouched = moves.read.is_empty()
+            && moves.removed.is_empty()
+            && moves.other_commit.is_none()
+            && !moves.have_files_moved()
+            && !moves.have_others_moved();
+        if is_untouched {
+            return Ok(Relinked::default());
+        }
         let languages = self.moved_languages(db, moves)?;
         let is_same_project = moves.other_commit.is_none() && languages.is_empty();
         if !moves.have_files_moved() && !moves.have_others_moved() && is_same_project {

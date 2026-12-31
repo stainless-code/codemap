@@ -4,6 +4,7 @@ use std::rc::Rc;
 use rusqlite::{Connection, Statement};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::java::JavaMember;
 use super::value_types::{TypeId, ValueTypes};
 use crate::index::{Index, is_global_augmentation};
 use crate::sql::Columns;
@@ -57,6 +58,26 @@ struct FileMembers {
     by_name: FxHashMap<(Name, u32), Vec<usize>>,
     members: FxHashMap<(u32, MemberName), Member>,
     typed: FxHashMap<i64, Typed>,
+    /// Of a file in Java, by the scope of the type: fields and all overloads.
+    java: FxHashMap<(u32, Name), Vec<JavaMember>>,
+    java_types: FxHashMap<u32, JavaType>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JavaType {
+    Class,
+    Interface,
+    /// They have a base that nobody writes.
+    Enum,
+    Record,
+}
+
+/// What a type of Java extends and implements.
+pub(super) struct JavaBases {
+    pub(super) known: Vec<Owner>,
+    /// Of a library.
+    pub(super) has_outside: bool,
+    pub(super) is_class_outside: bool,
 }
 
 /// One `extends` or `implements`.
@@ -254,6 +275,35 @@ impl<'a> ClassMembers<'a> {
         Ok(None)
     }
 
+    pub(super) fn java_members(
+        &mut self,
+        owner: Owner,
+        name: Name,
+    ) -> rusqlite::Result<Vec<JavaMember>> {
+        Ok(self.load(owner.file)?.java.get(&(owner.scope, name)).cloned().unwrap_or_default())
+    }
+
+    pub(super) fn is_record(&mut self, owner: Owner) -> rusqlite::Result<bool> {
+        Ok(self.load(owner.file)?.java_types.get(&owner.scope) == Some(&JavaType::Record))
+    }
+
+    pub(super) fn is_interface(&mut self, owner: Owner) -> rusqlite::Result<bool> {
+        Ok(self.load(owner.file)?.java_types.get(&owner.scope) == Some(&JavaType::Interface))
+    }
+
+    pub(super) fn java_bases(&mut self, owner: Owner) -> rusqlite::Result<JavaBases> {
+        let typ = self.load(owner.file)?.java_types.get(&owner.scope).copied();
+        let written = self.heritage_of(owner)?;
+        let known: Vec<_> = written.iter().filter_map(|row| row.base).collect();
+        let is_hidden = matches!(typ, Some(JavaType::Enum | JavaType::Record));
+        Ok(JavaBases {
+            has_outside: is_hidden || known.len() < written.len(),
+            is_class_outside: typ == Some(JavaType::Class)
+                && written.iter().any(|row| row.is_extends && row.base.is_none()),
+            known,
+        })
+    }
+
     fn heritage_of(&mut self, owner: Owner) -> rusqlite::Result<Rc<[Heritage]>> {
         if !self.heritage.contains_key(&owner.file) {
             let mut of_file: FxHashMap<u32, Vec<Heritage>> = FxHashMap::default();
@@ -284,6 +334,7 @@ impl<'a> ClassMembers<'a> {
         if let Some(known) = self.files.get(&file) {
             return Ok(Rc::clone(known));
         }
+        let is_java = self.index.java.has(file);
         let mut members = FileMembers::default();
         let mut rows = self.symbols.query([self.texts.path(file)])?;
         while let Some(row) = rows.next()? {
@@ -301,6 +352,17 @@ impl<'a> ClassMembers<'a> {
             }
             let Some(class_scope) = row.get(5)? else { continue };
             let name = self.texts.name(name_text);
+            let java_type = match kind {
+                "class" => Some(JavaType::Class),
+                "interface" => Some(JavaType::Interface),
+                "enum" => Some(JavaType::Enum),
+                "record" => Some(JavaType::Record),
+                _ => None,
+            };
+            if let Some(typ) = java_type.filter(|_| is_java) {
+                members.java_types.insert(class_scope, typ);
+                continue;
+            }
             if matches!(kind, "class" | "interface") {
                 members.add_owner(OwnerSymbol {
                     owner: Owner { file, scope: class_scope },
@@ -310,6 +372,11 @@ impl<'a> ClassMembers<'a> {
                     is_interface: kind == "interface",
                     is_global: is_global_augmentation(row.text(6)?),
                 });
+                continue;
+            }
+            if is_java {
+                let member = JavaMember::new(id, kind == "method", row.text(6)?);
+                members.java.entry((class_scope, name)).or_default().push(member);
                 continue;
             }
             let member_name = MemberName {

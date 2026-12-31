@@ -195,14 +195,14 @@ const LESSONS: &[Lesson] = &[
         ("google/cloud/own.py", "x = 1\n"),
         ("a.py", "from google.cloud import bigquery\nfrom google.cloud import own\n"),
     ], asks: &[(IMPORTS, &["a.py google.cloud -> ?", "a.py google.cloud.own -> google/cloud/own.py"])] },
-    // 12 and 22 need the type of a parameter. The call stays open, and `impact` names it.
+    // 12 and 22 need the type of a parameter.
     Lesson { number: 12, files: &[
         ("models.py", "class Thing:\n    def visible(self): pass\n"),
         ("a.py", "from models import Thing as ThingModel\ndef f(row: ThingModel):\n    row.visible()\n"),
-    ], asks: &[(CALLS, &["f row.visible -> ?"])] },
+    ], asks: &[(CALLS, &["f row.visible -> models.py Thing.visible"])] },
     Lesson { number: 22, files: &[
         ("a.py", "class Base:\n    def step(self): ...\nclass A(Base):\n    def step(self): ...\ndef run(s: Base):\n    s.step()\n"),
-    ], asks: &[(CALLS, &["run s.step -> ?"])] },
+    ], asks: &[(CALLS, &["run s.step -> a.py Base.step"])] },
     Lesson { number: 33, files: &[
         ("tool.py", "print(1)\n"),
         ("lost.py", "def lost(): pass\n"), ("near.py", ""),

@@ -56,6 +56,7 @@ impl<'a> Walk<'a> {
             scope: (!is_local).then_some(self.innermost().scope),
             receiver: None,
             callee,
+            is_constructor: false,
             is_fixture: false,
         });
     }

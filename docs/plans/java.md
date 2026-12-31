@@ -1,6 +1,6 @@
 # Java, level 2
 
-> **Status:** planned on 31 December 2026. Level 1 is built ([README](../../rust/crates/codemap_structure/README.md)), the questions with their answers are written, and no line that follows a name.
+> **Status:** steps 1 and 2 are built, and the outside check of step 5 has begun, all on 31 December 2026. What it does and how right it is stands in the [README](../../rust/crates/codemap_structure/README.md#links). Open: the types of arguments (3), and unused code (4).
 
 Follow imports and names in Java files, so that `impact`, `affected`, importers, base types and unused code work as they do for TypeScript. From the text alone: no Gradle, no Maven, no compiler, no class files.
 

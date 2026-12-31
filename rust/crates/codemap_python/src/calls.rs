@@ -57,6 +57,7 @@ impl<'a> Walk<'a> {
                 is_method: false,
                 scope: Some(0),
                 receiver: None,
+                is_constructor: false,
                 is_fixture: false,
             });
             return;
@@ -74,6 +75,8 @@ impl<'a> Walk<'a> {
             Search::From(scope) => Some(scope),
             Search::Variable => None,
         };
+        let way = self.way_to_object(called);
+        let (receiver, scope) = way.map_or((None, scope), |(way, from)| (Some(way), Some(from)));
         let around = self.innermost();
         let call = Call {
             caller: around.symbol,
@@ -86,7 +89,8 @@ impl<'a> Walk<'a> {
             is_method: called.is_attribute_expr(),
             scope,
             callee,
-            receiver: None,
+            receiver,
+            is_constructor: false,
             is_fixture: false,
         };
         self.facts.calls.push(call);

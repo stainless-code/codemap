@@ -4,11 +4,13 @@
 
 mod copied;
 mod rows;
+mod way;
 
 use std::borrow::Cow;
 use std::ops::Range;
 
 pub use copied::TokenList;
+pub use way::{Way, method_step};
 
 use codemap_text::{CloneTokens, Lines, Marker, Position, Tags, js};
 
@@ -186,6 +188,8 @@ pub struct Decorator<'a> {
 #[derive(Debug)]
 pub struct Base<'a> {
     pub class: usize,
+    /// `extends` or `implements`
+    pub relation: &'static str,
     /// `Model` of `models.Model`
     pub name: &'a str,
     pub qualified: Option<&'a str>,
@@ -230,6 +234,8 @@ pub struct Call<'a> {
     /// What is known about the object, in the words of the language. See
     /// `codemap_go/src/values.rs`.
     pub receiver: Option<String>,
+    /// `new Store()`. In Python and Go, it looks like any other call.
+    pub is_constructor: bool,
     /// pytest makes the call, for a parameter with the name of a fixture.
     pub is_fixture: bool,
 }

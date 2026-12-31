@@ -6,7 +6,8 @@ use std::sync::Arc;
 use codemap_crates::Crates;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{
-    ExportGraph, GO, GoModules, Language, Modules, PYTHON, PythonModules, RUST, RustModules,
+    ExportGraph, GO, GoModules, JavaModules, Language, Modules, PYTHON, PythonModules, RUST,
+    RustModules,
 };
 use codemap_names::{RustBefore, link_rust};
 use codemap_project::Config;
@@ -21,6 +22,7 @@ pub(crate) struct Projects {
     pub(crate) python: Option<Arc<PythonProject>>,
     pub(crate) go: Option<Arc<GoProject>>,
     pub(crate) rust: Option<Arc<RustModules>>,
+    java: Option<Arc<JavaModules>>,
 }
 
 impl Projects {
@@ -40,7 +42,8 @@ impl Projects {
         });
         let rust =
             config.previews.rust.then(|| Arc::new(RustModules::new(root, &manifests(&RUST))));
-        Self { python, go, rust }
+        let java = config.previews.more.then(Arc::default);
+        Self { python, go, rust, java }
     }
 
     /// Once the imports are resolved.
@@ -75,6 +78,9 @@ impl Projects {
         }
         if let Some(rust) = &self.rust {
             modules = modules.with_language(Arc::clone(rust) as _);
+        }
+        if let Some(java) = &self.java {
+            modules = modules.with_language(Arc::clone(java) as _);
         }
         modules
     }

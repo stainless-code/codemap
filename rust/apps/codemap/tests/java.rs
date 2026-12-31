@@ -2,7 +2,6 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
-#[expect(dead_code, reason = "one promise needs the links between files")]
 mod mixed;
 #[expect(dead_code, reason = "other tests use the rest")]
 mod project;
@@ -97,41 +96,46 @@ fn only_what_stands_at_an_unreadable_part_may_be_wrong() {
     }
 }
 
+#[test]
+fn who_uses_a_file_or_a_method_is_known() {
+    let (_folder, root) = JAVA.project(true);
+    let ask = |question: &str| {
+        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
+        format!("{}{}", answer.out, answer.err)
+    };
+    let callers = ask("impact save --in app/Save.java");
+    assert!(
+        callers.contains("has 2 direct callers in 2 files, 1 of them a test file"),
+        "{callers}"
+    );
+    // One of the two methods `load` runs, and nobody knows which one.
+    assert!(ask("impact load --in app/Save.java").contains("5 save: return load(x);"));
+    assert!(ask("affected app/Save.java").contains("app/SaveTest.java\t(depth 1)"));
+    let way = ask("trace --from saves --to load");
+    assert!(way.contains("\"callee_name\": \"load\""), "{way}");
+    let importers = ask("query --json --recipe importers-of-file --params target=app/Save.java");
+    assert!(importers.contains("app/Store.java") && importers.contains("app/SaveTest.java"));
+}
+
 /// An empty list would look like good news.
 #[test]
-fn what_needs_links_says_that_nobody_follows_them() {
+fn lists_of_unused_things_say_that_they_leave_java_out() {
     let (_folder, root) = JAVA.project(true);
-    for question in [
-        "impact save --in app/Save.java",
-        "affected app/Save.java",
-        "explore Store --in app/Store.java",
-        "trace --from saves --to onlyJava",
-        "query --recipe importers-of-file --params target=app/Save.java",
-        "query --recipe type-descendants --params symbol_name=Base",
+    for recipe in [
+        "exported-functions-without-callers",
+        "unimported-exports",
+        "unreached-files",
+        "unused-imports",
     ] {
-        let answer = codemap(&root, &question.split(' ').collect::<Vec<_>>());
-        let said = format!("{}{}", answer.out, answer.err);
-        let is_said = ["doesn't follow", "only follows imports in TypeScript and JavaScript"];
-        assert!(is_said.iter().any(|words| said.contains(words)), "{question}: {said}");
-    }
-    // Neither do the lists of unused things, whatever they are asked for.
-    for recipe in ["exported-functions-without-callers", "unimported-exports", "unreached-files"] {
-        let params = ["--params", "include_uncertain=1"];
-        let question = [&["query", "--json", "--recipe", recipe][..], &params].concat();
-        let answer = codemap(&root, &question);
+        let answer = codemap(&root, &["query", "--json", "--recipe", recipe]);
+        assert!(answer.err.contains("This list leaves out 4 Java files."), "{}", answer.err);
         assert!(!answer.out.contains(".java"), "{recipe}: {}", answer.out);
     }
 }
 
-/// The same name in another class is another method, so nobody knows which one is meant.
 #[test]
-fn calls_by_name_are_never_links() {
-    let (_folder, root) = JAVA.project(true);
-    let sql = "SELECT count(*) AS n FROM calls
-               WHERE file_path LIKE '%.java' AND callee_symbol_id IS NOT NULL";
-    assert_eq!(codemap(&root, &["query", "--json", sql]).out, "[{\"n\":0}]\n");
-    let answer = codemap(&root, &["impact", "save", "--in", "app/Save.java"]).out;
-    assert!(answer.contains("Only the name fits, may call something else:"), "{answer}");
+fn recipes_for_scripts_say_so() {
+    JAVA.assert_that_recipes_for_scripts_say_so();
 }
 
 #[test]

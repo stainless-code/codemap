@@ -6,12 +6,12 @@ use rustc_hash::FxHashSet;
 use super::class_members::{ClassMembers, Member, MemberName, Owner, Typed};
 use super::keys::KNOWN_KEY;
 use super::value_types::{Root, Span, Step, TypeId, ValueType};
-use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol};
+use crate::index::{Binding, Index, Kind, Need, Site, Space, Symbol, Thing};
 use crate::texts::{File, Name, Texts};
 
 /// Finds the object that a method is called on, and the method.
 pub(super) struct Receivers<'a> {
-    index: &'a Index,
+    pub(super) index: &'a Index,
     pub(super) members: ClassMembers<'a>,
     known_key: Statement<'a>,
     being_followed: FxHashSet<i64>,
@@ -38,39 +38,78 @@ pub(super) struct Target {
     pub(super) receiver: Option<i64>,
 }
 
+/// What a name stands for. Each language finds that in its own way, and from there on
+/// the walk is the same.
+pub(super) enum Meaning<'a> {
+    Symbol(&'a Symbol),
+    Module(File),
+}
+
+impl<'a> Meaning<'a> {
+    pub(super) const fn of(thing: Thing<'a>) -> Option<Self> {
+        match thing {
+            Thing::Symbol(symbol) => Some(Self::Symbol(symbol)),
+            Thing::Module(module) => Some(Self::Module(module)),
+            Thing::Outside(..) | Thing::Missing => None,
+        }
+    }
+}
+
 #[derive(Clone)]
-struct Object {
-    kind: ObjectKind,
+pub(super) struct Object {
+    pub(super) kind: ObjectKind,
     /// Properties that are taken away, as in `Omit<T, "name">`.
     without: Vec<Name>,
 }
 
 #[derive(Clone)]
-enum ObjectKind {
+pub(super) enum ObjectKind {
     Instance(Class),
     Class(Class),
-    Function { symbol: Typed, this: Option<Rc<Object>> },
-    Literal { properties: Span, place: Rc<Place> },
+    Function {
+        symbol: Typed,
+        this: Option<Rc<Object>>,
+    },
+    Literal {
+        properties: Span,
+        place: Rc<Place>,
+    },
     Module(File),
     Promise(Rc<Object>),
+    /// Of a library. A plain one gives nothing back that belongs to the project.
+    Outside {
+        is_plain: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
-struct Class {
-    owner: Owner,
+pub(super) struct Class {
+    pub(super) owner: Owner,
     /// Missing for `this`, where only the scope is known.
-    id: Option<i64>,
+    pub(super) id: Option<i64>,
     /// `super`
-    only_inherited: bool,
+    pub(super) only_inherited: bool,
 }
 
 /// Where a type was written, and what `this` and the first argument are there.
 #[derive(Clone)]
-struct Place {
-    file: File,
-    scope: Option<u32>,
+pub(super) struct Place {
+    pub(super) file: File,
+    pub(super) scope: Option<u32>,
     this: Option<Rc<Object>>,
     argument: Option<(TypeId, Rc<Self>)>,
+}
+
+impl Object {
+    /// Whether both are objects of the same class.
+    pub(super) const fn is_same_as(&self, other: &Self) -> bool {
+        match (&self.kind, &other.kind) {
+            (ObjectKind::Instance(own), ObjectKind::Instance(other)) => {
+                matches!((own.id, other.id), (Some(own), Some(other)) if own == other)
+            }
+            _ => false,
+        }
+    }
 }
 
 impl From<ObjectKind> for Object {
@@ -79,7 +118,13 @@ impl From<ObjectKind> for Object {
     }
 }
 
-type Result<T> = rusqlite::Result<Option<T>>;
+impl Place {
+    pub(super) const fn in_scope(file: File, scope: u32) -> Self {
+        Self { file, scope: Some(scope), this: None, argument: None }
+    }
+}
+
+pub(super) type Result<T> = rusqlite::Result<Option<T>>;
 
 impl<'a> Receivers<'a> {
     pub(super) fn new(
@@ -159,12 +204,7 @@ impl<'a> Receivers<'a> {
         let place =
             |this| Rc::new(Place { file: call.file, scope: call.scope, this, argument: None });
         if let Some(json) = call.receiver_type {
-            let ClassMembers { value_types, texts, .. } = &mut self.members;
-            return match value_types.parse(json, texts) {
-                Ok(id) => self.evaluate(id, &place(None)),
-                // Nested deeper than any code that people write.
-                Err(_) => Ok(None),
-            };
+            return self.object_behind(json, Rc::unwrap_or_clone(place(None)));
         }
         let mut names = call.callee.split('.');
         names.next_back();
@@ -190,6 +230,15 @@ impl<'a> Receivers<'a> {
             object = self.property_of(&outer, name)?;
         }
         Ok(object)
+    }
+
+    pub(super) fn object_behind(&mut self, json: &str, place: Place) -> Result<Object> {
+        let ClassMembers { value_types, texts, .. } = &mut self.members;
+        match value_types.parse(json, texts) {
+            Ok(id) => self.evaluate(id, &Rc::new(place)),
+            // Nested deeper than any code that people write.
+            Err(_) => Ok(None),
+        }
     }
 
     fn evaluate(&mut self, id: TypeId, place: &Rc<Place>) -> Result<Object> {
@@ -243,16 +292,34 @@ impl<'a> Receivers<'a> {
     }
 
     fn variable(&mut self, name: Name, place: &Place) -> Result<Object> {
+        if self.index.java.has(place.file) {
+            return self.java_variable(name, place);
+        }
         if name == Name::THIS {
             return Ok(place.this.as_deref().cloned());
         }
-        if let Some(module) = self.imported_module(name, place) {
-            return Ok(Some(ObjectKind::Module(module).into()));
-        }
-        match self.declaration(name, place, Space::Value) {
-            Some(symbol) => self.value_of(symbol),
+        let meaning = self.meaning(name, place, Space::Value);
+        self.object_of(meaning.as_ref())
+    }
+
+    fn object_of(&mut self, meaning: Option<&Meaning>) -> Result<Object> {
+        match meaning {
+            Some(Meaning::Symbol(symbol)) => self.value_of(symbol),
+            Some(&Meaning::Module(module)) => Ok(Some(ObjectKind::Module(module).into())),
             None => Ok(None),
         }
+    }
+
+    fn meaning(&mut self, name: Name, place: &Place, space: Space) -> Option<Meaning<'a>> {
+        if self.index.python.has(place.file) {
+            return self.python_meaning(place.file, name, place.scope.unwrap_or_default());
+        }
+        if space == Space::Value
+            && let Some(module) = self.imported_module(name, place)
+        {
+            return Some(Meaning::Module(module));
+        }
+        self.declaration(name, place, space).map(Meaning::Symbol)
     }
 
     /// `import * as name`, or `import name = require("…")`.
@@ -269,6 +336,14 @@ impl<'a> Receivers<'a> {
     fn declaration(&mut self, name: Name, place: &Place, space: Space) -> Option<&'a Symbol> {
         self.members.reads.add_name(self.index, place.file, name);
         self.index.resolve(Site::new(place.file, name, place.scope, space)).symbol()
+    }
+
+    fn member_of_module(&mut self, module: File, name: Name) -> Option<Meaning<'a>> {
+        if self.index.python.has(module) {
+            self.members.reads.add(module);
+            return Meaning::of(self.index.offered(module, name)?);
+        }
+        self.export_of(module, name).map(Meaning::Symbol)
     }
 
     fn export_of(&mut self, module: File, name: Name) -> Option<&'a Symbol> {
@@ -316,7 +391,10 @@ impl<'a> Receivers<'a> {
     }
 
     fn instance_of(&mut self, type_name: Name, place: &Place) -> Result<Object> {
-        let Some(symbol) = self.declaration(type_name, place, Space::Type) else {
+        if self.index.java.has(place.file) {
+            return Ok(self.java_instance(type_name, place));
+        }
+        let Some(Meaning::Symbol(symbol)) = self.meaning(type_name, place, Space::Type) else {
             return Ok(None);
         };
         let &Symbol { id, file, name, scope, kind, .. } = symbol;
@@ -339,7 +417,7 @@ impl<'a> Receivers<'a> {
         symbol.value_type.map(|id| self.members.value_types.get(id))
     }
 
-    fn type_of(
+    pub(super) fn type_of(
         &mut self,
         symbol: Typed,
         this: Option<Rc<Object>>,
@@ -404,6 +482,10 @@ impl<'a> Receivers<'a> {
                     let argument = argument.map(|argument| (argument, Rc::clone(place)));
                     self.type_of(symbol, this, argument)
                 }
+                // `Store()` in Python.
+                ObjectKind::Class(class) if self.index.python.has(class.owner.file) => {
+                    Ok(Some(ObjectKind::Instance(class).into()))
+                }
                 _ => Ok(None),
             },
         }
@@ -431,6 +513,8 @@ impl<'a> Receivers<'a> {
             ObjectKind::Class(class) => (class, true),
             _ => return Ok(None),
         };
+        // In Python, a class and its objects have the same methods.
+        let is_static = is_static && !self.index.python.has(class.owner.file);
         let name = MemberName { name, is_private, is_static };
         if class.only_inherited {
             self.members.find_above(class.owner, name)
@@ -444,6 +528,12 @@ impl<'a> Receivers<'a> {
             return Ok(None);
         }
         match &object.kind {
+            &ObjectKind::Instance(class) | &ObjectKind::Class(class)
+                if self.index.java.has(class.owner.file) =>
+            {
+                self.java_property(class, name)
+            }
+            &ObjectKind::Outside { is_plain } => Ok(self.java_property_outside(is_plain, name)),
             &ObjectKind::Instance(class) | &ObjectKind::Class(class) => {
                 let without_mark = self.members.texts.name_text(name).strip_prefix('#');
                 let private_name = without_mark.map(ToOwned::to_owned);
@@ -463,10 +553,10 @@ impl<'a> Receivers<'a> {
                 }
                 self.type_of(member.typed, Some(this), None)
             }
-            &ObjectKind::Module(module) => match self.export_of(module, name) {
-                Some(symbol) => self.value_of(symbol),
-                None => Ok(None),
-            },
+            &ObjectKind::Module(module) => {
+                let meaning = self.member_of_module(module, name);
+                self.object_of(meaning.as_ref())
+            }
             ObjectKind::Literal { properties, place } => {
                 match self.members.value_types.property(*properties, name) {
                     Some(id) => self.evaluate(id, place),
@@ -490,10 +580,17 @@ impl<'a> Receivers<'a> {
         match object.kind {
             ObjectKind::Instance(_) | ObjectKind::Class(_) => {
                 let member = self.member_of(&object.kind, name, is_private)?;
+                let is_python = |file| self.index.python.has(file);
+                // There, a `run: Handler` holds a function that nobody knows.
+                let member =
+                    member.filter(|member| member.is_method || !is_python(member.typed.file));
                 Ok(member.map(|member| (member.typed.id, member.typed.file)))
             }
             ObjectKind::Module(module) => {
-                Ok(self.export_of(module, name).map(|symbol| (symbol.id, symbol.file)))
+                Ok(self.member_of_module(module, name).and_then(|meaning| match meaning {
+                    Meaning::Symbol(symbol) => Some((symbol.id, symbol.file)),
+                    Meaning::Module(_) => None,
+                }))
             }
             _ => Ok(match self.property_of(object, name)?.map(|value| value.kind) {
                 Some(ObjectKind::Function { symbol, .. }) => Some((symbol.id, symbol.file)),
@@ -540,7 +637,7 @@ impl<'a> Receivers<'a> {
 }
 
 impl Class {
-    fn new(owner: Owner, id: i64) -> Self {
+    pub(super) const fn new(owner: Owner, id: i64) -> Self {
         Self { owner, id: Some(id), only_inherited: false }
     }
 }

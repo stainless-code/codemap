@@ -3,6 +3,7 @@ mod fixtures;
 mod globals;
 mod go;
 mod imports;
+mod java;
 mod links;
 mod python;
 mod quoted;
@@ -22,6 +23,7 @@ use self::fixtures::Fixtures;
 use self::globals::Globals;
 pub(crate) use self::go::{Declared, Go, PackageId, What};
 pub(crate) use self::imports::{Import, Imports};
+pub(crate) use self::java::{Found, Java, TypeId};
 pub(crate) use self::links::Links;
 pub(crate) use self::python::{Python, Thing};
 use self::quoted::QuotedModules;
@@ -45,6 +47,7 @@ pub(crate) struct Index {
     pub(crate) links: Links,
     pub(crate) python: Python,
     pub(crate) go: Go,
+    pub(crate) java: Java,
     fixtures: Fixtures,
     quoted: QuotedModules,
     globals: Globals,
@@ -94,6 +97,7 @@ impl Index {
             links: Links::new(&loaded),
             python: Python::new(texts, &loaded),
             go: Go::new(db, texts, &loaded)?,
+            java: Java::new(db, texts, &loaded)?,
             fixtures: Fixtures::default(),
             quoted: QuotedModules::new(db, &loaded)?,
             globals: Globals::new(texts),
@@ -109,6 +113,7 @@ impl Index {
         self.links.read(db, texts, files)?;
         self.quoted.read(db, texts, files)?;
         self.go.read(db, texts, files)?;
+        self.java.read(db, texts, files)?;
         self.python.read(db, texts, files)?;
         if self.python.is_empty() { Ok(()) } else { self.fixtures.read(db, texts, files) }
     }

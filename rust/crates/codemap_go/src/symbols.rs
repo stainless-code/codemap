@@ -259,7 +259,8 @@ impl<'a> Walk<'a> {
         for member in members {
             if member.name.is_empty() {
                 if let Some(TypeName { name, qualified, args }) = self.type_name(&member.typ) {
-                    let base = Base { class: symbol, name, qualified, type_args: args };
+                    let relation = "extends";
+                    let base = Base { class: symbol, relation, name, qualified, type_args: args };
                     self.facts.bases.push(base);
                 }
                 continue;

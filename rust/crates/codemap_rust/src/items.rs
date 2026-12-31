@@ -428,7 +428,7 @@ impl<'a> Walk<'a> {
 
     fn base(&mut self, class: usize, path: &ast::Path) {
         if let Some((name, qualified, type_args)) = self.base_of(path) {
-            self.facts.bases.push(Base { class, name, qualified, type_args });
+            self.facts.bases.push(Base { class, relation: "extends", name, qualified, type_args });
         }
     }
 

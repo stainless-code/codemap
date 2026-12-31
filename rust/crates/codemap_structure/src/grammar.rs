@@ -14,6 +14,8 @@ pub(crate) enum Role {
     /// A symbol that needs no declarator.
     Field(&'static str),
     Declarator,
+    /// Of a type. Behind a [`Role::Creation`], that of a class without a name.
+    Body,
     Param,
     /// `String... names`
     RestParam,
@@ -36,6 +38,38 @@ pub(crate) enum Role {
     Jump,
     /// `a && b`, if its operator is one of [`Grammar::logic`].
     Operation,
+    /// `Store a = open(), b;` in a function.
+    Locals,
+    /// Any other variable that stands beside its type.
+    Local,
+    /// `{ … }`: what is declared in it ends with it.
+    Block,
+    /// `this` and `super`
+    Itself,
+    Cast,
+    /// `( … )` around a value
+    Brackets,
+    /// `list[0]`
+    Index,
+    /// `client.name`
+    Access,
+    /// `Client::send`
+    MethodReference,
+    /// `Client.class`
+    ClassLiteral,
+    Package,
+    Import,
+    /// With its `type_heritage.relation`.
+    Bases(&'static str),
+    TypeParam,
+    /// `List<String>`
+    GenericType,
+    /// `String[]`
+    ArrayType,
+    AnnotatedType,
+    /// `Map.Entry`
+    TypePath,
+    TypeName,
     Comment,
     Name,
     Text,
@@ -43,6 +77,20 @@ pub(crate) enum Role {
 }
 
 impl Role {
+    /// Whether the variables that are declared in it end with it.
+    pub(crate) const fn ends_locals(self) -> bool {
+        matches!(
+            self,
+            Self::Function(_)
+                | Self::Lambda
+                | Self::Block
+                | Self::Body
+                | Self::Loop
+                | Self::Catch
+                | Self::Switch
+        )
+    }
+
     pub(crate) const fn is_function(self) -> bool {
         matches!(self, Self::Function(_))
     }
@@ -56,6 +104,8 @@ pub(crate) struct Grammar {
     pub(crate) doc: &'static str,
     /// Others may use a symbol whose first words are these.
     pub(crate) is_public: fn(Head) -> bool,
+    /// The word for a type that nobody writes.
+    pub(crate) inferred: &'static str,
     /// `default` is the way that is left, so it isn't counted.
     pub(crate) default_case: &'static str,
 }
@@ -84,6 +134,11 @@ pub(crate) struct Numbered {
     pub(crate) right: u16,
     pub(crate) consequence: u16,
     pub(crate) alternative: u16,
+    pub(crate) value: u16,
+    pub(crate) field: u16,
+    pub(crate) array: u16,
+    pub(crate) element: u16,
+    pub(crate) dimensions: u16,
 }
 
 impl Numbered {
@@ -111,6 +166,11 @@ impl Numbered {
             right: field("right"),
             consequence: field("consequence"),
             alternative: field("alternative"),
+            value: field("value"),
+            field: field("field"),
+            array: field("array"),
+            element: field("element"),
+            dimensions: field("dimensions"),
             tree,
         }
     }

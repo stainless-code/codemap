@@ -35,7 +35,7 @@ const LANGUAGES: [Language; 4] = [
         name: "java",
         shown: "Java",
         endings: &["java"],
-        is_followed: false,
+        is_followed: true,
         is_moved: false,
     },
     Language {
