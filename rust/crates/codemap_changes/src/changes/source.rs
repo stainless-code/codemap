@@ -8,8 +8,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use codemap_js::outline;
-use codemap_text::js;
+use codemap_js::{Outline, outline};
+use codemap_text::{has_python_ending, js};
 use regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -84,7 +84,7 @@ impl Source {
 
     fn parsed(&self) -> &Parsed {
         self.parsed.get_or_init(|| {
-            let outline = outline(&self.text, &self.path);
+            let outline = outline_of(&self.text, &self.path);
             let code_lines = self.without_comments(&outline.comments);
             Parsed {
                 code_lines,
@@ -108,6 +108,16 @@ impl Source {
         code.push_str(&self.text[end..]);
         code.split('\n').map(|line| js::trim_end(line).to_owned()).collect()
     }
+}
+
+/// In Python, `__init__` is a method like the others.
+fn outline_of(text: &str, path: &str) -> Outline {
+    if !has_python_ending(path) {
+        return outline(text, path);
+    }
+    let codemap_python::Parts { comments, function_bodies, class_bodies, class_names } =
+        codemap_python::parts(text);
+    Outline { comments, function_bodies, class_bodies, class_names, constructors: Vec::new() }
 }
 
 /// Spaces instead of the comments, byte for byte.
