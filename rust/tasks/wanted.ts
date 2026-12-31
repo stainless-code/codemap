@@ -127,6 +127,9 @@ const fileOf = (row: Row): unknown =>
   row["child_file_path"] ??
   String(row["reference_id"] ?? "").split(" ")[0];
 
+const isInVue = (row: Row): boolean =>
+  /\.vue(?: |$)/.test(String(fileOf(row) || row["element_id"]));
+
 const newScopes = new Map<string, Row>();
 const inFileOf = (row: Row, scope: unknown) => `${fileOf(row)} ${scope}`;
 const isNewScope = (matches: (scope: Row) => boolean) => (row: Row) => {
@@ -873,6 +876,34 @@ export const WANTED: readonly Wanted[] = [
     columns: {
       "file_metrics.const_count": (_, __, row) => isReadNow(row),
       "file_metrics.export_count": (_, __, row) => isReadNow(row),
+    },
+  },
+  {
+    name: "Vue files have rows for everything in them",
+    added: Object.fromEntries(
+      [
+        "async_calls",
+        "bindings",
+        "calls",
+        "components",
+        "exports",
+        "file_metrics",
+        "function_params",
+        "jsx_attributes",
+        "jsx_elements",
+        "references",
+        "scopes",
+        "symbols",
+        "try_catch",
+        "type_heritage",
+        "type_members",
+      ].map((table) => [table, isInVue]),
+    ),
+    columns: {
+      "dynamic_imports.scope_local_id": (_, __, row) => isInVue(row),
+      // A broken import ends where the script does.
+      "imports.line_end": (_, __, row) => isInVue(row),
+      "runtime_markers.scope_local_id": (_, __, row) => isInVue(row),
     },
   },
   {

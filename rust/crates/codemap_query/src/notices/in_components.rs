@@ -45,7 +45,7 @@ pub(super) fn find(
         if count.lines == 1 { ("line", "has", "isn't") } else { ("lines", "have", "aren't") };
     let files = if count.files == 1 { "file" } else { "files" };
     Ok(Some(format!(
-        "{} {lines} in {} {files} {have} `{name}` too and {are} in this list, first {}:{}. Codemap reads only the imports of .vue, .svelte, .astro and .mdx files. `codemap search -w {name}` finds the rest.",
+        "{} {lines} in {} {files} {have} `{name}` too and {are} in this list, first {}:{}. Codemap reads only the imports of .svelte, .astro and .mdx files, and of a .vue file that it can't read as a whole. `codemap search -w {name}` finds the rest.",
         js::with_commas(count.lines),
         js::with_commas(count.files),
         first.file_path,

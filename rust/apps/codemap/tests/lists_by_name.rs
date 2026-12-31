@@ -12,7 +12,7 @@ fn a_list_by_name_says_what_component_files_have() {
     let (_folder, top) = project::make(true);
     let step: project::Step = serde_json::from_value(json!({ "write": {
         "src/store.ts": "export const store = { save() {} };\nstore.save();\n",
-        "src/A.vue": "<script setup>\nimport { store } from \"./store\";\nstore.save();\nstore.saveAll();\n</script>\n<template>\n  <a @click=\"store.save?.()\" />\n</template>\n",
+        "src/A.vue": "<script setup>\nimport { store } from \"./store\";\nstore.save();\nstore.saveAll();\n</script>\n<template lang=\"pug\">\n  <a @click=\"store.save?.()\" />\n</template>\n",
         "docs/B.svelte": "<script>\n  import { store } from \"../src/store\";\n  store\n    .save ();\n</script>\n",
     }}))
     .unwrap();

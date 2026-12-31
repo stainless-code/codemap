@@ -163,7 +163,7 @@ fn what_nobody_can_follow_is_refused() {
         ("b.py", "def run():\n    return 2\n"),
         (
             "conftest.py",
-            "import pytest\n\n\n@pytest.fixture()\ndef db():\n    return 1\n\n\ndef pytest_configure():\n    pass\n",
+            "import pytest\n\n\n@pytest.fixture(name=\"db\")\ndef db():\n    return 1\n\n\ndef pytest_configure():\n    pass\n",
         ),
         ("main.py", "print(1)\n"),
         ("broken.py", "def half(:\n    pass\n"),
@@ -179,7 +179,7 @@ fn what_nobody_can_follow_is_refused() {
         ),
         (
             "db",
-            "conftest.py:5 is a fixture of pytest. Tests ask for it with a parameter of this name, which codemap doesn't change yet.",
+            "conftest.py:5 is a fixture of pytest with another name for tests, which codemap doesn't change.",
         ),
         ("pytest_configure", "pytest looks for \"pytest_configure\" by this name."),
         (
@@ -277,5 +277,73 @@ fn a_name_is_also_changed_where_only_type_checkers_read_it() {
     assert_eq!(
         project.read("a.py"),
         "import typing as t\n\nNumber = t.TypeVar(\"Number\", bound=int)\n\n\ndef one(x):\n    # type: (Number) -> list[Number]\n    return [x]\n"
+    );
+}
+
+#[test]
+fn a_fixture_is_followed_to_the_tests_that_get_it() {
+    let project = project(&[
+        (
+            "tests/conftest.py",
+            "import pytest\n\n\n@pytest.fixture\ndef db():\n    return {}\n\n\n@pytest.fixture\ndef user(db):\n    db[\"user\"] = 1\n    return db\n",
+        ),
+        (
+            "tests/test_a.py",
+            "import pytest\n\n\ndef test_a(db, user):\n    def inner():\n        return db\n\n    assert inner() is db, [db for db in user]\n    call(db=db, name=\"db\")\n\n\n@pytest.mark.usefixtures(\"db\")\ndef test_b(request):\n    db = request.getfixturevalue(\"db\")\n    assert db\n\n\n@pytest.mark.parametrize(\"db\", [1])\ndef test_c(db):\n    assert db\n",
+        ),
+        (
+            "tests/own/test_b.py",
+            "import pytest\n\n\n@pytest.fixture\ndef own(db):\n    return [db]\n\n\ndef test_d(own):\n    assert own\n\n\ndef test_e(tmp_path, engine=1):\n    assert tmp_path\n",
+        ),
+        (
+            "tests/test_d.py",
+            "NAMES = [\"db\"]\n\n\ndef test_g(request):\n    assert request.getfixturevalue(NAMES[0])\n",
+        ),
+        ("other/test_c.py", "def test_f(db):\n    assert db\n"),
+        ("main.py", "print(1)\n"),
+    ]);
+    let define_in = ["--define-in", "tests/conftest.py"];
+    for (new_name, reason) in [
+        ("user", "tests/conftest.py:10 has a fixture \"user\" already. Choose another name."),
+        (
+            "tmp_path",
+            "tests/own/test_b.py:13 has a fixture \"tmp_path\" already. Choose another name.",
+        ),
+        (
+            "inner",
+            "\"inner\" is already used at tests/test_a.py:5, so the rename would change what the code means. Choose another name.",
+        ),
+    ] {
+        assert_eq!(refuses(&project, &[&["db", new_name], &define_in[..]].concat()), reason);
+    }
+    let answer = renamed(&project, &[&["db", "store"], &define_in[..]].concat());
+    assert_eq!(
+        left_alone(&answer),
+        [
+            "tests/test_a.py:18 a text has the name",
+            "tests/test_d.py:1 a text has the name",
+            "other/test_c.py:1 codemap doesn't know which fixture this is"
+        ]
+    );
+    assert_eq!(
+        project.read("tests/conftest.py"),
+        "import pytest\n\n\n@pytest.fixture\ndef store():\n    return {}\n\n\n@pytest.fixture\ndef user(store):\n    store[\"user\"] = 1\n    return store\n"
+    );
+    assert_eq!(
+        project.read("tests/test_a.py"),
+        "import pytest\n\n\ndef test_a(store, user):\n    def inner():\n        return store\n\n    assert inner() is store, [db for db in user]\n    call(db=store, name=\"db\")\n\n\n@pytest.mark.usefixtures(\"store\")\ndef test_b(request):\n    db = request.getfixturevalue(\"store\")\n    assert db\n\n\n@pytest.mark.parametrize(\"db\", [1])\ndef test_c(db):\n    assert db\n"
+    );
+    assert_eq!(
+        project.read("tests/own/test_b.py"),
+        "import pytest\n\n\n@pytest.fixture\ndef own(store):\n    return [store]\n\n\ndef test_d(own):\n    assert own\n\n\ndef test_e(tmp_path, engine=1):\n    assert tmp_path\n"
+    );
+    // Its tests would get the one above.
+    project.write(
+        "tests/own/conftest.py",
+        "import pytest\n\n\n@pytest.fixture\ndef store():\n    return 2\n",
+    );
+    assert_eq!(
+        refuses(&project, &["store", "shelf", "--define-in", "tests/own/conftest.py"]),
+        "tests/conftest.py:5 is another fixture \"store\", and some tests would get it instead. codemap can't rename one of them alone."
     );
 }

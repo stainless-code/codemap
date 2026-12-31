@@ -27,20 +27,22 @@ import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
+import COMPONENT_VARIANTS from "../crates/codemap_index/tests/updates/components.json";
 import GO_VARIANTS from "../crates/codemap_index/tests/updates/go.json";
 import RUST_VARIANTS from "../crates/codemap_index/tests/updates/rust.json";
 import { goSteps, isGo } from "./go-steps";
 import { isPython, pythonSteps } from "./python-steps";
 import { isRust, rustSteps } from "./rust-steps";
 
-const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | small-rust> <seed> <seconds> [program]
+const USAGE = `usage: bun rust/tasks/updates.ts <folder | small | small-go | small-rust | components> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time, and "small-go" and "small-rust" are the same in these languages. A project gets the
-steps for the language that most of its files have. UPDATES=<n> compares only
-after n updates, for large projects. KEEP=<folder> keeps the state before and
-after a step that went wrong. SERVER=<port> asks a server instead of a new command
-each time, which has to know by itself that something has changed. ONLY=<regex> takes only the steps with such a name.`;
+step takes little time, "small-go" and "small-rust" are the same in these
+languages, and "components" with Vue and Nuxt. A project gets the steps for the
+language that most of its files have. UPDATES=<n> compares only after n updates,
+for large projects. KEEP=<folder> keeps the state before and after a step that
+went wrong. ONLY=<regex> takes only the steps with such a name. SERVER=1 asks a
+server after each step, which runs and watches all the time.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -48,6 +50,7 @@ const VARIANTS = {
   small: WORKSPACE_VARIANTS,
   "small-go": GO_VARIANTS as Record<string, string[]>,
   "small-rust": RUST_VARIANTS as Record<string, string[]>,
+  components: COMPONENT_VARIANTS as Record<string, string[]>,
 }[given];
 const isSmall = VARIANTS !== undefined;
 if (!isSmall && !existsSync(given)) throw new Error(`There is no ${given}`);
@@ -110,7 +113,7 @@ if (isSmall) {
   git("commit", "-q", "-m", "first");
 }
 
-const isScript = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
+const isScript = (path: string) => /\.(?:[cm]?[jt]sx?|vue)$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
@@ -591,31 +594,29 @@ for (const name of ["updated", "new"]) {
   );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
-/** The server answers only when its index has all that was written before. */
-const SERVER = process.env["SERVER"];
-const askServer = async (): Promise<string> => {
-  const answer = await fetch(`http://127.0.0.1:${SERVER}/tool/query`, {
-    method: "POST",
-    body: JSON.stringify({ sql: "SELECT count(*) FROM files" }),
-  });
-  const text = await answer.text();
-  if (!answer.ok) throw new Error(`the server: ${answer.status} ${text}`);
-  return text;
-};
-const server = SERVER
-  ? spawn(PROGRAM, ["--root", root, "serve", "--port", SERVER], {
-      env: { ...process.env, CODEMAP_STATE_DIR: stateOf("updated") },
+const PORT = 20_000 + (process.pid % 20_000);
+const server = process.env["SERVER"]
+  ? spawn(PROGRAM, ["--root", root, "serve", "--port", `${PORT}`], {
       stdio: "ignore",
+      env: { ...process.env, CODEMAP_STATE_DIR: stateOf("updated") },
     })
   : undefined;
+async function askServer(path: string, body?: object): Promise<string> {
+  const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, {
+    ...(body && { method: "POST", body: JSON.stringify(body) }),
+    headers: { "content-type": "application/json" },
+  });
+  if (!answer.ok) throw new Error(`${path}: ${await answer.text()}`);
+  return answer.text();
+}
 for (let tries = 0; server; tries++) {
-  const isUp = await fetch(`http://127.0.0.1:${SERVER}/health`).then(
-    (answer) => answer.ok,
-    () => false,
-  );
-  if (isUp) break;
-  if (tries > 100) throw new Error("the server doesn't start");
-  await sleep(100);
+  try {
+    await askServer("/health");
+    break;
+  } catch (error) {
+    if (tries === 100) throw error;
+    await Bun.sleep(100);
+  }
 }
 const end = performance.now() + Number(seconds) * 1000;
 let steps = 0;
@@ -633,11 +634,12 @@ try {
       const name = pick(stepNames);
       history.push(`${name}: ${STEPS[name]!()}`);
       // So that the server begins an update in the middle of the edits.
-      if (SERVER && next(2) === 0) await sleep(next(500));
+      if (server && next(2) === 0) await sleep(next(500));
     }
-    const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
-    const said = SERVER
-      ? await askServer()
+    const question = "SELECT 1, 'churn'";
+    const args = steps % 3 === 2 ? ["query", question] : [];
+    const said = server
+      ? await askServer("/tool/query", { sql: question })
       : run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
     if (/Incremental/.test(said) && !/full rebuild/.test(said)) updates++;
     if (++steps % UPDATES !== 0 && performance.now() < end) continue;
@@ -652,7 +654,11 @@ try {
     break;
   }
 } finally {
-  server?.kill();
+  if (server) {
+    const ended = new Promise((resolve) => server.once("exit", resolve));
+    server.kill();
+    await ended;
+  }
   rmSync(folder, { recursive: true, force: true });
 }
 console.log(`seed ${seedText}: ${steps} steps, ${updates} updates`);

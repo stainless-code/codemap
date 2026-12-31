@@ -125,12 +125,12 @@ mod tests {
 
     #[test]
     fn the_order_is_that_of_python() {
-        // `class D(B, C)` with `class B(A)` and `class C(A)`
-        assert_eq!(order(&["BA", "CA", "BC"]), "BCA");
+        // `class D(B, C)` with `class B(X)` and `class C(X)`
+        assert_eq!(order(&["BX", "CX", "BC"]), "BCX");
         // The example of the guide: `class A(B, C)`, `B(D, E)`, `C(D, F)`.
         assert_eq!(order(&["BDE", "CDF", "BC"]), "BCDEF");
         // Python refuses this one.
-        assert_eq!(order(&["AB", "BA"]), "AB");
+        assert_eq!(order(&["BC", "CB"]), "BC");
         assert_eq!(order(&[]), "");
     }
 }

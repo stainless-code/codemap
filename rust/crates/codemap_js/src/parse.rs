@@ -75,15 +75,14 @@ pub(crate) fn parse<'a>(arena: &'a Allocator, source: &'a str, lang: Lang) -> Pa
     if is_better { with_jsx } else { parsed }
 }
 
+pub(crate) fn parse_options() -> ParseOptions {
+    ParseOptions { preserve_parens: false, enable_ident_hashes: false, ..ParseOptions::default() }
+}
+
 pub(crate) fn parse_as<'a>(arena: &'a Allocator, source: &'a str, lang: Lang) -> Parsed<'a> {
     let source_type =
         SourceType::unambiguous().with_typescript(lang.is_ts()).with_jsx(lang.has_jsx());
-    let options = ParseOptions {
-        preserve_parens: false,
-        enable_ident_hashes: false,
-        ..ParseOptions::default()
-    };
-    let parsed = Parser::new(arena, source, source_type).with_options(options).parse();
+    let parsed = Parser::new(arena, source, source_type).with_options(parse_options()).parse();
     let errors: Vec<_> = parsed
         .diagnostics
         .into_vec()

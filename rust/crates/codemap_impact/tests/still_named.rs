@@ -53,7 +53,10 @@ fn an_import_without_a_use_is_named() {
     let used = [("b.ts", "import { f, K } from './a';\nf();\nK;\n")];
     assert_eq!(named(PRIVATE, &used, "f"), NOTHING);
     assert_eq!(named(PRIVATE, &used, "K"), NOTHING);
-    let in_component = [("B.vue", "<script setup>\nimport { f } from './a';\n</script>\n")];
+    let in_component = [(
+        "B.vue",
+        "<script setup>\nimport { f } from './a';\n</script>\n<template lang=\"pug\"></template>\n",
+    )];
     assert_eq!(named(PRIVATE, &in_component, "f"), NOTHING);
 }
 

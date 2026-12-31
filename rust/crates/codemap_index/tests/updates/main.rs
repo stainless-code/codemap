@@ -41,6 +41,12 @@ fn python() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("python.json")).unwrap()
 }
 
+/// A Vue app, and one of Nuxt with a layer: names hide each other, change their
+/// file, and stand in templates that can't be read.
+fn components() -> BTreeMap<String, Vec<String>> {
+    serde_json::from_str(include_str!("components.json")).unwrap()
+}
+
 /// Files at level 1 beside scripts with the same names, some with a mistake.
 fn java() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("java.json")).unwrap()
@@ -253,6 +259,23 @@ fn files_are_edited_and_deleted_at_random() {
 #[test]
 fn files_of_python_are_edited_and_deleted_at_random() {
     each_at_once(0..8, |seed| edit_at_random(python, seed, WAYS[seed as usize % 2]));
+}
+
+#[test]
+fn components_are_edited_and_deleted_at_random() {
+    each_at_once(0..8, |seed| edit_at_random(components, seed, WAYS[seed as usize % 2]));
+}
+
+/// Imports are counted, and what a file only passes on isn't.
+#[test]
+fn an_import_becomes_a_re_export_of_the_same_file() {
+    let project = Project::empty();
+    project.write("a.ts", "export const a = 1;\n");
+    project.write("b.ts", "import { a } from \"./a\";\na;\n");
+    run_full(&project.updated, false, &mut |_| ()).unwrap();
+    project.write("b.ts", "export { a } from \"./a\";\n");
+    project.run(Way::Update);
+    project.assert_is_like_new("the import is a re-export");
 }
 
 #[test]

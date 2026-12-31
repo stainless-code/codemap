@@ -361,6 +361,15 @@ fn a_test_uses_the_fixtures_that_its_parameters_name() {
     write(&root, "conftest.py", "pytest_plugins = [\"tests.more\"]\n");
     assert_eq!(callers(&root, "mail"), ["tests/test_mail.py test_mail"]);
 
+    // A module that is named there names more of them.
+    write(&root, "tests/deep.py", "import pytest\n@pytest.fixture\ndef stamp(mail): pass\n");
+    write(&root, "tests/test_stamp.py", "def test_stamp(stamp): pass\n");
+    assert_eq!(callers(&root, "stamp"), [""; 0]);
+    let more =
+        "import pytest\npytest_plugins = [\"tests.deep\"]\n@pytest.fixture\ndef mail(): pass\n";
+    write(&root, "tests/more.py", more);
+    assert_eq!(callers(&root, "stamp"), ["tests/test_stamp.py test_stamp"]);
+
     // A new conftest.py comes between, and goes again.
     write(&root, "tests/web/more/conftest.py", "");
     write(&root, "tests/web/more/test_c.py", "def test_c(app): pass\n");

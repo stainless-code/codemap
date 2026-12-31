@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { copyWithPython, findings, run } from "./pyright";
+import { copyWithPython, findings, loaded, run } from "./pyright";
 import type { Finding } from "./pyright";
 import { createRandom, pick } from "./random";
 
@@ -11,8 +11,10 @@ if (!project || !folder || !seed || !count) {
     `Usage: bun tasks/moves-python.ts <project> <own folder> <seed> <count>
 
 Moves random files and folders in Python in a copy of a Git project, and back again.
-Pyright may find nothing new that the answer doesn't name. It comes from
-"uvx pyright", or from the command in PYRIGHT. Exit code 1 if something is wrong.`,
+Pyright may find nothing new that the answer doesn't name, and Python has to load
+every module that it could load before. Pyright comes from "uvx pyright", or from the
+command in PYRIGHT. Python comes from PYTHON, and needs the packages of the project.
+Exit code 1 if something is wrong.`,
   );
   process.exit(2);
 }
@@ -90,6 +92,7 @@ function randomMove(): [string, string] {
 const kinds = { moved: 0, refused: 0, names: 0, left: 0, notTheSame: 0 };
 let faults = 0;
 const before = importFindings();
+const loadedBefore = loaded(root);
 const atFirst = git("status", "--porcelain");
 for (let done = 0; done < Number(count); done++) {
   const [from, to] = randomMove();
@@ -112,6 +115,28 @@ for (let done = 0; done < Number(count); done++) {
           (left.line_start === line || text.includes(`"${left.text}`)),
       ),
   );
+  const oldOf = new Map(answer.moved.map((file) => [file.to, file.from]));
+  // Such as an entry in the `INSTALLED_APPS` of Django.
+  const isNamed = (said: string): boolean => {
+    const [, missing] = /No module named '([^']+)'/.exec(said) ?? [];
+    return (
+      missing !== undefined &&
+      answer.left_alone.some(({ text }) => text.includes(missing))
+    );
+  };
+  const broken = [...loaded(root)].filter(
+    ([file, said]) =>
+      said !== "ok" &&
+      !isNamed(said) &&
+      loadedBefore.get(oldOf.get(file) ?? file) === "ok",
+  );
+  if (broken.length > 0) {
+    faults++;
+    console.log(`WRONG ${what}`);
+    for (const [file, said] of broken.slice(0, 3))
+      console.log(`  ${file} can't be loaded: ${said}`);
+    console.log(`  named: ${JSON.stringify(answer.left_alone).slice(0, 600)}`);
+  }
   if (wrong.length > 0) {
     faults++;
     console.log(`WRONG ${what}`);

@@ -53,7 +53,8 @@ impl<'a> Sources<'a> {
             return known.clone();
         }
         let text = self.text(file).map(|text| self.arena.alloc_str(&text));
-        let tree = text.and_then(|text| Source::read(self.arena, file, text)).map(Rc::new);
+        let tree =
+            text.and_then(|text| Source::read_with_components(self.arena, file, text)).map(Rc::new);
         self.trees.borrow_mut().insert(file.to_owned(), tree.clone());
         tree
     }
