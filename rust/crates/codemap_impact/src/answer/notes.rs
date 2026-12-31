@@ -1,5 +1,8 @@
 //! What an answer can't promise, in words.
 
+use indexmap::IndexSet;
+
+use crate::conditions::ConditionalImport;
 use crate::coverage::ResolutionCoverage;
 use crate::line_code::LeftOut;
 use crate::place::Place;
@@ -138,7 +141,33 @@ pub(crate) fn unchecked_of_target(
             imports.first_import
         ));
     }
+    for imports in not_checked.conditional_imports.iter().filter(|one| one.name == name) {
+        facts.push(format!(
+            "{} {} it only under the condition `{}`, first {}",
+            count(imports.files, "file"),
+            by_count(imports.files, "imports", "import"),
+            imports.condition,
+            imports.first_import
+        ));
+    }
     facts
+}
+
+/// For a file: who imports it only under a condition of a `package.json`.
+pub(super) fn conditional_importers_note(imports: &[ConditionalImport]) -> Option<String> {
+    let first = imports.first()?;
+    let files: IndexSet<_> = imports.iter().map(|import| &import.place.file_path).collect();
+    let conditions: IndexSet<_> =
+        imports.iter().map(|import| format!("`{}`", import.condition)).collect();
+    let conditions = Vec::from_iter(conditions);
+    Some(format!(
+        "{} {} this file only under the {} {}, first {}.",
+        count(files.len(), "file"),
+        by_count(files.len(), "imports", "import"),
+        by_count(conditions.len(), "condition", "conditions"),
+        conditions.join(", "),
+        first.place
+    ))
 }
 
 /// `missing` is what nobody found.

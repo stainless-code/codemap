@@ -70,7 +70,7 @@ pub(super) fn find_loads(
     root: &Path,
     all: &[String],
 ) -> rusqlite::Result<GoneImporters> {
-    let known = Known::new(all);
+    let known = KnownFiles::new(all);
     let mut loads = conditions::find(db, root, all)?;
     add_runtimes(all, &mut loads);
     let starting: FxHashSet<String> =
@@ -101,7 +101,7 @@ fn loaded_by(
     source: &str,
     package: &str,
     is_starting: bool,
-    known: &Known,
+    known: &KnownFiles,
 ) -> Vec<String> {
     let folder = folder_of(file);
     let mut loaded = Vec::new();
@@ -163,14 +163,14 @@ fn path_in<'a>(source: &str, found: &Quoted<'a>) -> Option<(&'a str, bool)> {
 const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "mjs", "cjs", "jsx"];
 
 /// The files of the project, by what code can call them.
-pub(super) struct Known<'a> {
+pub(crate) struct KnownFiles<'a> {
     paths: FxHashSet<&'a str>,
     /// Those of code, without the ending.
     stems: FxHashSet<&'a str>,
 }
 
-impl<'a> Known<'a> {
-    pub(super) fn new(paths: &'a [String]) -> Self {
+impl<'a> KnownFiles<'a> {
+    pub(crate) fn new(paths: &'a [String]) -> Self {
         let paths: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
         let stem = |path: &&'a str| Some(without_ending(path)).filter(|stem| stem != path);
         Self { stems: paths.iter().filter_map(stem).collect(), paths }
@@ -178,7 +178,7 @@ impl<'a> Known<'a> {
 
     /// The file that `path` means. Code can name what a build makes of it, or
     /// leave out the ending.
-    pub(super) fn spelled(&self, path: &str) -> Option<String> {
+    pub(crate) fn spelled(&self, path: &str) -> Option<String> {
         if self.paths.contains(path) {
             return Some(path.to_owned());
         }

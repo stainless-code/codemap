@@ -20,18 +20,25 @@ import {
 } from "./sweep-questions";
 import type { Question } from "./sweep-questions";
 import { STRANGE } from "./sweep-strange";
+import { TINY } from "./sweep-tiny";
 
-const USAGE = `usage: bun rust/tasks/sweep.ts <project>... [--out <folder>] [--seed <number>] [--without-typescript]
+const MADE = { ...STRANGE, ...TINY };
+
+const USAGE = `usage: bun rust/tasks/sweep.ts <project>... [--out <folder>] [--seed <number>] [--without-typescript] [--only-twice]
 
 Asks codemap hundreds of questions about projects that it doesn't know, one
 project after the other: every recipe, random names and files, from a folder
 inside, and all of it again after an edit. It reports each crash, each question
 over 2 s, more than 2 GB of memory, an updated index that differs from a new
-one, each "nobody uses it" that the text of the code contradicts, and each answer
-with another exit code or number of rows than in the TypeScript version.
+one, each "nobody uses it" that the text of the code contradicts, each question
+that updates the index although nothing changed since the one before, each recipe
+that gives an error, and each answer with another exit code or number of rows
+than in the TypeScript version.
+--only-twice asks one question twice, before and after an edit, and nothing else.
 
 A project is a folder, a repository on GitHub such as sindresorhus/ky, or one of
-the made ones: ${Object.keys(STRANGE).join(", ")}, or "made" for all of them. A
+the made ones: ${Object.keys(MADE).join(", ")}.
+"made" stands for all of them, "tiny" for those with up to five files. A
 repository is cloned and deleted afterwards. A folder is copied, and never
 changed. Nothing of a project is run, and its own settings of codemap are left
 out, because they can be code.
@@ -52,13 +59,25 @@ const AT_THE_SAME_TIME = 4;
 const EDITS = process.env["EDITS"] ?? "20";
 const SHOWN = Number(process.env["SHOWN"] ?? 4);
 
+/** Before these rounds the files changed. */
+const CHANGED = ["first index", "after an edit"];
+
 /** Most of these come from rows that are better now, so they are only counted. */
 const SMALL = "other words or values";
+
+interface Options {
+  out: string;
+  seed: number;
+  old: boolean;
+  onlyTwice: boolean;
+}
 
 interface Answer {
   code: number | string;
   out: string;
   err: string;
+  /** What it says about an index run that it started by itself. */
+  indexed: string | undefined;
   /** In seconds, on the clock and on all processors together. */
   took: number;
   worked: number;
@@ -67,6 +86,8 @@ interface Answer {
 
 interface Call extends Question {
   round: string;
+  /** The files changed since the question before. */
+  isAfterChange: boolean;
   is: Answer;
   should?: Answer | undefined;
 }
@@ -107,6 +128,7 @@ async function ask(
     code: child.signalCode ?? child.exitCode ?? "none",
     out: plain(out),
     err: plain(err),
+    indexed: /^Auto-indexed .*/m.exec(err)?.[0],
     took: (performance.now() - start) / 1000,
     worked: Number(usage?.cpuTime.total ?? 0) / 1e6,
     memory: usage?.maxRSS ?? 0,
@@ -156,7 +178,9 @@ async function askAll(
       ? []
       : Array.from({ length: AT_THE_SAME_TIME }, askWaiting);
   for (const question of questions) {
-    calls.push({ round, ...question, is: await askRust(ours, question) });
+    const isAfterChange = question === first && CHANGED.includes(round);
+    const is = await askRust(ours, question);
+    calls.push({ round, ...question, isAfterChange, is });
   }
   await Promise.all(others);
   return calls.map((call, at) => ({
@@ -206,12 +230,20 @@ function isWanted({ args, is }: Call): boolean {
 }
 
 function problemsOf(call: Call): [kind: string, text: string][] {
-  const { is, should } = call;
+  const { isAfterChange, is, should } = call;
   const found: [string, string][] = [];
   const crashed =
     typeof is.code === "string" || is.code > 2 || is.err.includes("panicked");
   if (crashed) {
     found.push(["crash", `exit ${is.code}: ${is.err.slice(-600)}`]);
+  }
+  // Each recipe is asked with what it needs, so it has no reason to refuse.
+  const isOfRecipe = call.args[0] === "apply" || call.args.includes("--recipe");
+  if (!crashed && isOfRecipe && is.out.startsWith('{"error"')) {
+    found.push(["a recipe fails", is.out.slice(0, 600)]);
+  }
+  if (!isAfterChange && is.indexed !== undefined) {
+    found.push(["indexes again", is.indexed]);
   }
   if (is.took > SECONDS) {
     const times = `${is.took.toFixed(1)} s, ${is.worked.toFixed(1)} s of processor time`;
@@ -247,7 +279,7 @@ function run(command: string, args: string[], cwd?: string) {
 
 /** Puts the project into the folder. Gives why, if that doesn't work. */
 function fetchProject(name: string, folder: string): string | undefined {
-  const make = STRANGE[name];
+  const make = MADE[name];
   if (make !== undefined) {
     mkdirSync(folder);
     make(folder);
@@ -298,7 +330,16 @@ async function compareOnOneIndex(root: string, seed: number) {
   return (await Promise.all(found)).flat();
 }
 
-async function sweep(name: string, out: string, seed: number, old: boolean) {
+/** The smallest question that brings the index up to date. */
+const askAmount = (): Question => ({
+  folder: ".",
+  args: ["query", "--json", "SELECT count(*) AS files FROM files"],
+});
+
+async function sweep(
+  name: string,
+  { out, seed, old, onlyTwice }: Options,
+): Promise<number> {
   const place = realpathSync(mkdtempSync(join(tmpdir(), "codemap-sweep-")));
   const problems: { kind: string; call: string; text: string }[] = [];
   const calls: Call[] = [];
@@ -330,13 +371,15 @@ async function sweep(name: string, out: string, seed: number, old: boolean) {
     compareRows("first index");
 
     const project = readProject(join(ours, ".codemap/index.db"));
-    const questions = questionsAbout(project, ours, seed);
-    if (name in STRANGE) {
+    const questions = onlyTwice
+      ? [askAmount(), askAmount()]
+      : questionsAbout(project, ours, seed);
+    if (name in MADE) {
       calls.push(...(await askAll("odd", oddQuestions(), ours, other)));
     }
     calls.push(...(await askAll("asked", questions, ours, other)));
 
-    if (project.files.length > 0) {
+    if (!onlyTwice && project.files.length > 0) {
       const claims = new Claims(ours, seed, (...args) =>
         JSON.parse(run(PROGRAM, args, ours).stdout),
       );
@@ -345,7 +388,7 @@ async function sweep(name: string, out: string, seed: number, old: boolean) {
         problems.push({ kind: "wrong claim", call: "asked", text });
       }
     }
-    if (old && project.names.length > 0) {
+    if (!onlyTwice && old && project.names.length > 0) {
       for (const text of await compareOnOneIndex(ours, seed)) {
         problems.push({ kind: "same index", call: "asked", text });
       }
@@ -359,6 +402,7 @@ async function sweep(name: string, out: string, seed: number, old: boolean) {
     }
     const isWithoutGit = !existsSync(join(ours, ".git"));
     if (
+      !onlyTwice &&
       edits.length > 0 &&
       (isWithoutGit || run("git", ["status"], ours).status === 0)
     ) {
@@ -406,21 +450,30 @@ async function sweep(name: string, out: string, seed: number, old: boolean) {
 
 const args = process.argv.slice(2);
 const names: string[] = [];
-let [out, seed, old] = [join(tmpdir(), "codemap-sweep"), 1, true];
+const options: Options = {
+  out: join(tmpdir(), "codemap-sweep"),
+  seed: 1,
+  old: true,
+  onlyTwice: false,
+};
 while (args.length > 0) {
   const arg = args.shift()!;
-  if (arg === "--out") out = resolve(args.shift()!);
-  else if (arg === "--seed") seed = Number(args.shift());
-  else if (arg === "--without-typescript") old = false;
-  else if (arg === "made") names.push(...Object.keys(STRANGE));
+  if (arg === "--out") options.out = resolve(args.shift()!);
+  else if (arg === "--seed") options.seed = Number(args.shift());
+  else if (arg === "--without-typescript") options.old = false;
+  else if (arg === "--only-twice") options.onlyTwice = true;
+  else if (arg === "made") names.push(...Object.keys(MADE));
+  else if (arg === "tiny") names.push(...Object.keys(TINY));
   else names.push(arg);
 }
 if (names.length === 0 || names.some((name) => name.startsWith("-"))) {
   console.error(USAGE);
   process.exit(2);
 }
-mkdirSync(out, { recursive: true });
+mkdirSync(options.out, { recursive: true });
 let found = 0;
-for (const name of names) found += await sweep(name, out, seed, old);
-console.log(`\n${names.length} projects, ${found} findings, see ${out}`);
+for (const name of names) found += await sweep(name, options);
+console.log(
+  `\n${names.length} projects, ${found} findings, see ${options.out}`,
+);
 process.exit(found > 0 ? 1 : 0);
