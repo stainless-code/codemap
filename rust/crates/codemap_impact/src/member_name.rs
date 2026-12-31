@@ -68,6 +68,31 @@ pub(crate) fn find_enums(
     })
 }
 
+/// `type Shape = { … }` with that member.
+pub(crate) struct FoundType {
+    pub(crate) id: i64,
+    pub(crate) name: String,
+    pub(crate) place: Place,
+}
+
+const TYPES: &str = "SELECT s.id, s.name, m.file_path, m.line_start
+  FROM type_members m
+  CROSS JOIN symbols s ON s.name = m.symbol_name AND s.file_path = m.file_path AND s.kind = 'type'
+  WHERE m.name = ?1 AND (?2 IS NULL OR m.symbol_name = ?2)
+  GROUP BY s.id
+  ORDER BY m.file_path, m.line_start";
+
+/// In any `type`, or in those called `holder`.
+pub(crate) fn find_types_with(
+    db: &Connection,
+    holder: Option<&str>,
+    member: &str,
+) -> rusqlite::Result<Vec<FoundType>> {
+    rows(db, TYPES, (member, holder), |row| {
+        Ok(FoundType { id: row.get(0)?, name: row.get(1)?, place: Place::read(row, 2)? })
+    })
+}
+
 /// An enum member has no symbol of its own.
 fn why_no_enum_member(
     db: &Connection,
@@ -86,16 +111,45 @@ fn why_no_enum_member(
         .map(|found| format!("The enum `{holder}` in {} has no member `{name}`.", found.place)))
 }
 
+/// `width`, where only a `type Shape = { width: number }` has the name.
+fn why_only_in_types(db: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    if has_rows(db, "SELECT 1 FROM symbols WHERE name = ?", [name])? {
+        return Ok(None);
+    }
+    let types = find_types_with(db, None, name)?;
+    let Some(first) = types.first() else { return Ok(None) };
+    let named: Vec<_> = types
+        .iter()
+        .take(HOLDERS_NAMED)
+        .map(|found| format!("`{}` ({})", found.name, found.place))
+        .collect();
+    let more = match types.len().saturating_sub(HOLDERS_NAMED) {
+        0 => String::new(),
+        more => format!(" and {}", count(more, "more type")),
+    };
+    Ok(Some(format!(
+        "`{name}` is only a member of {}{more}. Ask for it with the name of the type: `{}.{name}`.",
+        named.join(", "),
+        first.name
+    )))
+}
+
 /// Why `Store.save` isn't found, although there is a `Store`.
 pub(crate) fn why_no_member(db: &Connection, asked: &str) -> rusqlite::Result<Option<String>> {
     let Some(MemberName { holder, name, .. }) = split_member_name(asked) else {
-        return Ok(None);
+        return why_only_in_types(db, asked);
     };
     if has_rows(db, "SELECT 1 FROM symbols WHERE name = ? AND parent_name = ?", [name, holder])? {
         return Ok(None);
     }
     if let Some(answer) = why_no_enum_member(db, holder, name)? {
         return Ok(Some(answer));
+    }
+    if let Some(found) = find_types_with(db, Some(holder), name)?.first() {
+        return Ok(Some(format!(
+            "`{holder}.{name}` is a member of the type in {}, which has no callers. `impact {holder}.{name}` lists where code reads it.",
+            found.place
+        )));
     }
     let holders = rows(db, HOLDERS, [name, holder], |row| {
         Ok(Holder {

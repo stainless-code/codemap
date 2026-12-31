@@ -160,7 +160,7 @@ impl Resolver {
     pub(crate) fn is_own(&self, file: &str, specifier: &str) -> bool {
         self.tsconfigs.is_alias(&self.root.join(file), specifier)
             || self.packages.package_of_import(file, specifier).is_some()
-            || match self.packages.mapped_by_deno(file, specifier) {
+            || match self.packages.mapped(file, specifier) {
                 Some(Mapped::Place(_)) => true,
                 Some(Mapped::Package(name)) => {
                     self.packages.package_of_import(file, &name).is_some()
@@ -209,7 +209,7 @@ impl Resolver {
         if query.importer == Importer::Stylesheet {
             return if is_css_file(source) { self.find_in_project(&query, source) } else { None };
         }
-        if let Some(found) = self.find_mapped_by_deno(&query, file, source) {
+        if let Some(found) = self.find_mapped(&query, file, source) {
             return Some(found);
         }
         let own_package =
@@ -228,6 +228,9 @@ impl Resolver {
         let found = found.or_else(|| self.find_in_project(&query, source));
         let found = match own_package {
             Some(package) => self.find_own(&query_with_conditions, source, &package, found),
+            None if source.starts_with('#') => {
+                self.find_private(&query_with_conditions, file, source, found)
+            }
             None => found,
         };
         found
@@ -243,8 +246,8 @@ impl Resolver {
             })
     }
 
-    fn find_mapped_by_deno(&self, query: &Query, file: &str, source: &str) -> Option<String> {
-        match self.packages.mapped_by_deno(file, source)? {
+    fn find_mapped(&self, query: &Query, file: &str, source: &str) -> Option<String> {
+        match self.packages.mapped(file, source)? {
             Mapped::Place(path) => self.find(query, &text(&self.root.join(path)), false).path(),
             Mapped::Package(name) => {
                 let package = self.packages.package_of_import(file, &name)?;
@@ -322,12 +325,8 @@ impl Resolver {
         {
             return Some(linked.clone());
         }
-        let kind = query.kind.condition();
-        let with: Vec<&str> =
-            ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
-        let source_of = |conditions: &[&str]| self.sources.source_of(package, &subpath, conditions);
-        if let Some(path) = source_of(&with)
-            .or_else(|| source_of(&["node", kind]))
+        if let Some(path) = self
+            .source_behind(query, package, &subpath)
             // With a build, the conditions say which file it is.
             .or_else(|| match linked {
                 Some(_) => None,
@@ -339,6 +338,33 @@ impl Resolver {
         let types = std::iter::once("types".to_owned()).chain(query.conditions.iter().cloned());
         search(Query { conditions: types.collect(), only_declarations: true, ..query.clone() })
             .or(linked)
+    }
+
+    /// The `imports` of a package can lead into its build, too: `#lib/task` to
+    /// `./dist/task.mjs`.
+    fn find_private(
+        &self,
+        query: &Query,
+        file: &str,
+        source: &str,
+        found: Option<String>,
+    ) -> Option<String> {
+        let Some(package) = self.packages.own_package_json(folder_of(file)) else {
+            return found;
+        };
+        if found.as_ref().is_some_and(|found| !self.sources.is_built(&package, found)) {
+            return found;
+        }
+        let behind = self.source_behind(query, &package, source);
+        behind.map(|path| self.spell(path)).or(found)
+    }
+
+    fn source_behind(&self, query: &Query, package: &Manifest, subpath: &str) -> Option<String> {
+        let kind = query.kind.condition();
+        let with: Vec<&str> =
+            ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
+        let source_of = |conditions: &[&str]| self.sources.source_of(package, subpath, conditions);
+        source_of(&with).or_else(|| source_of(&["node", kind]))
     }
 
     fn find(&self, query: &Query, source: &str, has_tsconfig: bool) -> Answer {

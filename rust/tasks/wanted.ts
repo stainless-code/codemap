@@ -911,7 +911,9 @@ export const WANTED: readonly Wanted[] = [
     added: {
       dependencies: ({ from_path, kind }) =>
         kind === "dynamic" && String(from_path).endsWith(".svelte"),
-      dynamic_imports: ({ file_path }) => String(file_path).endsWith(".svelte"),
+      // The rows of a single case don't name their file.
+      dynamic_imports: ({ file_path = ".svelte" }) =>
+        String(file_path).endsWith(".svelte"),
     },
   },
   {
@@ -939,6 +941,11 @@ export const WANTED: readonly Wanted[] = [
   {
     name: "A member can be called `0`",
     added: { type_members: ({ name }) => String(name) === "0" },
+  },
+  {
+    // The row doesn't say what kind of type it is from.
+    name: "A union of objects has members",
+    added: { type_members: () => true },
   },
   {
     name: "An empty frontmatter ends at once",
