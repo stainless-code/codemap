@@ -477,6 +477,13 @@ const isUnnamedClass = ({ kind, owner_symbol_name }: Row) =>
 
 export const WANTED: readonly Wanted[] = [
   {
+    name: "A package of a private workspace that nobody can install counts as private",
+    columns: {
+      "package_entries.is_private": (before, after) =>
+        Number(before) === 0 && Number(after) === 1,
+    },
+  },
+  {
     name: "Types are complete",
     columns: {
       "symbols.return_type": isCompleteType,
@@ -887,6 +894,7 @@ export const KEYS: Record<string, readonly string[]> = {
   imports: ["file_path", "source", "kind", "line_number"],
   function_params: ["file_path", "owner_name", "position", "name"],
   import_specifiers: ["file_path", "local_name", "source", "line"],
+  package_entries: ["declared_in", "kind", "subpath"],
   references: ["file_path", "name", "kind", "line_start", "column_start"],
   runtime_markers: ["file_path", "kind", "line_start", "column_start"],
   scopes: ["file_path", "local_id"],
