@@ -106,7 +106,7 @@ impl Project {
                 .db
                 .execute(
                     "INSERT INTO imports (file_path, source, resolved_path, specifiers, line_number)
-                     VALUES (?1, 'shop', iif(?1 = 'use.box', 'old/shop.shelf', NULL), '[]', 1)",
+                     VALUES (?1, 'shop', iif(?1 = 'use.box', 'all.shelf', NULL), '[]', 1)",
                     [file],
                 )
                 .unwrap();
@@ -162,7 +162,7 @@ fn what_the_sources_say_moves_imports_of_other_files() {
     let modules = project.modules();
     modules.resolve_imports(&project.db).unwrap();
     let coverage = modules.write_meta(&project.db, &ResolverInputs::default(), 0).unwrap();
-    assert_eq!(project.targets(), ["use.shelf old/shop.shelf", "use.box old/shop.shelf"]);
+    assert_eq!(project.targets(), ["use.shelf old/shop.shelf", "use.box all.shelf"]);
     assert_eq!(coverage.resolved, 2);
     assert!(!modules.is_library("use.shelf", "shop"));
     assert_eq!(project.edges_of_use(), ["all.shelf", "old/shop.shelf"]);
@@ -175,7 +175,7 @@ fn what_the_sources_say_moves_imports_of_other_files() {
     project.db.execute(says, []).unwrap();
     assert_eq!(project.update(), ["use.shelf"]);
     // Where a language resolves its imports itself, nobody else does.
-    assert_eq!(project.targets(), ["use.shelf new/shop.shelf", "use.box old/shop.shelf"]);
+    assert_eq!(project.targets(), ["use.shelf new/shop.shelf", "use.box all.shelf"]);
     assert_eq!(project.edges_of_use(), ["all.shelf", "new/shop.shelf"]);
 }
 

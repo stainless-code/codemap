@@ -1,9 +1,8 @@
-use std::collections::HashMap;
-
 use codemap_db::unfollowed;
 use codemap_modules::{BY_LANGUAGE, SCRIPTS};
 use codemap_text::js;
 use rusqlite::Connection;
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
 
 /// How many imports lead to a file, as the last run counted them. An import in
@@ -38,7 +37,7 @@ impl ResolutionCoverage {
         let is_python = unfollowed::other_language(db, file)?.is_some();
         let stored = match codemap_db::meta(db, BY_LANGUAGE)? {
             Some(all) => {
-                serde_json::from_str(&all).ok().and_then(|mut all: HashMap<String, Self>| {
+                serde_json::from_str(&all).ok().and_then(|mut all: FxHashMap<String, Self>| {
                     all.remove(if is_python { "python" } else { SCRIPTS })
                 })
             }
