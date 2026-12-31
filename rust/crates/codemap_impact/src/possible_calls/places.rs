@@ -50,11 +50,20 @@ pub(super) struct PlaceRow {
     is_test: bool,
 }
 
+/// How much a place says that isn't in the answer yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Caller {
+    New,
+    Test,
+    /// The function is in the list of callers, with another call.
+    Listed,
+}
+
 /// What makes a call less likely. Compared from the first to the last field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
     is_behind_target: bool,
-    is_test: bool,
+    caller: Caller,
     /// The object isn't called like the class.
     has_other_name: bool,
     uses_of_name: usize,
@@ -173,7 +182,15 @@ pub(super) fn rank(
             let step = &steps[row.step];
             let rank = Rank {
                 is_behind_target: !step.is_target,
-                is_test: row.is_test,
+                caller: match CallerNode::new(
+                    &row.file_path,
+                    row.caller_symbol_id,
+                    &row.caller_name,
+                ) {
+                    caller if known.has(&caller) => Caller::Listed,
+                    _ if row.is_test => Caller::Test,
+                    _ => Caller::New,
+                },
                 has_other_name: !is_named_like_holder(&row.callee_name, step.holder.as_deref()),
                 uses_of_name: if row.callee_name.ends_with(']') {
                     0

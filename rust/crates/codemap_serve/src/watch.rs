@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use codemap_index::{AutoIndexed, Freshness};
+use codemap_index::{AutoIndexed, Freshness, has_index};
 use codemap_project::git::{self, Identity};
 use codemap_project::{Refusal, state};
 use codemap_watch::{Bell, End, Pace, Watcher};
@@ -24,6 +24,8 @@ const LONGEST_REST: Duration = Duration::from_secs(5);
 /// After a look that failed. It doubles each time, for what stays broken.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_mins(5);
+/// A client often asks as soon as the server has started. Then only the question looks.
+const TIME_TO_ASK: Duration = Duration::from_millis(250);
 /// The watcher can notice that somebody deletes a folder before it is gone.
 const TIME_TO_DELETE: Duration = Duration::from_secs(1);
 
@@ -106,7 +108,7 @@ impl Watch {
                     if !config.state_dir.is_dir() {
                         return Ok(None);
                     }
-                    index.update(&config).map_err(|failure| failure.message)
+                    index.follow_files(&config).map_err(|failure| failure.message)
                 });
             let took = started.elapsed();
             if is_over() {
@@ -116,15 +118,12 @@ impl Watch {
                 Ok(done) => {
                     problem = None;
                     pause = FIRST_PAUSE;
-                    if let Ok(config) = settings.without_running() {
-                        index.look_ahead(&config);
-                    }
                     match done {
                         _ if first => {
                             say(format!("prime catch-up indexed in {}ms", took.as_millis()));
                         }
-                        Some(AutoIndexed { files, .. }) => {
-                            say(format!("reindex {files} file(s) in {}ms", took.as_millis()));
+                        Some(AutoIndexed { files, elapsed_ms, .. }) => {
+                            say(format!("reindex {files} file(s) in {elapsed_ms}ms"));
                         }
                         None => {
                             if let Some(watcher) = watcher {
@@ -153,6 +152,9 @@ impl Watch {
             Err(Refusal(reason)) => return log(format!("{label}: {reason}")),
         };
         let watching = codemap_watch::watch(&config, &self.bell);
+        if has_index(&config.database) {
+            thread::sleep(TIME_TO_ASK);
+        }
         self.update_with(|| update(watching.as_ref().ok(), true));
         let lock = git::folder_of_repository(&config.root).map(|folder| folder.join("index.lock"));
         let is_git_at_work = || lock.as_ref().is_some_and(|lock| lock.exists());

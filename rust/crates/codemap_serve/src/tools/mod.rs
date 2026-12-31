@@ -26,22 +26,19 @@ use codemap_text::{js, removed_message};
 pub(crate) use elsewhere::named_paths;
 pub use query::read_batch;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::answer::{Answer, Failure};
 use crate::checkout::{Call, Checkout};
 use crate::index::Open;
 use crate::log;
-use crate::worktrees::ROOT;
 
-/// The answer to `tools/list`. Written by `src/serve-cases.test.ts`, as long as
-/// the TypeScript version decides.
+/// The answer to `tools/list`. Its texts are written here. Names, types and what is
+/// required are those of the TypeScript version, see `src/serve-cases.test.ts`.
 const TOOLS: &str = include_str!("tools.json");
 
 /// Those that the TypeScript version doesn't have.
 const OWN_TOOLS: &str = include_str!("own-tools.json");
-
-const ABOUT_ROOT: &str = "Full path of another git worktree to answer for.";
 
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let read = |list| {
@@ -51,7 +48,7 @@ static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         let Some(Value::Array(tools)) = list.shift_remove("tools") else {
             unreachable!("a test reads the list")
         };
-        tools.into_iter().map(Tool::with_root)
+        tools.into_iter().map(Tool)
     };
     read(TOOLS).chain(read(OWN_TOOLS)).collect()
 });
@@ -61,13 +58,6 @@ static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
 pub(crate) struct Tool(Value);
 
 impl Tool {
-    /// The TypeScript version answers for one folder only.
-    fn with_root(mut tool: Value) -> Self {
-        tool["inputSchema"]["properties"][ROOT] =
-            json!({ "type": "string", "minLength": 1, "description": ABOUT_ROOT });
-        Self(tool)
-    }
-
     pub(crate) fn all() -> &'static [Self] {
         &ALL
     }
@@ -250,7 +240,11 @@ mod tests {
             assert!(name.len() <= 40, "{name}");
             assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{name}");
             size += tool.definition().to_string().len();
+            for (parameter, schema) in schema["properties"].as_object().unwrap() {
+                let text = schema["description"].as_str().unwrap_or_default();
+                assert!(text.ends_with('.'), "{name}, {parameter}: {text}");
+            }
         }
-        assert!(size < 32 * 1024, "{size}");
+        assert!(size < 27 * 1024, "{size}");
     }
 }
