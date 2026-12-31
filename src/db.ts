@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 73;
+export const SCHEMA_VERSION = 76;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 

@@ -30,6 +30,7 @@ use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
+use crate::open_importers::OpenImporters;
 use crate::place::Place;
 use crate::possible_calls::{
     NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
@@ -283,7 +284,7 @@ fn answer(
     };
     let mut doubts = match &mut callers {
         Some(callers) => check_with_gaps(db, project, &walk, &rows, callers, found)?,
-        None => check_importers(db, &walk, is_indexed, found.gaps)?,
+        None => check_importers(db, project, &walk, is_indexed, found.gaps)?,
     };
 
     let mut uses = std::mem::take(&mut doubts.uses);
@@ -701,6 +702,7 @@ fn unfollowed_callers_note(
 
 fn check_importers(
     db: &Connection,
+    project: Option<&Config>,
     walk: &WalkedImpact,
     is_indexed: bool,
     gaps: Vec<String>,
@@ -708,7 +710,14 @@ fn check_importers(
     let is_asked =
         walk.target.kind == Kind::File && walk.direction != Directions::Down && is_indexed;
     let coverage = if is_asked { ResolutionCoverage::read(db, &walk.target.name)? } else { None };
+    let open = match project.filter(|_| is_asked) {
+        Some(project) => {
+            OpenImporters::of(db, &codemap_index::modules(project), &walk.target.name)?
+        }
+        None => None,
+    };
     let mut notes = gaps;
+    notes.extend(open.as_ref().map(ToString::to_string));
     if let Some(coverage) = coverage.filter(|coverage| coverage.unresolved > 0) {
         let imports = coverage.unresolved;
         notes.push(notes::unfollowed_imports_note("An importer", imports, &coverage));
@@ -733,9 +742,13 @@ fn check_importers(
         of_target: notes.clone(),
         warnings: Vec::new(),
         notes,
-        terminated_by: walk.terminated_by,
+        terminated_by: if open.is_some() && walk.terminated_by == Termination::Exhausted {
+            Termination::NotEverythingChecked
+        } else {
+            walk.terminated_by
+        },
         possible_calls: None,
-        not_checked: None,
+        not_checked: open.map(NotChecked::of_file),
     })
 }
 

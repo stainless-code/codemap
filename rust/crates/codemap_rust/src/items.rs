@@ -8,11 +8,13 @@ use ra_ap_syntax::ast::{
     HasVisibility,
 };
 use ra_ap_syntax::{SyntaxKind, SyntaxNode, TextRange};
+use serde_json::{Value, json};
 
 use crate::attributes::Attributes;
 use crate::copied;
 use crate::docs::{doc_of, is_comment};
 use crate::macros::Brackets;
+use crate::types::as_text;
 use crate::walk::{Local, Walk};
 
 /// Who may use an item.
@@ -55,21 +57,24 @@ impl<'a> Walk<'a> {
             ast::Item::Trait(one) => self.trait_item(&one),
             ast::Item::Impl(one) => self.implementation(&one),
             ast::Item::TypeAlias(one) => {
-                self.declare(&one, "type", None);
+                let symbol = self.declare(&one, "type", None);
                 self.block(|walk| {
-                    walk.generics(&one);
+                    walk.generics(&one, |_, nth| Some(nth));
+                    walk.note_type(symbol, one.ty().and_then(|typ| walk.typ(&typ)));
                     walk.maybe(one.type_bound_list().as_ref());
                     walk.maybe(one.ty().as_ref());
                 });
             }
             ast::Item::Const(one) => {
                 let value = one.body().map(|body| walk_text(self, body.syntax()));
-                self.constant(&one, "const", value);
+                let symbol = self.constant(&one, "const", value);
+                self.note_type(symbol, one.ty().and_then(|typ| self.typ(&typ)));
                 self.maybe(one.ty().as_ref());
                 self.maybe(one.body().as_ref());
             }
             ast::Item::Static(one) => {
-                self.constant(&one, "static", None);
+                let symbol = self.constant(&one, "static", None);
+                self.note_type(symbol, one.ty().and_then(|typ| self.typ(&typ)));
                 self.maybe(one.ty().as_ref());
                 self.maybe(one.body().as_ref());
             }
@@ -178,7 +183,7 @@ impl<'a> Walk<'a> {
         item: &(impl HasName + HasVisibility + ast::HasAttrs),
         kind: &'static str,
         value: Option<&'a str>,
-    ) {
+    ) -> Option<usize> {
         let equals = item.syntax().children_with_tokens().find(|one| one.kind() == SyntaxKind::EQ);
         let symbol = self.declare(item, kind, equals.map(|equals| equals.text_range()));
         let is_plain = |value: &&str| {
@@ -190,6 +195,14 @@ impl<'a> Walk<'a> {
         };
         if let (Some(symbol), Some(value)) = (symbol, value.filter(is_plain)) {
             self.facts.symbols[symbol].value = Some(value.to_owned());
+        }
+        symbol
+    }
+
+    /// What a field or a constant holds, what a function gives, and what an alias means.
+    fn note_type(&mut self, symbol: Option<usize>, typ: Option<Value>) {
+        if let Some((symbol, typ)) = symbol.zip(typ) {
+            self.facts.symbols[symbol].value_type = as_text(&typ);
         }
     }
 
@@ -224,16 +237,19 @@ impl<'a> Walk<'a> {
             // What a function around it has is none of its business, but a method has the
             // `T` of `impl<T>`.
             let outer = std::mem::take(&mut walk.locals);
-            let of_type = outer.iter().filter(|one| is_method && one.1 == Local::TypeParameter);
-            walk.locals.extend(of_type);
+            let of_type =
+                outer.iter().filter(|one| is_method && matches!(one.1, Local::TypeParameter(_)));
+            walk.locals.extend(of_type.cloned());
             let own = params.as_ref().and_then(|list| list.self_param()?.ty());
             let is_pinned = own.is_some_and(|own| walk.text_of(&own).contains("Pin<"));
             let is_pinned = std::mem::replace(&mut walk.is_pinned, is_pinned);
             walk.push(kind, Some(name), Some(symbol), lines);
             if is_method {
-                walk.locals.push(("self", Local::Variable));
+                walk.locals.push(("self", Local::Variable(Some(Value::from("Self").into()))));
             }
-            walk.generics(function);
+            walk.generics(function, |_, _| None);
+            let result = function.ret_type().and_then(|one| one.ty());
+            walk.note_type(Some(symbol), result.and_then(|typ| walk.typ(&typ)));
             if let Some(params) = &params {
                 walk.params(name, kind, params);
             }
@@ -277,12 +293,19 @@ impl<'a> Walk<'a> {
                 at,
                 end,
             });
-            self.pattern(pattern.syntax());
+            let given = typ.as_ref().and_then(|typ| self.typ(typ));
+            self.pattern(&pattern, given.as_ref());
         }
     }
 
-    /// `T` and `const N` of `<T: Clone, const N: usize>`, with all bounds.
-    fn generics(&mut self, item: &impl HasGenericParams) {
+    /// `T` and `const N` of `<T: Clone, const N: usize>`, with all bounds. `place_of` says
+    /// which type of `Store<A, B>` the nth one is, if the item belongs to a type.
+    fn generics(
+        &mut self,
+        item: &impl HasGenericParams,
+        place_of: impl Fn(&str, usize) -> Option<usize>,
+    ) {
+        let mut types = 0;
         for param in
             item.generic_param_list().iter().flat_map(ast::GenericParamList::generic_params)
         {
@@ -293,7 +316,21 @@ impl<'a> Walk<'a> {
             };
             if let Some(name) = name {
                 let name = self.name_of(&name);
-                self.locals.push((name, Local::TypeParameter));
+                let own = if let ast::GenericParam::TypeParam(one) = &param {
+                    one.type_bound_list()
+                } else {
+                    None
+                };
+                let bound = self.bounds_of(name, own, item.where_clause().as_ref());
+                let is_type = matches!(param, ast::GenericParam::TypeParam(_));
+                let place = is_type.then(|| place_of(name, types)).flatten();
+                types += usize::from(is_type);
+                let bound = match (place, bound) {
+                    (Some(place), Some(bound)) => Some(json!({ "param": place, "bound": bound })),
+                    (Some(place), None) => Some(json!({ "param": place })),
+                    (None, bound) => bound,
+                };
+                self.locals.push((name, Local::TypeParameter(bound.map(Into::into))));
             }
         }
         self.maybe(item.generic_param_list().as_ref());
@@ -318,7 +355,7 @@ impl<'a> Walk<'a> {
             walk.facts.symbols[symbol].class_scope = Some(walk.innermost().scope);
             // A variant and a function of a trait can be used by whoever knows the type.
             walk.here().reach = matches!(kind, "enum" | "trait").then(|| reach_of(item));
-            walk.generics(item);
+            walk.generics(item, |_, nth| Some(nth));
             read(walk, symbol);
             walk.around.pop();
         });
@@ -335,12 +372,14 @@ impl<'a> Walk<'a> {
             _ => None,
         };
         let body = list.map(|list| list.syntax().text_range());
-        self.members(item, kind, body, |walk, _| {
+        self.members(item, kind, body, |walk, symbol| {
             for field in list.iter().flat_map(|list| list.fields()) {
-                walk.declare(&field, "property", None);
+                let own = walk.declare(&field, "property", None);
+                walk.note_type(own, field.ty().and_then(|typ| walk.typ(&typ)));
                 walk.maybe(field.ty().as_ref());
             }
             if list.is_none() {
+                walk.note_type(Some(symbol), walk.types_of_fields(fields));
                 walk.maybe(fields);
             }
         });
@@ -350,7 +389,8 @@ impl<'a> Walk<'a> {
         let body = one.variant_list().map(|list| list.syntax().text_range());
         self.members(one, "enum", body, |walk, _| {
             for variant in one.variant_list().iter().flat_map(ast::VariantList::variants) {
-                walk.declare(&variant, "variant", None);
+                let own = walk.declare(&variant, "variant", None);
+                walk.note_type(own, walk.types_of_fields(variant.field_list().as_ref()));
                 walk.maybe(variant.field_list().as_ref());
                 walk.maybe(variant.const_arg().as_ref());
             }
@@ -378,8 +418,9 @@ impl<'a> Walk<'a> {
         self.attributes(one.syntax(), None);
         let lines = self.lines_of(one.syntax());
         self.block(|walk| {
-            walk.generics(one);
             let typ = one.self_ty();
+            let given = typ.as_ref().map_or_else(Vec::new, |typ| walk.types_in(typ));
+            walk.generics(one, |name, _| given.iter().position(|one| *one == name));
             walk.maybe(typ.as_ref());
             walk.maybe(one.trait_().as_ref());
             let name = typ.as_ref().and_then(|typ| walk.name_of_type(typ)).unwrap_or("*");
@@ -401,6 +442,16 @@ impl<'a> Walk<'a> {
             walk.maybe(one.assoc_item_list().as_ref());
             walk.around.pop();
         });
+    }
+
+    /// `K` and `V` of `Store<'a, K, V>`
+    fn types_in(&self, typ: &ast::Type) -> Vec<&'a str> {
+        let ast::Type::PathType(one) = without_references(typ) else { return Vec::new() };
+        let list = one.path().and_then(|path| path.segment()?.generic_arg_list());
+        let args = list.iter().flat_map(ast::GenericArgList::generic_args);
+        args.filter(|arg| matches!(arg, ast::GenericArg::TypeArg(_)))
+            .map(|arg| self.text_of(&arg))
+            .collect()
     }
 
     /// `Store` of `&mut crate::Store<'a>`

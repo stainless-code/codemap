@@ -24,7 +24,8 @@ pub struct RustBefore {
 const TREE: &str = "";
 
 const SYMBOLS: &str = "
-    SELECT s.name, s.scope_local_id, s.id || ' ' || s.kind || ' ' || s.is_exported
+    SELECT s.name, s.scope_local_id,
+           s.id || ' ' || s.kind || ' ' || s.is_exported || coalesce(' ' || s.value_type, '')
     FROM symbols s JOIN scopes o ON o.file_path = s.file_path AND o.local_id = s.scope_local_id
     WHERE s.file_path = ? AND o.kind IN ('module', 'namespace', 'class', 'interface')";
 
@@ -62,6 +63,10 @@ const OTHER_NAMES: &str = "
     SELECT DISTINCT s.local_name FROM json_each(?) name
     CROSS JOIN import_specifiers s ON s.imported_name = name.value
     WHERE s.local_name <> s.imported_name AND s.file_path GLOB '*.rs'";
+
+const READERS: &str = "
+    SELECT DISTINCT s.file_path FROM json_each(?) source
+    CROSS JOIN call_sources s ON s.source_path = source.value";
 
 impl RustBefore {
     /// `files` are those that come, go or change, of any language.
@@ -108,6 +113,9 @@ impl RustBefore {
             }
         }
         let mut files = ask(FILES_THAT_SAY, &all.iter().map(String::as_str).collect())?;
+        // `open()?.save()` depends on what `open` gives, and a name on that way too.
+        let asked: BTreeSet<&str> = files.iter().chain(&self.files).map(String::as_str).collect();
+        files.extend(ask(READERS, &asked)?);
         files.extend(self.files);
         files.extend(relinked.iter().filter(|path| codemap_crates::is_rust(path)).cloned());
         files.sort_unstable();

@@ -40,6 +40,7 @@ pub(super) struct Target {
 
 /// What a name stands for. Each language finds that in its own way, and from there on
 /// the walk is the same.
+#[derive(Clone, Copy)]
 pub(super) enum Meaning<'a> {
     Symbol(&'a Symbol),
     Module(File),
@@ -299,20 +300,23 @@ impl<'a> Receivers<'a> {
             return Ok(place.this.as_deref().cloned());
         }
         let meaning = self.meaning(name, place, Space::Value);
-        self.object_of(meaning.as_ref())
+        self.object_of(meaning)
     }
 
-    fn object_of(&mut self, meaning: Option<&Meaning>) -> Result<Object> {
+    fn object_of(&mut self, meaning: Option<Meaning>) -> Result<Object> {
         match meaning {
             Some(Meaning::Symbol(symbol)) => self.value_of(symbol),
-            Some(&Meaning::Module(module)) => Ok(Some(ObjectKind::Module(module).into())),
+            Some(Meaning::Module(module)) => Ok(Some(ObjectKind::Module(module).into())),
             None => Ok(None),
         }
     }
 
     fn meaning(&mut self, name: Name, place: &Place, space: Space) -> Option<Meaning<'a>> {
         if self.index.python.has(place.file) {
-            return self.python_meaning(place.file, name, place.scope.unwrap_or_default());
+            // `Store`, or `store.Store`.
+            let path = self.members.texts.name_text(name).to_owned();
+            let scope = place.scope.unwrap_or_default();
+            return Meaning::of(self.python_path(place.file, &path, scope)?);
         }
         if space == Space::Value
             && let Some(module) = self.imported_module(name, place)
@@ -555,7 +559,7 @@ impl<'a> Receivers<'a> {
             }
             &ObjectKind::Module(module) => {
                 let meaning = self.member_of_module(module, name);
-                self.object_of(meaning.as_ref())
+                self.object_of(meaning)
             }
             ObjectKind::Literal { properties, place } => {
                 match self.members.value_types.property(*properties, name) {

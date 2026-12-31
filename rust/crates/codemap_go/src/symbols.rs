@@ -68,13 +68,13 @@ impl<'a> Walk<'a> {
                 walk.here().name = format!("{parent}.{name}");
             }
             walk.test(function, name, lines);
-            if let Some(receiver) = &function.recv {
-                walk.types_of(receiver);
-                walk.bind_fields(receiver);
-            }
             // The types of a generic one: `func (s *Set[K]) Add(key K)`
             for typ in receiver.iter().flat_map(|one| type_params_of(&one.typ)) {
                 walk.bind(typ.pos, Local::Variable(None));
+            }
+            if let Some(receiver) = &function.recv {
+                walk.types_of(receiver);
+                walk.bind_fields(receiver);
             }
             walk.bind_signature(&function.typ);
             if let Some(body) = &function.body {

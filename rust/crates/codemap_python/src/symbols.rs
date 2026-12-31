@@ -51,7 +51,8 @@ impl<'a> Walk<'a> {
         );
         let is_test = self.test(function, (line_start, line_end));
 
-        let typed = self.typed_parameters(function);
+        let checked = self.checked_in(&function.body);
+        let typed = self.typed_parameters(function, &checked);
         let scope_kind = if is_method { "method" } else { "function" };
         self.push(AroundKind::Function, scope_kind, name, Some(symbol), (line_start, line_end));
         let is_static =
@@ -59,6 +60,8 @@ impl<'a> Walk<'a> {
         let around = self.here();
         around.is_async = function.is_async;
         around.typed = typed;
+        around.checked = checked;
+        around.parameters = function.parameters.iter().map(|one| &*one.name().id).collect();
         around.bound = Bound::of_function(
             &function.parameters,
             function.type_params.as_deref(),
@@ -80,6 +83,7 @@ impl<'a> Walk<'a> {
                 walk.visit_annotation(returns);
             }
         });
+        self.add_typed_names(&function.body);
         self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
@@ -137,6 +141,8 @@ impl<'a> Walk<'a> {
                 walk.visit_arguments(arguments);
             }
         });
+        self.here().typed = self.typed_members(class);
+        self.note_values(&class.body);
         self.fixtures_of_class(class);
         for statement in &class.body {
             self.visit_stmt(statement);
@@ -227,8 +233,14 @@ impl<'a> Walk<'a> {
         if !self.here().constants.insert(name) {
             return;
         }
-        let value_type =
-            annotation.and_then(|one| self.written_type(one)).and_then(|typed| typed.way.to_json());
+        let written = match (annotation, value) {
+            (Some(annotation), _) => self.written_type(annotation),
+            (None, Some(value)) if self.innermost().values.contains(&name) => {
+                self.type_of_value(value).filter(|typed| typed.way.says_more())
+            }
+            _ => None,
+        };
+        let value_type = written.and_then(|typed| typed.way.to_json());
         let annotation =
             annotation.map_or_else(String::new, |one| format!(": {}", self.text(one.range())));
         let lines = (self.line(statement.start()), self.last_line(statement));
@@ -364,8 +376,7 @@ impl<'a> Walk<'a> {
             // `class A(make_base())` has no name to look for.
             _ => return,
         };
-        let relation = "extends";
-        self.facts.bases.push(Base { class, relation, name, qualified, type_args });
+        self.facts.bases.push(Base { class, relation: "extends", name, qualified, type_args });
     }
 
     fn add_params(&mut self, name: &'a str, kind: &'static str, function: &'a StmtFunctionDef) {

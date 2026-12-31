@@ -35,6 +35,8 @@ class Fast(Store):
 
 def open_it() -> Store: return Store()
 
+current = Store()
+
 def many() -> list[Store]: return []
 
 @cache
@@ -69,6 +71,61 @@ const KNOWN: &[(&str, &str)] = &[
     ("def f(s: Store): return lambda s: s.save()", "-"),
     ("def f[Store](s: Store): s.save()", "-"),
     ("def f(): many().save()", "- many"),
+    // A variable of the function.
+    ("def f():\n    s = Store()\n    s.save()", "Store Store.save"),
+    ("def f():\n    s = open_it()\n    r = s.repo\n    r.get()", "open_it Repo.get"),
+    ("def f(s: Store):\n    r = None\n    r = s.repo\n    r.get()", "Repo.get"),
+    ("def f():\n    s: Store = make()\n    s = make()\n    s.save()", "- - Store.save"),
+    ("async def f(s: Store):\n    r = await s.load()\n    r.get()", "Store.load Repo.get"),
+    (
+        "def f(a):\n    if a: s = Store()\n    else: s = Store()\n    s.save()",
+        "Store Store Store.save",
+    ),
+    ("def f(a):\n    s = Store()\n    if a: s = Fast()\n    s.save()", "Store Fast -"),
+    ("def f(a):\n    s = Store()\n    for s in a: s.save()", "Store -"),
+    ("def f(a):\n    s, b = Store(), 1\n    s.save()", "Store -"),
+    ("def f(s):\n    s = Store()\n    s.save()", "Store -"),
+    ("def f():\n    s = Store()\n    if isinstance(s, Fast): s.save()", "Store - -"),
+    ("def f():\n    s = Store()\n    return lambda s: s.save()", "Store -"),
+    // An attribute that a method gives to the object.
+    (
+        "class A:\n    def __init__(self, s: Store): self.s = s\n    def f(self): self.s.save()",
+        "Store.save",
+    ),
+    (
+        "class A:\n    def __init__(self): self.s = Store()\n    def f(self): self.s.repo.get()",
+        "Repo.get",
+    ),
+    (
+        "class A:\n    def __init__(self): self.s: Store = make()\n    def f(self): self.s.save()",
+        "Store.save",
+    ),
+    (
+        "class A:\n    def __init__(self, s: Store): self.s = s\n    def g(self): self.s = None\n    def f(self): self.s.save()",
+        "Store.save",
+    ),
+    (
+        "class A:\n    def __init__(self, s: Store): self.s = s\n    def g(self): self.s = Fast()\n    def f(self): self.s.save()",
+        "-",
+    ),
+    ("class A:\n    def __init__(self, s): self.s = s\n    def f(self): self.s.save()", "-"),
+    (
+        "class A:\n    def __init__(self, s: Store): self.s = s\n    def f(self):\n        if isinstance(self.s, Fast): self.s.save()",
+        "- -",
+    ),
+    (
+        "class A:\n    def __init__(self, Store): self.s = Store()\n    def f(self): self.s.save()",
+        "-",
+    ),
+    // A variable of a module, or of the body of a class.
+    ("S = Store()\ndef f(): S.save()", "Store.save"),
+    ("S = Store()\ndef f(): S.repo.get()", "Repo.get"),
+    ("def f(): store.current.save()", "Store.save"),
+    ("S = None\ndef f():\n    global S\n    S = Store()\ndef g(): S.save()", "Store"),
+    ("S = Store()\nS = Fast()\ndef f(): S.save()", "-"),
+    ("S = Store()\ndef g():\n    global S\n    S = Fast()\ndef f(): S.save()", "-"),
+    ("class A:\n    s = Store()\n    def f(self): self.s.save()", "Store.save"),
+    ("class A:\n    s = None\n    def f(self): self.s.save()", "-"),
     // A decorator can make anything of a function.
     ("def f(): made().save()", "- made"),
 ];
@@ -111,8 +168,10 @@ fn a_method_is_found_by_the_types_that_are_written() {
 #[test]
 fn a_call_follows_the_types_that_are_written() {
     let project = Project::empty();
-    let shop =
-        |field: &str| format!("from store import Repo, Fast\nclass Shop:\n    it: {field}\n");
+    let shop = |field: &str| {
+        let import = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from store import Repo, Fast\n";
+        format!("{import}class Shop:\n    it: '{field}'\n")
+    };
     let use_it = "from shop import Shop\ndef f(s: Shop): s.it.get()\n";
     let texts = [
         ("shop.py", shop("Repo"), "Repo.get"),
@@ -135,4 +194,27 @@ fn a_call_follows_the_types_that_are_written() {
         project.assert_is_like_new(&text);
         assert_eq!(targets(&project, "f"), expected, "{text}");
     }
+}
+
+/// The type stands behind `from .shapes import *`, in a file that an update doesn't load
+/// before somebody asks for it.
+#[test]
+fn a_type_behind_a_star_import_is_found_again() {
+    let project = Project::empty();
+    let user = "from service import Service\ndef f(s: Service): s.shape.draw()\n";
+    let files = [
+        ("img/__init__.py", "from .shapes import *\n"),
+        ("img/shapes.py", "class Shape:\n    def draw(self): pass\n"),
+        ("service.py", "import img\nclass Service:\n    shape: img.Shape\n"),
+        ("use.py", user),
+    ];
+    for (path, text) in files {
+        project.write(path, text);
+    }
+    project.run(Way::Update);
+    assert_eq!(targets(&project, "f"), "Shape.draw");
+    project.write("use.py", &format!("import os\n{user}"));
+    project.run(Way::Update);
+    project.assert_is_like_new("with one more import");
+    assert_eq!(targets(&project, "f"), "Shape.draw");
 }

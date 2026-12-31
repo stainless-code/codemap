@@ -6,6 +6,7 @@
 
 mod changed;
 mod edges;
+mod values;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -14,6 +15,7 @@ pub use changed::RustBefore;
 use codemap_crates::{Crates, Declared, Found, Outside};
 use rusqlite::{Connection, Row};
 use rustc_hash::FxHashSet;
+use values::{Called, Values};
 
 use crate::sql::{Chosen, Columns};
 
@@ -35,11 +37,12 @@ const BIND: &str = "
 
 const CALLS: &str = "
     SELECT id, callee_name, is_method_call, this_class_scope_id, scope_local_id,
-           callee_symbol_id, callee_resolution_kind
+           callee_symbol_id, callee_resolution_kind, receiver_symbol_id, receiver_type
     FROM calls WHERE file_path = ? ORDER BY id";
 
 const LINK: &str = "
-    UPDATE main.calls SET callee_symbol_id = ?, callee_resolution_kind = ? WHERE id = ?";
+    UPDATE main.calls
+    SET callee_symbol_id = ?, callee_resolution_kind = ?, receiver_symbol_id = ? WHERE id = ?";
 
 const HERITAGE: &str = "
     SELECT id, child_scope_local_id, coalesce(base_qualified_name, base_simple_name),
@@ -67,14 +70,31 @@ pub fn link_rust(
         "SELECT path FROM files WHERE language = 'rust' AND {} ORDER BY path",
         chosen.condition("path")
     );
+    db.execute(
+        &format!(
+            "DELETE FROM call_sources WHERE file_path GLOB '*.rs'
+             AND ({} OR file_path NOT IN (SELECT path FROM files))",
+            chosen.condition("file_path")
+        ),
+        chosen.params(),
+    )?;
+    let values = Values::load(db, crates)?;
     let mut files = db.prepare(&sql)?;
     let mut files = files.query(chosen.params())?;
     let mut has_changed = false;
     while let Some(row) = files.next()? {
-        let file = File { db, crates, path: row.text(0)?, needs: RefCell::default() };
+        let file = File {
+            db,
+            crates,
+            values: &values,
+            path: row.text(0)?,
+            needs: RefCell::default(),
+            asked: RefCell::default(),
+        };
         file.bind()?;
         file.find_bases()?;
         file.follow_calls()?;
+        edges::write_asked(db, file.path, file.asked.into_inner())?;
         has_changed |= edges::write_named(db, crates, file.path, file.needs.into_inner())?;
     }
     edges::write_of_blocks(db, crates)?;
@@ -84,9 +104,12 @@ pub fn link_rust(
 struct File<'a> {
     db: &'a Connection,
     crates: &'a Crates,
+    values: &'a Values<'a>,
     path: &'a str,
     /// The files of all that its names mean.
     needs: RefCell<BTreeSet<String>>,
+    /// The files that say what the objects of its calls are.
+    asked: RefCell<BTreeSet<String>>,
 }
 
 /// Where a name stands, which decides which one of several it is.
@@ -264,26 +287,36 @@ impl File<'_> {
         let mut write = self.db.prepare_cached(LINK)?;
         let mut rows = rows.query([self.path])?;
         while let Some(row) = rows.next()? {
-            let Meaning { symbol, kind, .. } = self.called(row)?;
-            let is_known = row.get::<_, Option<i64>>(5)? == symbol && row.optional_text(6)? == kind;
+            let (Meaning { symbol, kind, .. }, object) =
+                if row.get(2)? { self.called_on_object(row)? } else { (self.called(row)?, None) };
+            let is_known = row.get::<_, Option<i64>>(5)? == symbol
+                && row.optional_text(6)? == kind
+                && row.get::<_, Option<i64>>(7)? == object;
             if !is_known {
-                write.execute((symbol, kind, row.get::<_, i64>(0)?))?;
+                write.execute((symbol, kind, object, row.get::<_, i64>(0)?))?;
             }
         }
         Ok(())
     }
 
+    /// The method behind `store.save()`, and the type of `store`.
+    fn called_on_object(&self, row: &Row) -> rusqlite::Result<(Meaning, Option<i64>)> {
+        let Some((_, name)) = row.text(1)?.rsplit_once('.') else { return Ok(Default::default()) };
+        let place = (self.path, row.get::<_, Option<u32>>(4)?.unwrap_or_default());
+        let Some(way) = row.optional_text(8)? else { return Ok(Default::default()) };
+        let Called { object, method, is_outside } =
+            self.values.method(place, way, name, &self.asked);
+        let meaning =
+            match method.and_then(|method| Some((self.crates.place_of(method)?.0, method))) {
+                Some((file, method)) => self.symbol(file, method),
+                None if is_outside => Meaning::of("library"),
+                None => Meaning::default(),
+            };
+        Ok((meaning, object))
+    }
+
     fn called(&self, row: &Row) -> rusqlite::Result<Meaning> {
         let callee = row.text(1)?;
-        if row.get(2)? {
-            // `self.save()`
-            let own: Option<u32> = row.get(3)?;
-            let name = callee.strip_prefix("self.").filter(|name| !name.contains('.'));
-            let member = own.zip(name).and_then(|(scope, name)| {
-                self.member(self.crates.type_of_body(self.path, scope)?, name)
-            });
-            return Ok(member.unwrap_or_default());
-        }
         let Some(scope) = row.get::<_, Option<u32>>(4)? else { return Ok(Meaning::default()) };
         if let Some(name) = callee.strip_suffix('!') {
             return Ok(self.called_macro(name, scope));
@@ -329,7 +362,7 @@ fn called_outside(other: Outside, callee: &str) -> Meaning {
 }
 
 /// Names that every file of Rust has, and its own types.
-const PRELUDE: [&str; 56] = [
+const PRELUDE: [&str; 61] = [
     "AsMut",
     "AsRef",
     "Box",
@@ -374,13 +407,18 @@ const PRELUDE: [&str; 56] = [
     "char",
     "drop",
     "f32",
+    "f16",
+    "f128",
     "f64",
+    "i128",
+    "i16",
     "i32",
     "i64",
     "i8",
     "isize",
     "size_of",
     "str",
+    "u128",
     "u16",
     "u32",
     "u64",

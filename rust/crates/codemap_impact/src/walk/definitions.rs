@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use codemap_db::unfollowed;
+use codemap_text::has_go_ending;
 use rusqlite::{Connection, Row};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
@@ -119,6 +120,11 @@ impl CallSite {
 
     pub(crate) fn is_of_library(&self) -> bool {
         self.resolution.as_deref() == Some("library")
+    }
+
+    /// `close(done)` in Go, which is never a function of the project.
+    pub(crate) fn is_built_into_go(&self) -> bool {
+        self.resolution.as_deref() == Some("global") && has_go_ending(&self.file_path)
     }
 
     pub(crate) fn is_of_unknown_value(&self) -> bool {

@@ -1,19 +1,10 @@
 //! What a small file becomes. Whole projects are in `scripts/known-answers/rust`.
 
-use codemap_db::rows::{Read, Rows, Table};
-use codemap_rust::{extract, outline};
+mod reading;
 
-/// The values of each row, with `-` for none.
-fn rows<const N: usize>(source: &str, table: Table, columns: [&str; N]) -> Vec<String> {
-    let mut rows = Rows::default();
-    let place = rows.text("src/a.rs");
-    extract(source, &mut rows, place, false);
-    let shown = |value: Read| {
-        let text = value.text().map(ToOwned::to_owned);
-        text.or_else(|| value.number().map(|one| one.to_string())).unwrap_or_else(|| "-".to_owned())
-    };
-    rows.read(table, columns).map(|row| row.map(shown).join(" ")).collect()
-}
+use codemap_db::rows::{Rows, Table};
+use codemap_rust::{extract, outline};
+use reading::rows;
 
 /// The code in a function, and what its calls look like.
 fn calls_in(body: &str) -> Vec<String> {

@@ -13,12 +13,12 @@ use super::super::definitions::{
 };
 use super::bases::BaseMembers;
 use super::{Caller, Link, caller_node};
-use crate::go_types;
 use crate::languages::Languages;
 use crate::module_objects::ModuleObjectSearch;
 use crate::object_functions::find_certain_calls;
 use crate::possible_calls::BareCall;
 use crate::sql::{json, rows};
+use crate::versions::versions;
 
 const REPLACED: &str = include_str!("replaced.sql");
 const MADE_CLASSES: &str = include_str!("made_classes.sql");
@@ -64,7 +64,7 @@ impl CallerStep {
     /// Calls lead to one of the versions that a package of Go has for each system.
     fn add_versions(&mut self, db: &Connection) -> rusqlite::Result<()> {
         let own = self.members.iter().map(|one| (one.id, &*one.file_path));
-        self.ids.extend(go_types::versions(db, own)?);
+        self.ids.extend(versions(db, own)?);
         Ok(())
     }
 
@@ -384,7 +384,7 @@ impl<'db> CallerSearch<'db> {
 
     /// Whether a call that leads elsewhere, or nowhere, may still mean the step.
     fn is_meant_by_name(&mut self, step: &CallerStep, call: &CallSite) -> rusqlite::Result<bool> {
-        let is_of_library = self.is_defined && call.is_of_library();
+        let is_of_library = self.is_defined && (call.is_of_library() || call.is_built_into_go());
         let leads_elsewhere = call.callee_kind.as_deref().is_some_and(is_callable);
         if call.creates || is_of_library || leads_elsewhere {
             return Ok(false);

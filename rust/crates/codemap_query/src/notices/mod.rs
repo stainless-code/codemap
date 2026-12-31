@@ -6,6 +6,7 @@ mod cut;
 mod in_components;
 mod member_calls;
 mod missing;
+mod open_importers;
 mod python_packages;
 pub(crate) mod uncertain;
 mod unfollowed;
@@ -125,6 +126,7 @@ impl Prepared<'_> {
         }
         messages.extend(in_components::find(question, db, config)?);
         messages.extend(copied_imports::find(question, db)?);
+        messages.extend(open_importers::find(question, db, config)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);
         if let Some(judged) = self.judged().map_err(Problem::Refused)? {

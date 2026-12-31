@@ -68,6 +68,8 @@ pub(crate) struct Walk<'a> {
     pub(crate) used: FxHashSet<(usize, &'a str)>,
     /// Names of the own package that the file uses.
     pub(crate) own_names: FxHashSet<&'a str>,
+    /// The places of `import . "x"` among the imports.
+    pub(crate) dot_imports: Vec<usize>,
     pub(crate) project: &'a dyn Packages,
     /// Where only a type can stand.
     pub(crate) is_type: bool,
@@ -101,6 +103,7 @@ impl<'a> Walk<'a> {
             taken: Vec::new(),
             used: FxHashSet::default(),
             own_names: FxHashSet::default(),
+            dot_imports: Vec::new(),
             project,
             is_type: false,
             is_write: false,
@@ -130,6 +133,7 @@ impl<'a> Walk<'a> {
                 Declaration::Variable(variables) => self.variables(variables),
             }
         }
+        self.add_names_of_dot_imports(&file.pkg_name.name);
         self.add_imported_names();
         self.split_imports();
         self.add_dependencies(&file.pkg_name.name);

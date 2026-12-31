@@ -195,7 +195,7 @@ const LESSONS: &[Lesson] = &[
         ("google/cloud/own.py", "x = 1\n"),
         ("a.py", "from google.cloud import bigquery\nfrom google.cloud import own\n"),
     ], asks: &[(IMPORTS, &["a.py google.cloud -> ?", "a.py google.cloud.own -> google/cloud/own.py"])] },
-    // 12 and 22 need the type of a parameter.
+    // 12 and 22 need the type of a parameter. The call stays open, and `impact` names it.
     Lesson { number: 12, files: &[
         ("models.py", "class Thing:\n    def visible(self): pass\n"),
         ("a.py", "from models import Thing as ThingModel\ndef f(row: ThingModel):\n    row.visible()\n"),

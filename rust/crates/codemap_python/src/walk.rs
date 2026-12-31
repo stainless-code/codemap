@@ -45,8 +45,14 @@ pub(crate) struct Around<'a> {
     pub(crate) inner: Vec<Bound<'a>>,
     /// The parameter of a method that holds its object: `self`, or `cls`.
     pub(crate) receiver: Option<&'a str>,
-    /// Its parameters whose type is known.
+    /// The names in it whose type is known. Those of a class are the attributes that its
+    /// methods give to `self`, and only its own methods use them.
     pub(crate) typed: Vec<(&'a str, Typed)>,
+    pub(crate) parameters: Vec<&'a str>,
+    /// Names of a module or a class that get only one value.
+    pub(crate) values: Vec<&'a str>,
+    /// `store` and `self.item`, if the function asks `isinstance` about them.
+    pub(crate) checked: Vec<&'a str>,
     /// Parameters of its tests that `parametrize` gives a value.
     pub(crate) given: Vec<&'a str>,
 }
@@ -157,6 +163,7 @@ impl<'a> Walk<'a> {
         self.tests = Tests::of(body);
         self.docstring_of(body);
         self.here().bound = Bound::of(body);
+        self.note_values(body);
         self.visit_body(body);
         self.add_exports(body, self.file == FileKind::Package);
         self.facts.has_side_effects = has_effects(body);
@@ -200,6 +207,9 @@ impl<'a> Walk<'a> {
             inner: Vec::new(),
             receiver: None,
             typed: Vec::new(),
+            parameters: Vec::new(),
+            values: Vec::new(),
+            checked: Vec::new(),
             given: Vec::new(),
         });
     }

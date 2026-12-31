@@ -2,18 +2,19 @@
 //! `store.save()`. Only what is certain is written down.
 
 use codemap_facts::Way;
-use ruff_python_ast::{Expr, Operator, Stmt, StmtFunctionDef};
+use ruff_python_ast::{Expr, ExprAttribute, Operator, Stmt, StmtClassDef, StmtFunctionDef};
 use ruff_text_size::Ranged;
 
-use crate::bound::Bound;
+use crate::assigned::{Assigned, Source};
+use crate::bound::{Bound, How};
 use crate::names::Search;
 use crate::walk::{AroundKind, Walk};
 
-/// A parameter with an annotation.
-#[derive(Clone)]
+/// What a parameter, a variable or an attribute is.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Typed {
     pub(crate) way: Way,
-    /// Where its type is written.
+    /// Where the names in it are looked up.
     scope: u32,
 }
 
@@ -65,7 +66,11 @@ impl<'a> Walk<'a> {
     }
 
     /// The parameters that keep the type that is written for them.
-    pub(crate) fn typed_parameters(&self, function: &'a StmtFunctionDef) -> Vec<(&'a str, Typed)> {
+    pub(crate) fn typed_parameters(
+        &self,
+        function: &'a StmtFunctionDef,
+        checked: &[&str],
+    ) -> Vec<(&'a str, Typed)> {
         let StmtFunctionDef { parameters, body, type_params, .. } = function;
         // `def first[T](item: T)`
         let is_open = |annotation: &Expr| {
@@ -82,7 +87,7 @@ impl<'a> Walk<'a> {
                 .and_then(|one| self.written_type(one));
             let Some(written) = written else { continue };
             let gets_value = again.get_or_insert_with(|| Bound::of(body)).how(name).is_some();
-            if !gets_value && !self.is_checked(name, body) {
+            if !gets_value && !checked.contains(&name) {
                 typed.push((name, written));
             }
         }
@@ -90,13 +95,82 @@ impl<'a> Walk<'a> {
     }
 
     /// Behind `isinstance(store, Fast)`, the object is one of another class.
-    fn is_checked(&self, name: &str, body: &[Stmt]) -> bool {
-        let Some((first, last)) = body.first().zip(body.last()) else { return false };
+    pub(crate) fn checked_in(&self, body: &[Stmt]) -> Vec<&'a str> {
+        let Some((first, last)) = body.first().zip(body.last()) else { return Vec::new() };
         let code = self.text(first.range().cover(last.range()));
-        code.match_indices("isinstance(").any(|(at, start)| {
+        let asked = code.match_indices("isinstance(").map(|(at, start)| {
             let rest = code[at + start.len()..].trim_ascii_start();
-            rest.strip_prefix(name).is_some_and(|rest| !rest.starts_with(is_part_of_name))
-        })
+            &rest[..rest.find(|c| !is_part_of_name(c) && c != '.').unwrap_or(rest.len())]
+        });
+        asked.collect()
+    }
+
+    /// The variables of a function, after its parameters. Each may use the ones before.
+    pub(crate) fn add_typed_names(&mut self, body: &'a [Stmt]) {
+        for (name, sources) in by_name(Assigned::names(body)) {
+            let around = self.innermost();
+            let is_open = around.bound.how(name) != Some(How::Variable)
+                || around.parameters.contains(&name)
+                || around.checked.contains(&name);
+            if !is_open && let Some(typed) = self.type_of_all(&sources) {
+                self.here().typed.push((name, typed));
+            }
+        }
+    }
+
+    /// The variables of a module, or those in the body of a class, that get one value and
+    /// no annotation.
+    pub(crate) fn note_values(&mut self, body: &'a [Stmt]) {
+        let found = by_name(Assigned::names(body)).into_iter();
+        let with_one = found.filter(|(_, sources)| matches!(sources[..], [Source::Value(_)]));
+        self.here().values = with_one.map(|(name, _)| name).collect();
+    }
+
+    /// `self.repo = repo`, if all methods agree. A type in the body of the class goes
+    /// first, and linking finds it.
+    pub(crate) fn typed_members(&self, class: &'a StmtClassDef) -> Vec<(&'a str, Typed)> {
+        let mut found = Vec::new();
+        for method in class.body.iter().filter_map(Stmt::as_function_def_stmt) {
+            let checked = self.checked_in(&method.body);
+            let typed = self.typed_parameters(method, &checked);
+            let bound =
+                Bound::of_function(&method.parameters, method.type_params.as_deref(), &method.body);
+            for (name, source) in Assigned::members(method) {
+                let typed = match source {
+                    Source::Written(annotation) => self.written_type(annotation),
+                    Source::Value(Expr::Name(value)) if bound.how(&value.id).is_some() => typed
+                        .iter()
+                        .find(|(known, _)| **known == *value.id)
+                        .map(|one| one.1.clone()),
+                    Source::Value(value) if !uses_any(value, &bound) => self.type_of_value(value),
+                    _ => None,
+                };
+                found.push((name, typed));
+            }
+        }
+        let in_body = Bound::of(&class.body);
+        let members = by_name(found).into_iter().filter(|(name, _)| in_body.how(name).is_none());
+        members.filter_map(|(name, types)| Some((name, one_type(types)?))).collect()
+    }
+
+    fn type_of_all(&self, sources: &[Source<'a>]) -> Option<Typed> {
+        let written = sources.iter().find_map(|source| match source {
+            Source::Written(annotation) => Some(*annotation),
+            _ => None,
+        });
+        if let Some(annotation) = written {
+            return self.written_type(annotation);
+        }
+        one_type(sources.iter().map(|source| match source {
+            Source::Value(value) => self.type_of_value(value),
+            _ => None,
+        }))
+    }
+
+    /// `Store()`, `store.repo`, `await load()`.
+    pub(crate) fn type_of_value(&self, value: &Expr) -> Option<Typed> {
+        let (way, scope) = self.way_to(value)?;
+        Some(Typed { way, scope })
     }
 
     /// The way to the object of `store.repo.save()`, and the scope where it begins.
@@ -123,6 +197,13 @@ impl<'a> Walk<'a> {
                 }
             }
             Expr::Attribute(attribute) => {
+                let name = self.text(object.range());
+                if self.around.iter().any(|around| around.checked.contains(&name)) {
+                    return None;
+                }
+                if let Some(Typed { way, scope }) = self.typed_member(attribute) {
+                    return Some((way, scope));
+                }
                 let (way, scope) = self.way_to(&attribute.value)?;
                 Some((way.member(self.text(attribute.attr.range())), scope))
             }
@@ -138,6 +219,15 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// `self.repo` in a method of the class that gives it a value.
+    fn typed_member(&self, attribute: &ExprAttribute) -> Option<Typed> {
+        let object = self.text(attribute.value.as_name_expr()?.range());
+        let class = self.class_of_own_object(object)?;
+        let class = self.around.iter().find(|around| around.scope == class)?;
+        let typed = class.typed.iter().find(|(name, _)| *name == attribute.attr.id)?;
+        Some(typed.1.clone())
+    }
+
     fn typed_parameter(&self, name: &str) -> Option<Typed> {
         let here = self.innermost();
         if here.inner.iter().any(|bound| bound.how(name).is_some()) {
@@ -147,6 +237,35 @@ impl<'a> Walk<'a> {
         let around = functions.find(|around| around.bound.how(name).is_some())?;
         let typed = around.typed.iter().find(|(own, _)| *own == name)?;
         Some(typed.1.clone())
+    }
+}
+
+/// All that is said about one name, in the order of the first places.
+fn by_name<T>(found: Vec<(&str, T)>) -> Vec<(&str, Vec<T>)> {
+    let mut names: Vec<(&str, Vec<T>)> = Vec::new();
+    for (name, one) in found {
+        match names.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, all)) => all.push(one),
+            None => names.push((name, vec![one])),
+        }
+    }
+    names
+}
+
+fn one_type(types: impl IntoIterator<Item = Option<Typed>>) -> Option<Typed> {
+    let mut types = types.into_iter();
+    let first = types.next()??;
+    types.all(|one| one.as_ref() == Some(&first)).then_some(first)
+}
+
+/// Whether a value begins at a name of the function.
+fn uses_any(value: &Expr, bound: &Bound) -> bool {
+    match value {
+        Expr::Name(name) => bound.how(&name.id).is_some(),
+        Expr::Attribute(attribute) => uses_any(&attribute.value, bound),
+        Expr::Call(call) => uses_any(&call.func, bound),
+        Expr::Await(waiting) => uses_any(&waiting.value, bound),
+        _ => true,
     }
 }
 

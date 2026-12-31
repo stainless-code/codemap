@@ -142,6 +142,79 @@ export function rustSteps(
       );
       return `${path} with ${first}warn`;
     },
+    "say another type of a field, a result or an alias": () => {
+      const path = pick(modules());
+      const typ = `${pick(["", "", `${nameFor(pick(modules()))}::`])}${pick(["Store", "Kind", "Shop", "Held"])}`;
+      const around = pick([
+        "T",
+        "Option<T>",
+        "Vec<T>",
+        "Held<T>",
+        "&'static T",
+      ]);
+      const written = around.replace("T", typ);
+      const old =
+        /\n\n(?:pub struct Shop \{ pub store: |pub fn shop\(\) -> |pub type Held<T> = )[^\n]*\n/;
+      const line = pick([
+        `pub struct Shop { pub store: ${written} }`,
+        `pub fn shop() -> ${written} { todo!() }`,
+        `pub type Held<T> = ${pick(["T", "Option<T>", "Vec<T>"])};`,
+      ]);
+      const text = read(path);
+      if (old.test(text)) write(path, text.replace(old, `\n\n${line}\n`));
+      else append(path, line);
+      return `${path} ${line}`;
+    },
+    "call a method on an object": () => {
+      const [path, target] = [pick(modules()), pick(modules())];
+      const [module, n] = [nameFor(target), made++];
+      const lines = pick([
+        `fn on${n}(one: ${module}::Shop) { one.store.save(); one.store.run(); }`,
+        `fn on${n}() { ${module}::shop().save(); }`,
+        `use ${module}::*;\nfn on${n}(all: Vec<Shop>) { for one in all { one.store.save(); } }`,
+        `fn on${n}() { if let Some(one) = ${module}::shop() { one.save(); } }`,
+        `impl Store { pub fn save(&self) -> Shop { todo!() } }`,
+        `impl ${module}::Store { pub fn save(&self) {} }`,
+        `pub trait Saves { fn save(&self) {} }\nimpl<T> Saves for T {}`,
+      ]);
+      append(path, lines);
+      return `${path} ${lines}`;
+    },
+    "move an `impl` to another file": () => {
+      const [path, target] = [pick(modules()), pick(modules())];
+      const block = /\n\nimpl [^\n]*\{(?:[^\n]*\}|\n[\s\S]*?\n\})\n/.exec(
+        read(path),
+      )?.[0];
+      if (block === undefined) return `${path} (none)`;
+      write(path, read(path).replace(block, "\n"));
+      append(target, block.trim());
+      return `${path} -> ${target}`;
+    },
+    "rename a module with its file": () => {
+      const path = pick(modules());
+      const name = basename(path).replace(/\.rs$/, "");
+      if (["mod", "lib", "main"].includes(name)) return `${path} (stays)`;
+      const to = `${dirname(path)}/${name}X.rs`;
+      if (exists(to)) return `${to} (there)`;
+      project.move(path, to);
+      const line = new RegExp(`^((?:pub )?mod )${name};`, "gm");
+      for (const other of modules())
+        if (line.test(read(other)))
+          write(other, read(other).replaceAll(line, `$1${name}X;`));
+      return `${path} -> ${to}`;
+    },
+    "turn on another feature": () => {
+      const manifests = project
+        .files()
+        .filter((path) => basename(path) === "Cargo.toml");
+      const path = pick(manifests);
+      const old = /\n\n\[features\]\ndefault = [^\n]*\n/;
+      const line = `[features]\ndefault = ["${pick(["rt", "net", "full"])}"]`;
+      const text = read(path);
+      if (old.test(text)) write(path, text.replace(old, `\n\n${line}\n`));
+      else append(path, line);
+      return `${path} ${line}`;
+    },
     "edit a `Cargo.toml`": () => {
       const manifests = project
         .files()

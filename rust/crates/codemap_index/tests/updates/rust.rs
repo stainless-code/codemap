@@ -8,6 +8,8 @@ const MANIFEST: &str = "[package]\nname = \"shop\"\nedition = \"2024\"\n";
 const STORE: &str = "pub struct Store;\n";
 const SAVES: &str = "impl crate::store::Store {\n    pub fn save() {}\n}\n";
 
+const SAVES_HERE: &str = "pub struct Store;\n\nimpl Store {\n    pub fn zsave(&self) {}\n}\n";
+
 /// The files beside `src/main.rs`, and the texts of the one that changes. The calls in
 /// `main` lead elsewhere after each change.
 struct Case {
@@ -72,6 +74,54 @@ const CASES: &[Case] = &[
         texts: ["mod macros;\n", "#[macro_use]\nmod macros;\n"],
     },
     Case {
+        name: "a field with another type",
+        files: &[("src/a.rs", SAVES_HERE), ("src/b.rs", SAVES_HERE)],
+        main: "mod a;\nmod b;\nmod shop;\n\nfn main() {\n    shop::open().store.zsave();\n}\n",
+        path: "src/shop.rs",
+        texts: [
+            "pub struct Shop {\n    pub store: crate::a::Store,\n}\npub fn open() -> Shop {}\n",
+            "pub struct Shop {\n    pub store: crate::b::Store,\n}\npub fn open() -> Shop {}\n",
+        ],
+    },
+    Case {
+        name: "a type that a function gives, by a name that is passed on",
+        files: &[
+            ("src/a.rs", SAVES_HERE),
+            ("src/b.rs", SAVES_HERE),
+            ("src/shop.rs", "use crate::front::Store;\n\npub fn open() -> Option<Store> {}\n"),
+        ],
+        main: "mod a;\nmod b;\nmod front;\nmod shop;\n\nfn main() {\n    if let Some(one) = shop::open() {\n        one.zsave();\n    }\n}\n",
+        path: "src/front.rs",
+        texts: ["pub use crate::a::Store;\n", "pub use crate::b::Store;\n"],
+    },
+    Case {
+        name: "a method in a new file, for a type that nobody names",
+        files: &[
+            ("src/store.rs", STORE),
+            ("src/shop.rs", "pub fn open() -> Vec<crate::store::Store> {}\n"),
+        ],
+        main: "mod more;\nmod store;\nmod shop;\n\nfn main() {\n    for one in shop::open() {\n        one.zsave();\n    }\n}\n",
+        path: "src/more.rs",
+        texts: ["", "impl crate::store::Store {\n    pub fn zsave(&self) {}\n}\n"],
+    },
+    Case {
+        name: "a trait that somebody brings for its method",
+        files: &[
+            ("src/a.rs", "pub trait Ext {\n    fn zsave(&self) {}\n}\nimpl<T> Ext for T {}\n"),
+            ("src/store.rs", STORE),
+        ],
+        main: "mod a;\nmod front;\nmod store;\nuse front::*;\n\nfn go(one: store::Store) {\n    one.zsave();\n}\n",
+        path: "src/front.rs",
+        texts: ["// Nothing\n", "pub use crate::a::Ext;\n"],
+    },
+    Case {
+        name: "what an alias stands for",
+        files: &[("src/a.rs", SAVES_HERE), ("src/b.rs", SAVES_HERE)],
+        main: "mod a;\nmod b;\nmod names;\nuse names::Held;\n\nfn go(one: Held<a::Store, b::Store>) {\n    one?.zsave();\n}\n",
+        path: "src/names.rs",
+        texts: ["pub type Held<T, U> = Result<T, U>;\n", "pub type Held<T, U> = Result<U, T>;\n"],
+    },
+    Case {
         name: "a package with another name",
         files: &[
             ("a/Cargo.toml", "[package]\nname = \"a\"\nedition = \"2024\"\n"),
@@ -88,9 +138,10 @@ const CASES: &[Case] = &[
     },
 ];
 
-const TARGET: &str = "SELECT coalesce(max(s.file_path || ' ' || s.name), '') FROM calls c
-    JOIN symbols s ON s.id = c.callee_symbol_id
-    WHERE c.file_path = 'src/main.rs'";
+/// Where the last call in `main` leads.
+const TARGET: &str = "SELECT coalesce((SELECT s.file_path || ' ' || s.name
+    FROM calls c JOIN symbols s ON s.id = c.callee_symbol_id
+    WHERE c.file_path = 'src/main.rs' ORDER BY c.callee_name LIKE '%.zsave' DESC, c.id DESC LIMIT 1), '')";
 
 #[test]
 fn a_call_follows_what_changes_on_its_way() {

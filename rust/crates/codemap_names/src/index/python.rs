@@ -52,12 +52,13 @@ pub(crate) enum Thing<'a> {
 
 const SPECIFIERS: &str = "
     SELECT s.file_path, s.local_name, s.source, s.imported_name, i.resolved_path,
-           coalesce((
+           -- Only a lazy import stands in a function.
+           IIF(i.kind <> 'lazy', 0, coalesce((
              SELECT o.local_id FROM scopes o
              WHERE o.file_path = s.file_path AND o.kind IN ('function', 'method')
                AND i.line_number BETWEEN o.line_start AND o.line_end
              ORDER BY o.line_start DESC, o.local_id DESC LIMIT 1
-           ), 0)
+           ), 0))
     FROM files f
     CROSS JOIN import_specifiers s ON s.file_path = f.path
     CROSS JOIN imports i ON i.id = s.import_id
@@ -192,14 +193,6 @@ impl<'a> Index {
         // `import a.b` is known by its whole name only inside of the file.
         let import = self.python.import(file, 0, name)?;
         Some(self.imported_thing(file, import, 0))
-    }
-
-    /// The file that an import of the name leads to, if the file has one for it.
-    pub(crate) fn python_module_of(&self, file: File, name: Name, scope: u32) -> Option<File> {
-        let scopes = self.scopes.of(file);
-        let around = std::iter::successors(Some(scope), |&here| scopes.parent(here));
-        let mut found = around.filter_map(|here| self.python.import(file, here, name));
-        found.next().or_else(|| self.python.import(file, 0, name))?.target
     }
 
     /// What `from module import name` brings.
