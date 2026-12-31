@@ -46,7 +46,8 @@ fn patterns(text: &str, site: &Site, rename: &Rename) -> Option<Option<Patterns>
     if is_shorthand && is_attribute {
         return Some(Some((written.to_owned(), format!("{written}=\"{new_name}\""))));
     }
-    let is_tag = before.ends_with(['<', '/']);
+    // `<Form.Item>` is written like code.
+    let is_tag = before.ends_with(['<', '/']) && !rest[written.len()..].starts_with('.');
     let is_directive = written.starts_with("v-");
     if written == old_name || !is_tag && !is_directive {
         return None;

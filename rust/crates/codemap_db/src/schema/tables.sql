@@ -977,7 +977,8 @@ built_in(path) AS (
       SELECT file_path FROM package_entries
       WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in NOT GLOB '*/*')
       UNION
-      SELECT path FROM import_only_files
+      -- Frameworks and plugins find components by their folder.
+      SELECT path FROM files WHERE language IN ('astro','mdx','svelte','vue')
       UNION
       -- TypeScript reads declarations, and pages load public files by URL.
       SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
