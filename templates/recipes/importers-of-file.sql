@@ -33,6 +33,7 @@ uses AS (
   SELECT e.file_path, 're-export', e.line_start, COALESCE(e.re_export_imported_name, e.name)
   FROM places p
   CROSS JOIN exports e ON e.re_export_resolved_path = p.path AND e.is_re_export = 1
+   AND e.kind <> 'internal'
    AND e.file_path = ifnull(p.importer, e.file_path)
   UNION ALL
   SELECT d.file_path, iif(d.source_kind = 'type', 'type', 'dynamic'), d.line_start, d.type_taken

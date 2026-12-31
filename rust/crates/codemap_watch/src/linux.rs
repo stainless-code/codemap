@@ -36,7 +36,7 @@ pub(crate) struct Watching(Arc<OwnedFd>);
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        drop(write(&*self.0, &1_u64.to_ne_bytes()));
+        _ = write(&*self.0, &1_u64.to_ne_bytes());
     }
 }
 

@@ -1,5 +1,6 @@
 use codemap_index::Freshness;
 use codemap_project::Refusal;
+use codemap_query::LeftOut;
 use codemap_text::js;
 use serde_json::Value;
 
@@ -42,6 +43,8 @@ pub(crate) struct Notes {
     pub(crate) warning: Option<String>,
     /// What to do with a row
     pub(crate) actions: Option<Value>,
+    /// What isn't in the rows, because something may use it
+    pub(crate) left_out: Option<LeftOut>,
     pub(crate) affected_summary: Option<Value>,
     /// The one that it is about, if that isn't the server's own
     pub(crate) worktree: Option<String>,
@@ -120,6 +123,7 @@ impl Notes {
             ("graph_warning", self.graph_warning.clone()),
             ("warning", self.warning.clone()),
             ("actions", self.actions.as_ref().map(json)),
+            ("left-out", self.left_out.as_ref().map(js::stringify)),
             ("affected_summary", self.affected_summary.as_ref().map(json)),
             ("worktree", self.worktree.clone()),
         ];
@@ -135,6 +139,10 @@ impl Notes {
             ("X-Codemap-Warning", self.warning.as_deref().map(header_value)),
             ("X-Codemap-Affected-Summary", summary.as_deref().map(header_value)),
             ("X-Codemap-Actions", self.actions.as_ref().and_then(actions_header)),
+            (
+                "X-Codemap-Left-Out",
+                self.left_out.as_ref().map(|left| header_value(&js::stringify(left))),
+            ),
             ("X-Codemap-Worktree", self.worktree.as_deref().map(header_value)),
         ];
         headers.into_iter().filter_map(|(name, value)| Some((name, value?))).collect()

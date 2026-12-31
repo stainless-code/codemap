@@ -1,0 +1,39 @@
+{
+  "kind": "callers",
+  "question": "Which functions call `get_db` (examples/tutorial/flaskr/db.py) directly?",
+  "project": "flask",
+  "ask": {
+    "codemap": [
+      "impact",
+      "get_db",
+      "--in",
+      "examples/tutorial/flaskr/db.py",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "examples/tutorial/flaskr/auth.py#load_logged_in_user",
+    "examples/tutorial/flaskr/auth.py#register",
+    "examples/tutorial/flaskr/auth.py#login",
+    "examples/tutorial/flaskr/blog.py#index",
+    "examples/tutorial/flaskr/blog.py#get_post",
+    "examples/tutorial/flaskr/blog.py#create",
+    "examples/tutorial/flaskr/blog.py#update",
+    "examples/tutorial/flaskr/blog.py#delete",
+    "examples/tutorial/flaskr/db.py#init_db",
+    "examples/tutorial/tests/conftest.py#app",
+    "examples/tutorial/tests/test_auth.py#test_register",
+    "examples/tutorial/tests/test_blog.py#test_author_required",
+    "examples/tutorial/tests/test_blog.py#test_create",
+    "examples/tutorial/tests/test_blog.py#test_update",
+    "examples/tutorial/tests/test_blog.py#test_delete",
+    "examples/tutorial/tests/test_db.py#test_get_close_db"
+  ],
+  "found": "basedpyright 1.40.3 (all references), read by hand"
+}

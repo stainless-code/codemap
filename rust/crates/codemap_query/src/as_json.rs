@@ -9,12 +9,15 @@ use serde::Serialize;
 use crate::baselines::Baseline;
 use crate::diff::Difference;
 use crate::groups::{GroupBy, RowGroup};
+use crate::notices::LeftOut;
 
 /// How an answer is shown.
 #[derive(Clone, Copy, Debug)]
 pub struct Shape<'a> {
     /// What to do with the rows.
     pub actions: &'a [Action],
+    /// Only of a list that leaves something out.
+    pub left_out: Option<&'a LeftOut>,
     /// Otherwise a number would be a lie.
     pub is_measured: bool,
     /// Numbers, no rows.
@@ -23,9 +26,13 @@ pub struct Shape<'a> {
 
 /// How many rows there are.
 #[derive(Clone, Copy, Debug, JsonSchema, Serialize)]
-pub struct CountAnswer {
+pub struct CountAnswer<'a> {
     /// `null` if the data for it is missing, such as coverage.
-    pub count: Option<usize>,
+    count: Option<usize>,
+    /// What isn't in the number, because something may use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "LeftOut")]
+    left_out: Option<&'a LeftOut>,
 }
 
 /// The rows in groups, the largest first.
@@ -36,6 +43,10 @@ pub struct GroupedAnswer<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<ActionSchema>")]
     actions: Option<&'a [Action]>,
+    /// What isn't in the groups, because something may use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "LeftOut")]
+    left_out: Option<&'a LeftOut>,
     groups: Vec<CountedGroup>,
 }
 
@@ -61,6 +72,10 @@ pub struct ComparisonAnswer<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<ActionSchema>")]
     actions: Option<&'a [Action]>,
+    /// What isn't in the rows, because something may use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "LeftOut")]
+    left_out: Option<&'a LeftOut>,
     added: RowsOrCount,
     removed: RowsOrCount,
 }
@@ -99,6 +114,11 @@ impl<'a> Shape<'a> {
         !self.actions.is_empty() && rows.iter().any(|row| !row.contains_key("actions"))
     }
 
+    /// `count` is how many rows or findings there are.
+    pub fn count(&self, count: usize) -> CountAnswer<'a> {
+        CountAnswer { count: self.is_measured.then_some(count), left_out: self.left_out }
+    }
+
     pub fn groups(&self, by: GroupBy, groups: Vec<RowGroup>) -> GroupedAnswer<'a> {
         let has_use = groups.iter().any(|group| self.needs_actions(&group.rows));
         let is_known = !self.is_summary || self.is_measured;
@@ -110,6 +130,7 @@ impl<'a> Shape<'a> {
         GroupedAnswer {
             group_by: by,
             actions: (!self.is_summary && has_use).then_some(self.actions),
+            left_out: self.left_out,
             groups: groups.collect(),
         }
     }
@@ -137,6 +158,7 @@ impl<'a> Shape<'a> {
             baseline,
             current_row_count: self.is_measured.then_some(count),
             actions: (has_rows && self.needs_actions(&added)).then_some(self.actions),
+            left_out: self.left_out,
             added: show(added),
             removed: show(removed),
         }

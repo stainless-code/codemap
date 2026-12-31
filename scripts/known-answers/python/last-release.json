@@ -1,0 +1,479 @@
+{
+  "version": "0.0.0",
+  "cases": {
+    "httpx-async-in-transports": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-await-in-loop": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-callers-to-bytes": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-calls-of-build-request": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-imports-httpcore": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-methods-of-decoders": {
+      "right": 31,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-param-timeout": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-properties-of-urls": {
+      "right": 17,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpx-relative-import": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-callers-repr-dict": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-cognitive-complexity": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-constants": {
+      "right": 38,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-dataclasses": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-nested-functions": {
+      "right": 19,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-notes": {
+      "right": 17,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-skipped-tests": {
+      "right": 18,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "httpie-swallowed-errors": {
+      "right": 10,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-around-a-text": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-callers-salted-hmac": {
+      "right": 3,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-calls-of-patch-vary-headers": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-csrf-without-docstring": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-functions-of-decorators": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-long-functions": {
+      "right": 11,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-middlewares": {
+      "right": 19,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-same-structure": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-syntax-error": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-template-tags": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-unittest-methods": {
+      "right": 7,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "django-without-docstring": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-affected-conftest": {
+      "right": 0,
+      "warned": 0,
+      "silent": 4,
+      "wrong": 0
+    },
+    "flask-affected-db": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-callers-cli-main": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-callers-debug-flag": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-callers-get-db": {
+      "right": 16,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-callers-late-import": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-callers-redirect": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-fixture-app-ctx": {
+      "right": 0,
+      "warned": 0,
+      "silent": 9,
+      "wrong": 0
+    },
+    "flask-fixture-auth": {
+      "right": 0,
+      "warned": 0,
+      "silent": 10,
+      "wrong": 0
+    },
+    "flask-importers-globals": {
+      "right": 17,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-importers-json": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-importers-typing": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "flask-unused-commands": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-affected-test-base": {
+      "right": 190,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 1
+    },
+    "hc-callers-absolute-reverse": {
+      "right": 23,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-callers-authorize": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-callers-cron-validator": {
+      "right": 2,
+      "warned": 0,
+      "silent": 2,
+      "wrong": 2
+    },
+    "hc-callers-format-duration": {
+      "right": 8,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-callers-request": {
+      "right": 19,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-callers-send": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-importers-api-models": {
+      "right": 227,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-importers-curl": {
+      "right": 23,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-unreached-files": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "hc-unused-backends": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 9
+    },
+    "hc-unused-dates": {
+      "right": 6,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 8
+    },
+    "hc-unused-imports": {
+      "right": 0,
+      "warned": 0,
+      "silent": 4,
+      "wrong": 0
+    },
+    "hc-unused-middleware": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 12
+    },
+    "hc-unused-template-tags": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 23
+    },
+    "hc-unused-views": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-affected-b3": {
+      "right": 2,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-callers-entry-points": {
+      "right": 15,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-callers-format-trace-id": {
+      "right": 16,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-callers-load-provider": {
+      "right": 4,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-callers-ns-to-iso-str": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-cycles": {
+      "right": 14,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 1
+    },
+    "otel-importers-environment": {
+      "right": 13,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-importers-re": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-importers-resource-pb2": {
+      "right": 19,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-importers-sdk-util": {
+      "right": 5,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "otel-unused-plugins": {
+      "right": 1,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 16
+    },
+    "aio-callers-is-ip-address": {
+      "right": 10,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "aio-callers-parse-mimetype": {
+      "right": 9,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "aio-cycles": {
+      "right": 12,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 13
+    },
+    "aio-fixture-certificate-authority": {
+      "right": 0,
+      "warned": 0,
+      "silent": 4,
+      "wrong": 0
+    },
+    "aio-fixture-key-data": {
+      "right": 0,
+      "warned": 0,
+      "silent": 33,
+      "wrong": 0
+    },
+    "aio-fixture-ssl-ctx": {
+      "right": 0,
+      "warned": 0,
+      "silent": 16,
+      "wrong": 0
+    },
+    "aio-importers-hdrs": {
+      "right": 44,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "aio-importers-reader": {
+      "right": 10,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 0
+    },
+    "aio-unused-fixtures": {
+      "right": 0,
+      "warned": 0,
+      "silent": 0,
+      "wrong": 29
+    },
+    "aio-unused-helpers": {
+      "right": 0,
+      "warned": 0,
+      "silent": 12,
+      "wrong": 0
+    }
+  }
+}

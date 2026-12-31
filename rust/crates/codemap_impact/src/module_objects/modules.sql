@@ -1,5 +1,8 @@
 WITH {namespaces}
-SELECT m.module, m.file_path, m.name
+SELECT m.module, m.file_path, m.name, EXISTS (
+  SELECT 1 FROM exports e
+  WHERE e.file_path = m.file_path AND e.name = m.name AND e.kind = 'internal'
+) AS is_internal
 FROM (
   SELECT module, file_path, name FROM namespaces
   UNION

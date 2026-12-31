@@ -8,7 +8,7 @@ use codemap_text::js;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
 
-use crate::as_json::{CountAnswer, Shape};
+use crate::as_json::Shape;
 use crate::changed::files_changed_since;
 use crate::groups::{GroupBy, group_rows};
 use crate::question::Question;
@@ -120,13 +120,14 @@ fn answer(
     let notices = question.notices()?;
     let is_measured = notices.not_measured.is_none();
     let is_summary = options.summary == Some(true);
+    // Only a recipe leaves something out, and here there are none.
+    let shape = Shape { actions: &[], left_out: None, is_measured, is_summary };
     let rows = question.rows()?;
     let text = if let Some(by) = options.group_by {
-        let shape = Shape { actions: &[], is_measured, is_summary };
         let groups = group_rows(rows.into_objects(), by, &config.root, None)?;
         js::stringify(&shape.groups(by, groups))
     } else if is_summary {
-        js::stringify(&CountAnswer { count: is_measured.then_some(rows.len()) })
+        js::stringify(&shape.count(rows.len()))
     } else {
         rows.to_json()
     };
