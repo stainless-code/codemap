@@ -458,7 +458,7 @@ impl Walk<'_, '_> {
             return self.member(from, &Typ { file: declared.file, text }, name, depth + 1);
         }
         let mut outside = None;
-        for (file, text) in self.index.go.embedded(place).to_vec() {
+        for (file, text) in self.index.go.embedded(place) {
             self.read.push(file);
             let inner = Typ { file, text };
             let last = named(&inner.text).and_then(|name| name.rsplit('.').next());
