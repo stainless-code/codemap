@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 76;
+export const SCHEMA_VERSION = 77;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -1176,8 +1176,12 @@ built_in(path) AS (
     SELECT path FROM files
     WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language NOT IN ('python','go','rust');
 
+    -- A file that was read as a whole has a symbol for the component it is.
     CREATE VIEW IF NOT EXISTS import_only_files AS
-    SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});
+    SELECT path FROM files f WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()})
+      AND NOT EXISTS (
+        SELECT 1 FROM symbols s WHERE s.file_path = f.path AND s.kind = 'component'
+      );
 
     CREATE VIEW IF NOT EXISTS unlinked_files AS
     WITH RECURSIVE linked(path) AS (
@@ -1190,7 +1194,8 @@ built_in(path) AS (
       SELECT file_path FROM package_entries
       WHERE kind = 'export' AND (is_private = 0 OR subpath = '.' OR declared_in NOT GLOB '*/*')
       UNION
-      SELECT path FROM import_only_files
+      -- Frameworks and plugins find components by their folder.
+      SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()})
       UNION
       -- TypeScript reads declarations, and pages load public files by URL.
       SELECT path FROM files WHERE path GLOB '*.d.*ts' OR '/' || path GLOB '*/public/*'
@@ -1299,6 +1304,8 @@ export function createBaseIndexes(db: CodemapDatabase) {
     -- Every update reads all of them, and hardly any symbol is one.
     CREATE INDEX IF NOT EXISTS idx_symbols_namespaces ON symbols(scope_local_id, file_path) WHERE kind = 'namespace';
     CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+    -- Says which component files were read as a whole. Empty in most projects.
+    CREATE INDEX IF NOT EXISTS idx_symbols_components ON symbols(kind, file_path) WHERE kind = 'component';
 
     CREATE INDEX IF NOT EXISTS idx_symbols_exported ON symbols(name, kind, file_path, signature)
       WHERE is_exported = 1;

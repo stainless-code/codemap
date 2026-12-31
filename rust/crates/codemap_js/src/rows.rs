@@ -36,6 +36,8 @@ macro_rules! texts {
 texts!(SymbolKind {
     AwaitUsing = "await using",
     Class = "class",
+    /// A Vue file.
+    Component = "component",
     Const = "const",
     Enum = "enum",
     Function = "function",

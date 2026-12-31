@@ -8,6 +8,7 @@ mod body_hash;
 mod calls;
 mod clone_tokens;
 mod complexity;
+mod component_file;
 mod components;
 mod context;
 mod depth;
@@ -58,6 +59,7 @@ use this_class::ThisClasses;
 use walk::Walk;
 
 pub use codemap_text::{CloneTokens, Lines, Position};
+pub use component_file::is_html as is_html_name;
 pub use outline::{Outline, outline};
 pub use oxc;
 pub use oxc::allocator::Allocator;
@@ -101,6 +103,25 @@ fn extract_and<'a, T>(
 /// Whether `path` is a file that only has scripts in it: Vue, Svelte, Astro, MDX.
 pub fn has_script_parts(path: &str) -> bool {
     PartKind::of(path).is_some()
+}
+
+/// Reads a Vue file with its template. Nothing for any other file, and for one of
+/// which a part can't be read: [`extract_script_parts`] has its imports.
+pub fn extract_component_file<'a>(
+    arena: &'a Allocator,
+    source: &'a str,
+    path: &'a str,
+) -> Option<FileRows<'a>> {
+    if PartKind::of(path)? != PartKind::Vue {
+        return None;
+    }
+    with_stack(source, Lang::Ts, || {
+        let file = component_file::read_vue(arena, source, path)?;
+        let cx = context_of(arena, source, path, &file.script);
+        let mut walk = Walk::new(cx, file.script.lang.is_ts());
+        walk.component_file(&file);
+        Some(finish(walk.cx))
+    })?
 }
 
 /// Reads what the scripts in such a file import, and which environment variables

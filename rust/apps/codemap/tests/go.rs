@@ -80,7 +80,9 @@ fn a_list_that_leaves_out_go_says_so() {
 #[test]
 fn files_of_go_do_not_move() {
     let (_folder, root) = GO.project(true);
-    for (from, to) in [("app/save.go", "api/save.go"), ("app", "api")] {
+    for (from, to) in
+        [("app/save.go", "api/save.go"), ("app", "api"), ("app/save.go#OnlyGo", "app/new.go")]
+    {
         for how in ["--yes", "--dry-run"] {
             let answer = codemap(&root, &["move", from, to, how]);
             assert_eq!(answer.code, Some(1), "{from} {how}: {}", answer.out);

@@ -4,6 +4,7 @@ use oxc::allocator::Allocator;
 use oxc::ast::ast::{BinaryOperator, Expression, Program};
 use oxc::str::JSStr;
 
+use crate::component_file;
 use crate::depth::Stack;
 use crate::parse::{self, Lang, Parsed};
 use crate::script_parts::PartKind;
@@ -25,6 +26,24 @@ impl<'a> Source<'a> {
         let ending = ending.strip_prefix(['c', 'm']).unwrap_or(ending);
         let is_script = matches!(ending, "js" | "jsx" | "ts" | "tsx");
         is_script.then(|| Self::parse(arena, text, Lang::of(path)))
+    }
+
+    /// Like [`Self::read`], and for a Vue file the scripts in it. Every byte
+    /// stands where it does in the file.
+    pub fn read_with_components(arena: &'a Allocator, path: &str, text: &'a str) -> Option<Self> {
+        if PartKind::of(path) != Some(PartKind::Vue) {
+            return Self::read(arena, path, text);
+        }
+        let stack = Stack::for_code(text, Lang::Ts)?;
+        let path = arena.alloc_str(path);
+        let script = stack.run(|| component_file::read_vue(arena, text, path))?.script;
+        Some(Self {
+            text,
+            stack,
+            program: script.program,
+            has_errors: !script.errors.is_empty(),
+            lines: Lines::of(text),
+        })
     }
 
     /// The scripts in a Vue, Svelte, Astro or MDX file, at their places.

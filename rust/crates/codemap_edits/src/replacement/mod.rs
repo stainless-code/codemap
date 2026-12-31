@@ -224,7 +224,8 @@ impl<'a> Replacement<'a> {
     fn replace_in(&self, file: &str, rows: &mut [Row], all: &mut Replaced) -> Result<(), String> {
         let text_of_file = read_text(self.root, file).ok_or("it can't be read")?;
         let arena = Allocator::default();
-        let source = Source::read(&arena, file, &text_of_file).ok_or("it isn't code")?;
+        let source =
+            Source::read_with_components(&arena, file, &text_of_file).ok_or("it isn't code")?;
         if source.has_errors {
             return Err("it has a syntax error".to_owned());
         }
