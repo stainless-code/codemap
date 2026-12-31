@@ -215,6 +215,13 @@ const CASES: &[Sure] = &[
         ("shop/all.py", "from .base import Document, Shape, ShopError\nclass A(Document): pass\nclass B(Document): pass\nclass C(Document): pass\nclass D(Document): pass\nclass E(Document): pass\nclass F(Shape): pass\nclass G(ShopError): pass\nclass H(ShopError): pass\nclass I(ShopError): pass\nclass J(ShopError): pass\nclass K(ShopError): pass\n_lock = None\ndef lock():\n    global _lock\n    _lock = open('a')\nlock()\ntry:\n    from typing import NoReturn\nexcept ImportError:\n    class NoReturn: pass\ndef never() -> NoReturn: pass\n"),
         ("test_all.py", "import shop.all\n"),
     ], uses: &[("A", &["possibly registered_by_base"]), ("F", UNUSED), ("G", UNUSED), ("_lock", &[]), ("NoReturn", &["in_own_file only_in_own_file"])] },
+    Sure { what: "names that another language or a notebook asks for", files: &[
+        ("box/__init__.py", ""), ("box/_x.py", "_CODES = {}\ndef _gone(): pass\nclass Fare: pass\nclass Taxi: pass\n"), ("src/types.rs", "static CODES: Lazy = Lazy::new(\"box._x\", &[\"_CODES\"]);\n// \"_gone\"\n"),
+        ("docs/model.py", "class Shown: pass\nclass Lost: pass\n"), ("docs/index.qmd", "```{python}\nfrom model import Shown\n```\n"), ("docs/use.py", "import model\n"),
+        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\n"),
+    ], uses: &[
+        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]),
+    ] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
         ("shop/use.py", "from .versions import answer\nanswer()\n"),

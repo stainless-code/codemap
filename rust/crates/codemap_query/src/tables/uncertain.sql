@@ -366,6 +366,13 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
+  -- `folder = pytest.fixture(lambda tmp_path: tmp_path)`
+  SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', NULL
+  FROM module m
+  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name IN ('pytest.fixture', 'fixture')
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.line_start = k.line_start
+    AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
+  UNION ALL
   -- These give back what they get, and keep nothing.
   SELECT 2, s.file_path, s.name, 'unknown', 'has_decorator', d.file_path || ':' || d.line
   FROM module m

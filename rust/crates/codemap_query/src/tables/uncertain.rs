@@ -51,7 +51,7 @@ pub(super) fn fill(
         published::fill(db, config, &modules, files)?;
         add_modules(db)?;
         let mut insert = db.prepare("INSERT INTO temp.word_mentions VALUES (?, ?, ?, ?, ?)")?;
-        for mention in find_word_mentions(db, config)? {
+        for mention in find_word_mentions(db, config, files)? {
             let place = (mention.named_in, mention.line);
             insert.execute((mention.path, mention.name, place.0, place.1, mention.is_member))?;
         }

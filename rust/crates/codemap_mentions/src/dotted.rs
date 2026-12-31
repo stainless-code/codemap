@@ -32,6 +32,11 @@ static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"{name}(?:\.{name})+(?::{name})?|{name}:{name}")).expect("a valid pattern")
 });
 
+/// `from model import Fare`, where the name has no dot.
+static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bfrom[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+import\b").expect("a valid pattern")
+});
+
 /// Reads all files of the project, as [`crate::find_mentions`] does.
 pub fn find_name_mentions(
     db: &Connection,
@@ -143,6 +148,9 @@ fn mentions_in(
 ) -> Vec<NameMention> {
     let is_python = has_python_ending(named_in);
     let mut mentions = benchmarks_in(text, named_in, own);
+    if named_in.ends_with(".ipynb") || named_in.ends_with(".qmd") {
+        mentions.extend(imports_in_notebook(text, named_in, own, modules));
+    }
     let mut comments = None;
     let mut lines = LineCounter { text, line: 1, start: 0 };
     for found in NAME.find_iter(text) {
@@ -200,6 +208,33 @@ fn mentions_in(
         for name in imported {
             add(Some(name.to_owned()));
         }
+    }
+    mentions
+}
+
+fn imports_in_notebook(
+    text: &str,
+    named_in: &str,
+    own: &OwnModules,
+    modules: &PythonModules,
+) -> Vec<NameMention> {
+    let mut mentions = Vec::new();
+    let mut lines = LineCounter { text, line: 1, start: 0 };
+    for found in IMPORT.captures_iter(text) {
+        let Some(module) = found.get(1).filter(|one| own.beginnings.contains(one.as_str())) else {
+            continue;
+        };
+        let Some((path, None)) = meant_by(module.as_str(), named_in, modules) else { continue };
+        let line = lines.at(module.start());
+        mentions.extend(imported_names(&text[module.end()..]).into_iter().map(|name| {
+            NameMention {
+                path: path.clone(),
+                name: Some(name.to_owned()),
+                named_in: named_in.to_owned(),
+                line,
+                is_note: false,
+            }
+        }));
     }
     mentions
 }

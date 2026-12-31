@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::comments::Comments;
-use crate::{LineCounter, Problem, read_texts};
+use crate::{LineCounter, Problem, read_some_texts};
 
 /// The first place in another file that has the name in quotes, or behind a dot.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +27,12 @@ pub struct WordMention {
 /// A file and a name in it, by the word that means them: `ParentApp`, `.PAGE_SIZE`.
 type Meanings = FxHashMap<String, Vec<(String, Option<String>)>>;
 
-pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMention>, Problem> {
+/// `given` are all files that there are, if Git can't list them.
+pub fn find_word_mentions(
+    db: &Connection,
+    config: &Config,
+    given: Option<&[String]>,
+) -> Result<Vec<WordMention>, Problem> {
     let mut meanings = Meanings::default();
     add_names(db, &mut meanings)?;
     add_modules(db, &mut meanings)?;
@@ -35,9 +40,10 @@ pub fn find_word_mentions(db: &Connection, config: &Config) -> Result<Vec<WordMe
         return Ok(Vec::new());
     }
     let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
-    let files: Vec<String> =
+    let files: FxHashSet<String> =
         files.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let found = read_texts(config, Some(&files), |text, named_in| {
+    let may_name = |path: &str| files.contains(path) || is_native(path);
+    let found = read_some_texts(config, given, may_name, |text, named_in| {
         let words = words_in(text, named_in, &meanings);
         words.into_iter().map(|word| (word, named_in.to_owned())).collect()
     })?;
@@ -121,6 +127,12 @@ fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()>
         }
     }
     Ok(())
+}
+
+/// The other half of a Python package can be in Rust or C, and asks for names by a text.
+fn is_native(path: &str) -> bool {
+    let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+    matches!(ending, "rs" | "c" | "cc" | "cpp" | "cxx" | "h" | "hpp" | "pyx" | "pxd" | "pxi")
 }
 
 /// `ParentApp`, `page_size` and `_find`, but not `remove`, `Name` or `DEBUG`.
