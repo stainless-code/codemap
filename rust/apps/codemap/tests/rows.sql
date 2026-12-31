@@ -47,6 +47,6 @@ UNION ALL SELECT 'type_members', json_array("id", "file_path", "symbol_name", "n
 -- Without the times, and without what depends on the place. `codemap_modules`
 -- has cases of its own for the last two.
 UNION ALL SELECT 'meta', json_array("key", "value") FROM "meta" WHERE "key" NOT IN (
-  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders')
+  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders', 'run')
 UNION ALL SELECT 'meta', json_array("key", json_remove("value", '$.loadedAt')) FROM "meta" WHERE "key" = 'index_settings'
 ORDER BY 1, 2

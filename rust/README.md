@@ -34,13 +34,13 @@ crates/codemap_text     what JavaScript does its own way, TODO notes, suppressio
 crates/codemap_types    the types of the answers for other languages: npm/codemap/types
 crates/codemap_watch    notices that files may have changed
 tasks/compare.ts        compares two indexes row by row
-tasks/compare-impact.ts compares the answers of impact in both versions
 tasks/extract           prints what single files hold, for the comparison
 tasks/modules           fills the part of codemap_modules in an index again
 tasks/moves.ts          moves files and folders of a project at random and back, with `tsc` as the judge
 tasks/names             runs codemap_names on an index, and on shaken ones
 tasks/renames-checked.ts
                         renames random things in a project and back, with `tsc` as the judge
+tasks/sweep.ts          asks hundreds of questions about projects that codemap doesn't know
 tasks/updates.ts        edits a project at random; an updated index has to equal a new one
 ../npm                  the list of platforms, the npm packages, archives and the formula
 ```

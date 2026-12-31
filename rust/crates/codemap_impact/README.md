@@ -45,14 +45,8 @@ The longer queries are `.sql` files beside the code that asks them, with shared 
 
 ```bash
 just outside src/cli/cmd-impact*.test.ts
-bun tasks/compare-impact.ts <folder with index.db> <project> [questions] [seed] [impact|trace|explore|affected]
-TIME=1 bun tasks/compare-impact.ts …  # the times of both instead of the answers
 cargo run --profile fast -p codemap_impact --example module_object_uses <index.db>
 ```
-
-`compare-impact.ts` asks both versions the same random questions about a real project, with random options, and compares the answers as text and as JSON.
-
-`TIME=1` needs `cargo build --profile fast -p codemap_impact --example time` first. It measures the answers without the start of the program.
 
 ## Differences
 

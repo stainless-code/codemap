@@ -20,6 +20,7 @@ mod inspect;
 mod languages;
 mod lock;
 mod memory;
+mod on_disk;
 mod open;
 mod part;
 mod phases;
