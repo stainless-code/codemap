@@ -183,8 +183,10 @@ impl OwnPackages {
                 .values()
                 .flatten()
                 .any(|member| member.folder == importer.folder);
-        let range = member.name().and_then(|name| importer.dependency(name));
-        !is_installed || links_own_package(range, member.fields.get("version"))
+        !is_installed
+            || member.name().is_some_and(|name| {
+                links_own_package(name, importer.dependency(name), member.fields.get("version"))
+            })
     }
 
     fn is_copy_installed(&self, folder: &str, package: &Manifest) -> bool {
@@ -211,10 +213,22 @@ fn is_own_code(folder: &str) -> bool {
     !folder.starts_with('/') && !folder.split('/').any(|part| matches!(part, "node_modules" | ".."))
 }
 
-pub(crate) fn links_own_package(range: Option<&Value>, version: Option<&Value>) -> bool {
-    let Some(range) = range.and_then(Value::as_str) else {
+pub(crate) fn links_own_package(
+    name: &str,
+    range: Option<&Value>,
+    version: Option<&Value>,
+) -> bool {
+    let Some(mut range) = range.and_then(Value::as_str) else {
         return false;
     };
+    // `npm:^1.0.0` of Yarn, `npm:core` and `npm:core@^1.0.0` of the others.
+    if let Some(of_registry) = range.strip_prefix("npm:") {
+        range = match of_registry.strip_prefix(name) {
+            Some(rest) if rest.is_empty() => "*",
+            Some(rest) if rest.starts_with('@') => &rest[1..],
+            _ => of_registry,
+        };
+    }
     ["workspace:", "link:", "file:", "portal:"].iter().any(|start| range.starts_with(start))
         || satisfies(version.and_then(Value::as_str).unwrap_or("0.0.0"), range)
 }
