@@ -222,6 +222,13 @@ const CASES: &[Sure] = &[
     ], uses: &[
         ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]),
     ] },
+    Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
+        ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
+        ("tests/helpers.py", "class Upper: pass\nclass Lower: pass\n"), ("tests/config/a.yaml", "x:\n  class: helpers.Upper\n"),
+        ("app/words.py", "class Many(list): pass\nclass Locale:\n    Many = Many\n"),
+    ], uses: &[
+        ("load", &["possibly same_name_in_folder"]), ("lost", UNUSED), ("Upper", &["possibly named_in_text"]), ("Lower", UNUSED), ("Many", OWN),
+    ] },
     Sure { what: "a text in the file that has the name", files: &[
         ("shop/__init__.py", ""), ("shop/versions.py", "def answer(): return find('shop.versions', '_answer')\ndef _answer(): pass\nSHOWN_AT = 23\nWHERE = __name__ + '.SHOWN_AT'\nclass ByName: pass\nclass InAll: pass\nprint('shop.versions.' 'ByName')\n__all__ = ['answer', 'InAll']\nT_co = TypeVar('T_co')\n_h, WIDTH, _p = size()\n_a, _b = size()\nprint(WHERE, WIDTH)\n"),
         ("shop/use.py", "from .versions import answer\nanswer()\n"),
@@ -484,6 +491,7 @@ fn an_import_can_be_there_for_what_it_does() {
         ("shapes_in.py", "class Map:\n    from json import dumps as shown\n"),
         ("{{app}}/web.py", "from json import dumps\n"),
         ("broken.py", "from json import dumps\ndef (:\n"),
+        ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
         ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),

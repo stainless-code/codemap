@@ -84,10 +84,12 @@ pub(crate) struct Walk<'a> {
     /// In a decorator, a default or an annotation of the innermost function, which
     /// belong to the scope around it.
     pub(crate) is_outside: bool,
+    /// The name that the class around binds for the first time in this statement.
+    pub(crate) new_member: Option<&'a str>,
     pub(crate) is_annotation: bool,
     /// How many reasons there are to keep an import here that nothing uses: each `with`
     /// around it that waits for an error, and a `# flake8: noqa` for the whole file.
-    kept: u32,
+    pub(crate) kept: u32,
     /// The words in the examples of its docstrings, which `doctest` runs with the names
     /// of the file.
     examples: FxHashSet<&'a str>,
@@ -118,6 +120,7 @@ impl<'a> Walk<'a> {
             around: Vec::new(),
             is_type_checking: false,
             is_outside: false,
+            new_member: None,
             is_annotation: false,
             kept: u32::from(says_that_imports_stay(source)),
             examples: words_in_examples(source),
@@ -267,6 +270,16 @@ impl<'a> Walk<'a> {
                         || is_off_in_pyflakes(part)
                 })
         })
+    }
+
+    /// The name in `size = 3`, if the class around it has no `size` yet.
+    fn first_time_in_class(&self, statement: &'a Stmt) -> Option<&'a str> {
+        let Stmt::Assign(assign) = statement else { return None };
+        let [Expr::Name(name)] = &*assign.targets else { return None };
+        let around = self.innermost();
+        let is_new =
+            around.kind == AroundKind::Class && !around.constants.contains(name.id.as_str());
+        is_new.then(|| self.text(name.range()))
     }
 
     fn waits_for_an_error(&self, item: &WithItem) -> bool {
@@ -506,8 +519,11 @@ impl<'a> Visitor<'a> for Walk<'a> {
                 walk_stmt(self, statement);
             }
             Stmt::Assign(_) | Stmt::AnnAssign(_) | Stmt::TypeAlias(_) => {
+                let new = self.first_time_in_class(statement);
                 self.declare(statement);
+                let before = std::mem::replace(&mut self.new_member, new);
                 walk_stmt(self, statement);
+                self.new_member = before;
                 if let Stmt::AnnAssign(assign) = statement
                     && let Some(value) = &assign.value
                     && self.text(assign.annotation.range()).ends_with("TypeAlias")

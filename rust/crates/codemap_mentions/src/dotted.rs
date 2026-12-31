@@ -62,6 +62,8 @@ struct OwnModules {
     beginnings: FxHashSet<String>,
     /// By the last two parts of their names, `checkout.forms`.
     by_end: FxHashMap<String, Vec<String>>,
+    /// By the last part, `forms`.
+    by_name: FxHashMap<String, Vec<String>>,
     paths: FxHashSet<String>,
 }
 
@@ -84,6 +86,8 @@ impl OwnModules {
             }
         }
         self.paths.insert(path.to_owned());
+        let name = module_of(path).rsplit('/').next().unwrap_or(path);
+        self.by_name.entry(name.to_owned()).or_default().push(path.to_owned());
         let mut parts = module_of(path).rsplit('/');
         if let (Some(last), Some(before)) = (parts.next(), parts.next()) {
             self.by_end.entry(format!("{before}.{last}")).or_default().push(path.to_owned());
@@ -190,7 +194,26 @@ fn mentions_in(
                 }
             }
         }
-        let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else { continue };
+        let Some((path, name)) = meant_by(found.as_str(), named_in, modules) else {
+            // `class: helpers.Upper` in a config, where the code knows the folder.
+            if let Some((module, name)) = found.as_str().split_once('.')
+                && !is_python
+                && !name.contains(['.', ':'])
+                && name != "py"
+                && let Some(paths) = own.by_name.get(module)
+            {
+                let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
+                let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
+                mentions.extend(paths.iter().map(|path| NameMention {
+                    path: path.clone(),
+                    name: Some(name.to_owned()),
+                    named_in: named_in.to_owned(),
+                    line,
+                    is_note,
+                }));
+            }
+            continue;
+        };
         let comments = comments.get_or_insert_with(|| Comments::new(named_in, text));
         let (line, is_note) = (lines.at(found.start()), comments.has(found.start()));
         // `"tests.test_auth.Backend"` in `tests/test_auth.py`: something looks it up.

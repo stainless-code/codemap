@@ -276,6 +276,10 @@ found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
   FROM (
     SELECT s.file_path AS path, s.name, COUNT(*) OVER same AS files,
+      COUNT(*) OVER (
+        PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL),
+          rtrim(s.file_path, replace(s.file_path, '/', ''))
+      ) AS in_folder,
       MAX(EXISTS (
         SELECT 1 FROM bindings b CROSS JOIN "references" r ON r.id = b.reference_id
         WHERE b.resolved_symbol_id = s.id AND r.is_write = 0
@@ -284,7 +288,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
       AND s.kind IN ('function', 'class', 'const', 'var')
     WINDOW same AS (PARTITION BY s.name, iif(s.kind = 'function', s.signature, NULL))
   )
-  WHERE files > 2 AND is_used = 0
+  WHERE is_used = 0 AND (files > 2 OR in_folder > 1)
   UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start
