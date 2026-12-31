@@ -19,6 +19,11 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 - circular-imports > lists a file with its strongest cycle: `d.ts` only uses its import of `c.ts` in `typeof` in a type. TypeScript writes no such import, so the way has `d.ts -type-> c.ts`.
 
+### src/application/dead-code-recipes.test.ts
+
+- imports of own packages that lead nowhere > unimported-exports says that its list is unsafe: The entry of `@acme/lib` is `./dist/bundle.js`, and no source belongs to it. Others may use everything the package has, so both exports are `unknown` and the list has no row. The warning still comes.
+- imports of own packages that lead nowhere > exported-functions-without-callers says that its list is unsafe: The same.
+
 ### src/application/entry-files.test.ts
 
 - the setting > names the patterns that match no file: The message also says `Did you mean `app/**`?` for `./app/**`.
@@ -77,7 +82,6 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 - the message about modules that are handed on > names the exports of one file, however many they are: The same.
 - the message about modules that are handed on > counts each export once, at its first place: The same.
 - the message about modules that are handed on > counts only functions without a call for the list of functions: The same.
-- names that only a type, a test or a path with a variable takes > codemap changes says that a type lost its last use: `import("./lib").T` is an import of `lib.ts`, as `import type` is. So the file has lost its last use outside of tests, too.
 
 ### src/application/object-function-calls.test.ts
 

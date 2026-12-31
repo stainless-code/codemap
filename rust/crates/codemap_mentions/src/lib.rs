@@ -5,6 +5,7 @@ mod commands;
 mod comments;
 mod configs;
 mod dotted;
+mod folders;
 mod includes;
 mod looked_for;
 mod may_be;
@@ -120,6 +121,7 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
             place.is_string = strings::is_only_a_name(text, place.at, named_in);
         }
         places.extend(may_be::names(text, named_in, names));
+        places.extend(folders::uses(text, named_in, names));
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if has_commands {
