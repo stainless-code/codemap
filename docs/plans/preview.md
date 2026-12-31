@@ -77,3 +77,14 @@ Then use it in your own projects for a while. The next preview is step 4 again w
 **Recommended: the eight that pass all tests on GitHub.** macOS, Linux and Windows, each on x64 and ARM, and Linux also for Alpine. Whoever uses another system reads "there is no program for … yet" and where to ask for one. Nothing is lost by waiting: each can be added to any later version.
 
 **With the release after it, the other eleven follow.** That costs step 3 once more, with `--others`: eleven names that are then taken for good, and up to 22 questions of npm. Until then, every run builds and starts them anyway, so we see early if one breaks.
+
+What we know about the eleven. Each run starts the program and asks it about a small project:
+
+| System                                                 | Where it runs in our trial                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------- |
+| Windows on 32-bit x86                                  | On Windows itself                                                    |
+| FreeBSD on x64                                         | On FreeBSD 15 in a virtual machine                                   |
+| Android on ARM, 64-bit and 32-bit                      | In an emulator, with the system files of Android from Termux         |
+| Linux on 32-bit ARM and on RISC-V, with glibc and musl | In an emulator                                                       |
+| Linux on PowerPC and on IBM Z                          | In an emulator                                                       |
+| OpenHarmony on ARM                                     | In an emulator, with the C library of Alpine. Never on a real system |
