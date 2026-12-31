@@ -11,7 +11,7 @@ use crate::paths::{folder_of, name_of};
 use crate::resolver::ImportKind;
 use crate::specifier::{is_in_node_modules, is_package, package_name, without_query};
 use crate::suffixes::for_other_platforms;
-use crate::{Modules, ResolverInputs, barrels, imports, packages, python, store_inputs};
+use crate::{Modules, ResolverInputs, barrels, given, imports, packages, python, store_inputs};
 
 /// What has happened around the files that weren't read again.
 pub struct Moves<'a> {
@@ -80,7 +80,7 @@ const IMPORTS: [(Table, &str); 3] = [
     (
         Table::Imports,
         "SELECT id, file_path, source, resolved_path, iif(is_type_only, 'type', kind) FROM imports
-         WHERE file_path NOT IN (SELECT path FROM structure_only_files)",
+         WHERE kind <> 'given' AND file_path NOT IN (SELECT path FROM structure_only_files)",
     ),
     (
         Table::DynamicImports,
@@ -100,6 +100,12 @@ impl Modules {
     /// Fills `resolved_path` and `dependencies` for files whose rows are new.
     pub fn resolve_imports_of(&self, db: &Connection, files: &[String]) -> rusqlite::Result<()> {
         imports::resolve_imports(db, &self.resolver, Some(files))
+    }
+
+    /// Writes the imports that a framework makes, and says for which files they
+    /// are others than before. After all other imports lead somewhere.
+    pub fn update_given(&self, db: &Connection) -> rusqlite::Result<Vec<String>> {
+        given::update(db)
     }
 
     /// Resolves the imports of all other files that can lead elsewhere now.
@@ -359,7 +365,7 @@ impl Modules {
 }
 
 /// Fills `dependencies` of a file anew, from the resolved imports.
-fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
+pub(crate) fn write_edges(db: &Connection, file: &str) -> rusqlite::Result<()> {
     for sql in [
         "DELETE FROM dependencies WHERE from_path = ?",
         "INSERT INTO dependencies (from_path, to_path)
