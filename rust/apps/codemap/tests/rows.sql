@@ -22,6 +22,7 @@ UNION ALL SELECT 'dynamic_imports', json_array("id", "file_path", "line_start", 
 UNION ALL SELECT 'entry_file_globs', json_array("glob") FROM "entry_file_globs"
 UNION ALL SELECT 'exports', json_array("id", "file_path", "name", "kind", "is_default", "re_export_source", "re_export_resolved_path", "re_export_imported_name", "line_start", "line_end", "column_start", "column_end", "local_line", "local_column", "is_re_export", "statement_line_start", "is_type_only") FROM "exports"
 UNION ALL SELECT 'file_churn', json_array("file_path", "commit_count", "weighted_commits", "lines_added", "lines_removed", "last_commit_at", "churn_trend", "source", "commit_days") FROM "file_churn"
+UNION ALL SELECT 'file_loads', json_array("id", "file_path", "kind", "name", "target", "condition", "line_start") FROM "file_loads"
 UNION ALL SELECT 'file_metrics', json_array("file_path", "total_lines", "code_lines", "blank_lines", "comment_lines", "let_count", "const_count", "var_count", "function_count", "arrow_count", "class_count", "interface_count", "export_count") FROM "file_metrics"
 UNION ALL SELECT 'files', json_array("path", "content_hash", "size", "line_count", "language", "is_barrel", "has_side_effects") FROM "files"
 UNION ALL SELECT 'function_params', json_array("id", "file_path", "owner_name", "owner_kind", "position", "name", "type_text", "default_text", "is_rest", "is_optional", "line_start", "column_start", "column_end") FROM "function_params"
@@ -47,6 +48,6 @@ UNION ALL SELECT 'type_members', json_array("id", "file_path", "symbol_name", "n
 -- Without the times, and without what depends on the place. `codemap_modules`
 -- has cases of its own for the last two.
 UNION ALL SELECT 'meta', json_array("key", "value") FROM "meta" WHERE "key" NOT IN (
-  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders')
+  'indexed_at', 'files_listed_at', 'index_settings', 'project_root', 'index_fingerprint', 'import_folders', 'run')
 UNION ALL SELECT 'meta', json_array("key", json_remove("value", '$.loadedAt')) FROM "meta" WHERE "key" = 'index_settings'
 ORDER BY 1, 2

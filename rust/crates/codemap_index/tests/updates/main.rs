@@ -2,6 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "a failure ends the test")]
 
+mod new_names;
 mod rows;
 mod worktrees;
 
@@ -894,7 +895,9 @@ fn a_question_about_imports_needs_no_index() {
     let Opened { db, freshness } = open_imports(&project.new, &NEED, &mut |_| ()).unwrap();
     assert!(freshness.is_none());
     let all = rows::read(&db);
-    for table in ["imports", "exports", "dynamic_imports", "test_suites", "dependencies"] {
+    let tables =
+        ["imports", "exports", "dynamic_imports", "file_loads", "test_suites", "dependencies"];
+    for table in tables {
         assert_eq!(links[table], all[table], "{table}");
         assert!(!all[table].is_empty(), "{table}");
     }

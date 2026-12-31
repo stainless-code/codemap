@@ -1,7 +1,7 @@
 //! Which files have to be linked again after some others have changed.
 
 use codemap_db::rows::Rows;
-use rusqlite::{Connection, params, params_from_iter};
+use rusqlite::{Connection, params_from_iter};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::index::{is_quoted_module, scripts_beside};
@@ -74,32 +74,33 @@ impl<'db> Changes<'db> {
         let changes: Vec<FileChange> =
             self.replaced.iter().map(|one| one.compare(db)).collect::<Result<_, _>>()?;
         let mut seen_by_all: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
-        // Who asks a `.js` for a type gets it from the `.d.ts`.
+        // Who asks a `.js` for a type gets it from the `.d.ts`, and what a `.py`
+        // doesn't have comes from the `.pyi`.
         let changed = changes.iter().map(|change| &change.path).chain(&self.come_or_gone);
         seen_by_all.extend(changed.flat_map(|path| scripts_beside(path)));
         let mut seen_by_name: FxHashMap<&str, &Paths> = FxHashMap::default();
         let mut modules: Paths = Paths::default();
-        let mut barrels = None;
+        let mut callers: Paths = Paths::default();
         for change in &changes {
             let Names::These(names) = &change.names else {
                 seen_by_all.insert(change.path.clone());
                 continue;
             };
             seen_by_name.insert(&change.path, names);
+            let moved = change.new.union(&change.moved).cloned().collect();
+            callers.extend(files_that_ask_for(db, &change.path, &moved)?);
+            // Whoever came through one of these has found this file.
+            let has_other = |files: Paths| files.iter().any(|other| *other != change.path);
             if change.are_types_changed
-                || can_hide_names(db, &change.path, &change.moved)?
-                || files_that_take(db, &mut barrels, &change.path, &change.retyped)?
-                    .iter()
-                    .any(|other| *other != change.path)
+                || has_other(files_that_ask_for(db, &change.path, &change.retyped)?)
             {
                 modules.insert(change.path.clone());
             }
-            modules.extend(files_that_take(db, &mut barrels, &change.path, &change.new)?);
         }
         // All files that have changed, and those that take a changed name.
         let mut own: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
         own.extend(changes.iter().map(|change| change.path.clone()));
-        own.extend(importers_of_names(db, &seen_by_name, true)?);
+        own.extend(importers_of_names(db, &follow(db, &seen_by_name)?)?);
         let mut quoted = self.quoted;
         // It decides whose declarations a file sees.
         let has_package_moved = self.come_or_gone.iter().any(|path| path.ends_with("package.json"));
@@ -115,7 +116,7 @@ impl<'db> Changes<'db> {
 
         let mut heritage = own.clone();
         heritage.extend(heirs(db, &seen_by_all)?);
-        let mut callers: Paths = importers_of(db, &modules)?;
+        callers.extend(importers_of(db, &modules)?);
         callers.extend(modules.iter().cloned());
         modules.extend(seen_by_all.iter().cloned());
         let mut bindings = own;
@@ -314,42 +315,36 @@ fn heirs(db: &Connection, changed: &Paths) -> rusqlite::Result<Paths> {
     Ok(files)
 }
 
-/// The names under which others can get something from a file.
-#[derive(Default)]
-struct NamesAt {
-    names: Paths,
-    /// Those that came through `export *`.
-    starred: Paths,
-}
-
-/// Follows the names from the files that publish them through all barrels.
+/// Follows the names from the files that publish them through all barrels. Gives
+/// the names under which others can get them there.
 fn follow(
     db: &Connection,
     published: &FxHashMap<&str, &Paths>,
-) -> rusqlite::Result<FxHashMap<String, NamesAt>> {
+) -> rusqlite::Result<FxHashMap<String, Paths>> {
     let mut re_exports = db.prepare_cached(
         "SELECT e.file_path, e.name, e.re_export_imported_name
          FROM dependencies d
          CROSS JOIN exports e ON e.file_path = d.from_path
            AND e.is_re_export = 1 AND e.re_export_resolved_path = d.to_path
-         WHERE d.to_path = ? AND d.kind = 'static'",
+         WHERE d.to_path = ?1 AND d.kind = 'static'
+         UNION ALL
+         -- A file can hand on itself as `export * as name`.
+         SELECT file_path, name, re_export_imported_name FROM exports
+         WHERE file_path = ?1 AND is_re_export = 1 AND re_export_resolved_path = ?1",
     )?;
-    let mut reached: FxHashMap<String, NamesAt> = FxHashMap::default();
+    let mut reached: FxHashMap<String, Paths> = FxHashMap::default();
     let mut open: Vec<(String, Vec<String>)> = Vec::new();
-    let mut add = |open: &mut Vec<_>, path: String, more: Vec<String>, is_star: bool| {
-        let at = reached.entry(path.clone()).or_default();
-        if is_star {
-            at.starred.extend(more.iter().cloned());
-        }
+    let mut add = |open: &mut Vec<_>, path: String, more: Vec<String>| {
+        let known = reached.entry(path.clone()).or_default();
         let added: Vec<String> =
-            more.into_iter().filter(|name| at.names.insert(name.clone())).collect();
+            more.into_iter().filter(|name| known.insert(name.clone())).collect();
         if !added.is_empty() {
             open.push((path, added));
         }
     };
     #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]
     for (path, names) in published {
-        add(&mut open, (*path).to_owned(), names.iter().cloned().collect(), false);
+        add(&mut open, (*path).to_owned(), names.iter().cloned().collect());
     }
     while let Some((path, added)) = open.pop() {
         let mut rows = re_exports.query([&path])?;
@@ -358,25 +353,25 @@ fn follow(
             let imported: Option<String> = row.get(2)?;
             if name == "*" {
                 let others = added.iter().filter(|name| *name != "default").cloned().collect();
-                add(&mut open, barrel, others, true);
+                add(&mut open, barrel, others);
             } else if imported.is_none_or(|imported| added.contains(&imported)) {
-                add(&mut open, barrel, vec![name], false);
+                add(&mut open, barrel, vec![name]);
             }
         }
     }
     Ok(reached)
 }
 
+/// Files that import one of the names, or the whole module.
 fn importers_of_names(
     db: &Connection,
-    published: &FxHashMap<&str, &Paths>,
-    with_namespaces: bool,
+    reached: &FxHashMap<String, Paths>,
 ) -> rusqlite::Result<Paths> {
     let mut importers = db.prepare_cached(
         "SELECT DISTINCT i.file_path
          FROM imports i LEFT JOIN import_specifiers s ON s.import_id = i.id
          WHERE i.resolved_path = ?1 AND (
-           ?3 AND s.imported_name = '*'
+           s.imported_name = '*'
            OR s.imported_name IN (SELECT value FROM json_each(?2))
            OR s.id IS NULL AND i.specifiers <> '[]'
          )
@@ -387,11 +382,11 @@ fn importers_of_names(
     )?;
     let mut files = Paths::default();
     #[expect(clippy::iter_over_hash_type, reason = "the result is a set")]
-    for (path, at) in follow(db, published)? {
-        if at.names.is_empty() {
+    for (path, names) in reached {
+        if names.is_empty() {
             continue;
         }
-        let mut rows = importers.query(params![path, json(&at.names), with_namespaces])?;
+        let mut rows = importers.query([path, &json(names)])?;
         while let Some(row) = rows.next()? {
             files.insert(row.get(0)?);
         }
@@ -399,91 +394,41 @@ fn importers_of_names(
     Ok(files)
 }
 
-/// Files that take one of the names from this one, or may come to it as a member
-/// of something else. Behind a barrel it can have another name.
-fn files_that_take(
-    db: &Connection,
-    barrels: &mut Option<Barrels>,
-    path: &str,
-    names: &Paths,
-) -> rusqlite::Result<Paths> {
+/// Files with calls that asked this file for one of the names, or a barrel that
+/// passes it on, whether there was an answer or not.
+///
+/// `call_sources` knows them, but for those that import the module themselves, and
+/// the module itself. Of these, only the ones count that take the name or the
+/// whole module, or that come to it through a file that does.
+fn files_that_ask_for(db: &Connection, path: &str, names: &Paths) -> rusqlite::Result<Paths> {
     if names.is_empty() {
         return Ok(Paths::default());
     }
-    let published = FxHashMap::from_iter([(path, names)]);
-    let mut files = importers_of_names(db, &published, false)?;
-    let everywhere: Paths = follow(db, &published)?.into_values().flat_map(|at| at.names).collect();
-    files.extend(files_asking_for(db, barrels, path, &everywhere)?);
-    Ok(files)
-}
-
-/// Files that use a member with one of the names, and that can reach the module
-/// or a barrel of it without naming what they take.
-fn files_asking_for(
-    db: &Connection,
-    barrels: &mut Option<Barrels>,
-    path: &str,
-    names: &Paths,
-) -> rusqlite::Result<Paths> {
-    let barrels = match barrels {
-        Some(barrels) => barrels,
-        None => barrels.insert(Barrels::load(db)?),
-    };
-    let modules = barrels.with(std::iter::once(path.to_owned()).collect());
+    let reached = follow(db, &FxHashMap::from_iter([(path, names)]))?;
+    let takes_name = importers_of_names(db, &reached)?;
+    let modules = reached.into_iter().filter(|(_, names)| !names.is_empty());
+    let modules = modules.map(|(module, _)| module).collect();
     ask(
         db,
-        r#"WITH modules(path) AS (SELECT value FROM json_each(?1)),
-           wanted(name) AS (SELECT value FROM json_each(?2)),
-           takes_all(file_path) AS (
-             SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
-             CROSS JOIN import_specifiers s ON s.import_id = i.id AND s.imported_name = '*'
+        "WITH modules(path) AS (SELECT value FROM json_each(?)),
+           takers(file_path) AS (
+             SELECT value FROM json_each(?)
              UNION
              SELECT d.file_path FROM modules CROSS JOIN dynamic_imports d ON d.resolved_path = path
            ),
-           linked(file_path) AS (
-             SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
+           behind(file_path) AS (
+             SELECT i.file_path FROM takers t CROSS JOIN imports i ON i.resolved_path = t.file_path
              UNION
-             SELECT c.file_path FROM modules CROSS JOIN call_sources c ON c.source_path = path
-             UNION
-             SELECT file_path FROM takes_all
+             SELECT c.file_path FROM takers t CROSS JOIN call_sources c ON c.source_path = t.file_path
            )
-           SELECT file_path FROM linked WHERE EXISTS (
-             SELECT 1 FROM wanted CROSS JOIN "references" r
-               ON r.name = wanted.name AND r.file_path = linked.file_path
-           )
+           SELECT c.file_path FROM modules CROSS JOIN call_sources c ON c.source_path = path
            UNION
-           SELECT file_path FROM takes_all WHERE EXISTS (
-             SELECT 1 FROM wanted CROSS JOIN symbols s
-               ON s.file_path = takes_all.file_path
-               AND instr(s.value_type, '".' || wanted.name || '"')
-           )"#,
-        &[json(&modules), json(names)],
+           SELECT file_path FROM takers
+           UNION
+           SELECT i.file_path FROM modules CROSS JOIN imports i ON i.resolved_path = path
+           WHERE i.file_path IN (SELECT file_path FROM behind)
+           UNION
+           SELECT path FROM modules WHERE path IN (SELECT file_path FROM behind)",
+        &[json(&modules), json(&takes_name)],
     )
-}
-
-/// Whether two files may publish one of the names through the same `export *`.
-/// Then it leads nowhere, for everybody.
-fn can_hide_names(db: &Connection, path: &str, names: &Paths) -> rusqlite::Result<bool> {
-    if names.is_empty() {
-        return Ok(false);
-    }
-    let reached = follow(db, &FxHashMap::from_iter([(path, names)]))?;
-    let mut starred: Paths = reached.values().flat_map(|at| at.starred.iter().cloned()).collect();
-    let has_star = db
-        .prepare_cached("SELECT 1 FROM exports WHERE file_path = ? AND name = '*' LIMIT 1")?
-        .exists([path])?;
-    if has_star {
-        starred.extend(names.iter().cloned());
-    }
-    if starred.is_empty() {
-        return Ok(false);
-    }
-    let reached: Paths = reached.into_keys().collect();
-    db.prepare_cached(
-        "SELECT 1 FROM json_each(?) wanted
-         CROSS JOIN exports other ON other.name = wanted.value
-         WHERE other.file_path NOT IN (SELECT value FROM json_each(?))
-         LIMIT 1",
-    )?
-    .exists(params![json(&starred), json(&reached)])
 }

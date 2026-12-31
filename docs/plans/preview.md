@@ -4,7 +4,9 @@
 
 A preview is a version on npm that only those get who ask for it: `npm install @stainless-code/codemap@next`. Everybody else still gets 0.18.1, also from Homebrew, the installers and the Action. The public docs stay as they are.
 
-**You need:** your npm account with its second factor, and your GitHub account. Nobody else presses anything here.
+**You need:** your npm account with its second factor, your GitHub account, and a terminal with Bun and npm 11.15 or newer (`npm --version`). Nobody else presses anything here.
+
+**Your time:** about 15 minutes for steps 1 to 3. Step 4 runs for about 40 minutes before it asks you. Step 3 needs step 1, because npm looks for the workflow.
 
 ## The five steps
 
@@ -12,7 +14,7 @@ A preview is a version on npm that only those get who ask for it: `npm install @
 
 GitHub shows "Run workflow" only for a workflow that is on `main`. The branch `rust/preview-button` has only that: `rust-release.yml`, and a guard so that a preview never changes the public docs. No code of the Rust version comes along.
 
-- **You press:** merge the pull request from that branch.
+- **You press:** merge the pull request from that branch, like your others.
 - **You see:** under [Actions](https://github.com/stainless-code/codemap/actions), "Rust release" in the list on the left.
 - **Back:** revert the pull request.
 
@@ -31,22 +33,24 @@ Don't add this to the environment `release`. Today's releases use it on every pu
 Each platform has a package of its own, and npm lets a workflow publish only into packages that exist. So you make eight empty ones and allow the workflow to fill them.
 
 ```bash
-git switch feat/any-codebase
+git fetch origin
+git switch --detach origin/feat/any-codebase   # works in every checkout, also if the branch is open elsewhere
 npm login
 bun npm/claim-names.ts              # shows the commands, changes nothing
 bun npm/claim-names.ts --for-real   # runs them
 ```
 
 - **You see:** npm asks for your second factor. Its page has a box that skips the question for five minutes: tick it, or you confirm up to 17 times. At the end stands "Done. Start the workflow within two days."
-- **If it stops in between:** start it again. It skips the packages that are there.
+- **If packages failed:** start it again. It makes only those that aren't there yet. npm may refuse a permission that is there already: `npm trust list <package>` shows it, and with `rust-release.yml` in it, that package is ready.
+- **If only `@stainless-code/codemap` itself fails:** it has a permission for today's releases, with `release.yml`, and npm's own pages disagree on whether a second one is possible from the command line. **Don't remove the first one.** Add the second on the website: [the package](https://www.npmjs.com/package/@stainless-code/codemap/access) → Trusted publishing → add GitHub Actions with `stainless-code`, `codemap`, `rust-release.yml`, the environment `npm`, and allow `npm publish`. If the website refuses it too, stop here and tell us. Nothing is broken then.
 - **Back:** the names stay taken for good, but nothing leads to them. `npm trust list <package>` and `npm trust revoke <package> --id <id>` take the permission away.
 
 **The two days are real:** after that, npm forgets a permission that was never used, and you do this step again.
 
 ### 4. Press the button
 
-- **You press:** [Actions → Rust release](https://github.com/stainless-code/codemap/actions/workflows/rust-release.yml) → Run workflow. Branch `feat/any-codebase`, version `0.19.0-next.0`, tick "Publish it". Leave "Also those that are optional" empty.
-- **You see:** the programs are built and started, which takes about half an hour, then installed on six machines with npm, pnpm, Yarn and Bun, over 0.18.1 and back, with the installers, Homebrew and the Action. Only if all of that is green, the run stops at "Publish it to npm as `next`" and waits.
+- **You press:** [Actions → Rust release](https://github.com/stainless-code/codemap/actions/workflows/rust-release.yml) → Run workflow. First choose the branch `feat/any-codebase` under "Use workflow from": only then the three fields are there. Version `0.19.0-next.0`, tick "Publish it to npm …", leave "Also those that are optional …" empty.
+- **You see:** the programs are built and started, which takes about half an hour, then installed on six machines with npm, pnpm, Yarn and Bun, over 0.18.1 and back, with the installers, Homebrew and the Action, in about ten minutes. GitHub usually sends you a mail when it waits for you. Only if all of that is green, the run stops at "Publish it to npm as `next`" and waits.
 - **You press:** Review deployments → `npm` → Approve and deploy. **This is the moment in which it goes out.**
 - **You see:** the eight packages go to npm, then the main one, then a pre-release on GitHub. At the end, six machines install the preview from npm itself.
 - **If "Install it on macos-latest" is red** after 15 minutes of waiting: GitHub had no free Mac with Apple Silicon. That happens often at the moment. "Re-run failed jobs" repeats only this one.
@@ -55,7 +59,7 @@ bun npm/claim-names.ts --for-real   # runs them
 ### 5. Look at it
 
 ```bash
-npm view @stainless-code/codemap dist-tags   # latest 0.18.1, next 0.19.0-next.0
+npm view @stainless-code/codemap dist-tags   # latest is still 0.18.1, next is 0.19.0-next.0
 npx @stainless-code/codemap@next --version
 ```
 
@@ -67,7 +71,7 @@ Then use it in your own projects for a while. The next preview is step 4 again w
 | -------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------- |
 | Nobody new should get it         | `npm dist-tag rm @stainless-code/codemap next`                            | Whoever has it keeps it                                 |
 | Warn those who have it           | `npm deprecate @stainless-code/codemap@0.19.0-next.0 "Use 0.18.1"`        | They see it at the next install                         |
-| Remove it from npm               | `npm unpublish @stainless-code/codemap@0.19.0-next.0`, within 72 hours    | The number is used up for good                          |
+| Remove it from npm               | `npm unpublish @stainless-code/codemap@0.19.0-next.0`, within 72 hours    | The number is used up for good. The eight packages stay |
 | Remove the pre-release on GitHub | `gh release delete '@stainless-code/codemap@0.19.0-next.0' --cleanup-tag` | Nothing                                                 |
 | Go back in a project             | `npm install @stainless-code/codemap@0.18.1`                              | Its first command builds the index anew, baselines stay |
 

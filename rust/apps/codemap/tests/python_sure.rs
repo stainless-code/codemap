@@ -446,6 +446,22 @@ fn unused_imports(root: &Path, params: &str) -> (Vec<String>, String) {
     (rows.iter().map(shown).collect(), answer.err)
 }
 
+/// Frappe has an `log_event.js` beside its `log_event.py`, and names it in a JSON file.
+#[test]
+fn a_module_beside_a_script_takes_no_name_away_from_it() {
+    let script = ("desk/log_event/log_event.js", "export function show() {}\n");
+    let module = ("desk/log_event/log_event.py", "class Event: pass\n");
+    let names = ("desk/form.json", "{ \"fields\": [\"log_event\"] }\n");
+    let start = [("package.json", "{ \"main\": \"app.js\" }"), ("app.js", "console.log(1);\n")];
+    let uses_with = |files: &[(&str, &str)]| {
+        let (_folder, root) = project(&[files, &start].concat());
+        uses(&lists(&root), script.0)
+    };
+    assert_eq!(uses_with(&[script]), UNUSED);
+    assert_eq!(uses_with(&[script, names]), [""; 0]);
+    assert_eq!(uses_with(&[script, names, module]), [""; 0]);
+}
+
 #[test]
 fn an_import_can_be_there_for_what_it_does() {
     let (_folder, root) = project(&[

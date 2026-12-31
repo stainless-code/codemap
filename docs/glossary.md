@@ -414,6 +414,10 @@ Stdio MCP (Model Context Protocol) server exposing codemap's structural-query su
 
 MCP/HTTP tool and **`codemap query batch`** (`--stdin` / `--file`, optional `--summary` / `--no-summary`, `--changed-since`, `--group-by`, `--compact`) — runs N read-only SQL statements in one round-trip. Items are `string | {sql, summary?, changed_since?, group_by?}`: bare strings inherit batch-wide flag defaults; object form overrides on a per-key basis. Output is an N-element array; per-element shape mirrors single-`query`'s output for that statement's effective flag set. Per-statement errors are isolated (failed statement returns `{error}` in its slot; siblings still execute). Distinct from making `query` accept `;`-delimited batches (rejected — would need a SQL tokenizer and would diverge `query`'s output shape from its CLI counterpart). SQL-only (no `recipe` polymorphism); `query_recipe_batch` is an additive future change if a real consumer asks.
 
+### `file_loads` (table)
+
+What a file loads without an import, as its own text says it: `new Worker(…)`, `fork("./a.ts")`, `vi.mock("./a")`, `setupFiles` and `alias` in the config of a test runner, several files for one name in a `package.json`. `target` is the path as written; `affected` asks which file it means. Only the version in Rust fills it.
+
 ### `file_metrics` (table)
 
 Per-file aggregate metrics (one row per indexed TS/JS file): `total_lines`, `code_lines`, `blank_lines`, `comment_lines`, plus symbol-kind counts (`function_count`, `class_count`, `interface_count`, `export_count`, `let_count`, `const_count`, `var_count`, `arrow_count`). Lines are classified by simple patterns, see [architecture § `file_metrics`](./architecture.md#file_metrics--per-file-aggregate-metrics-strict).

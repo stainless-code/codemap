@@ -41,7 +41,7 @@ Codemap runs no Python and reads no environment. It looks where Python would loo
 4. The standard library goes before a folder without code, and before an own module of the same name unless Python starts beside it. Nothing hides what is built into Python, such as `sys`.
 5. A name that the project doesn't have is a package that is installed. A relative one, or one below a package of the project, is missing.
 
-6. A folder that the file itself, or a `conftest.py` above it, adds to `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend` comes before all of these. One that the settings of Django add, or `wsgi.py` or `asgi.py`, counts for every file, but only after all of these. Only a literal path counts, or one that starts at `__file__`. Any other leads nowhere, and a `sys-path` marker without a folder says so.
+6. A folder that the file itself, or a `conftest.py` above it, adds to `sys.path`, `site.addsitedir` or `monkeypatch.syspath_prepend` comes before all of these. One that the settings of Django add, or `wsgi.py` or `asgi.py`, counts for every file, but only after all of these. Only a literal path counts, or one that starts at `__file__`. `"lib"` counts from the root, and `"../common"` from the folder of the file, because nothing is above the root. Any other leads nowhere, and a `sys-path` marker without a folder says so.
 
 These rules were tried out with Python 3.13. Names that a `.py` makes only when it runs, such as those of protobuf, lead to the `.pyi` beside it.
 

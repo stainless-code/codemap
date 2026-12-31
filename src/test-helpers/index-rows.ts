@@ -17,6 +17,7 @@ const TIMES_AND_PLACES = [
   "index_fingerprint",
   "project_root",
   "tsconfig_files",
+  "run",
 ];
 
 const NOT_COMPARED_COLUMNS = new Set([

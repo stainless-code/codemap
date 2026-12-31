@@ -185,6 +185,20 @@ fn a_folder_that_the_settings_add_counts_for_all() {
     assert_eq!(callers(&root, "scale"), ["apps/jobs/run.py go"]);
 }
 
+/// Such tests are started in their own folder.
+#[test]
+fn a_path_above_counts_from_the_folder_of_the_file() {
+    let (_folder, root) = project(&[
+        ("qa/common/util.py", "def zero():\n    pass\n"),
+        (
+            "qa/batch/batch_test.py",
+            "import sys\nsys.path.append(\"../common\")\nimport util as iu\ndef test_a():\n    iu.zero()\n",
+        ),
+        ("run.py", "import sys\nsys.path.append(\"../common\")\nimport util\nutil.zero()\n"),
+    ]);
+    assert_eq!(callers(&root, "zero"), ["qa/batch/batch_test.py test_a"]);
+}
+
 #[test]
 fn a_test_uses_the_fixtures_that_its_parameters_name() {
     let (_folder, root) = project(&[
