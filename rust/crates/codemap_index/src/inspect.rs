@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
+use codemap_disk::noting;
 use codemap_modules::{Fingerprint, ResolverInputs};
 use codemap_project::{
     Config, GitTree, git, look_at_files_of_git, look_at_folders, look_at_known_settings,
@@ -100,27 +101,42 @@ pub(crate) fn inspect(
     inspect_with(db, config, needs_churn, None, None).map(|(state, _)| state)
 }
 
-/// `known` is what Git has just said, if nothing has changed since. Then somebody else
+/// `known_tree` is what Git has just said, if nothing has changed since. Then somebody else
 /// notes the folders. `earlier` is a look from before. Gives what Git said.
 pub(crate) fn inspect_with(
     db: &Connection,
     config: &Config,
     needs_churn: bool,
-    known: Option<GitTree>,
+    known_tree: Option<GitTree>,
     earlier: Option<&Moment>,
 ) -> rusqlite::Result<(State, Option<GitTree>)> {
-    let has_noted = known.is_some();
-    let (Ok(snapshot), tree) = look_with(db, config, known, earlier)? else {
-        return Ok((State::Unusable, None));
+    let has_noted = known_tree.is_some();
+    // Git works for a while, and names the same folders as before nearly always.
+    let guess = earlier.filter(|_| codemap_disk::is_noting() && !has_noted);
+    let guess = guess.and_then(|earlier| {
+        let closed = &earlier.seen.git.closed;
+        Some((closed, earlier.folders(config, closed)?))
+    });
+    let (folders, looked) = match &guess {
+        Some((closed, known)) => codemap_disk::both(
+            || Some(noting(|| look_at_folders(config, closed, Some(known))).1),
+            || look_with(db, config, known_tree, earlier),
+        ),
+        None => (None, look_with(db, config, known_tree, earlier)),
     };
+    let (Ok(snapshot), tree) = looked? else { return Ok((State::Unusable, None)) };
     let stored = snapshot.stored.as_ref();
     let is_churn_behind = stored.is_none_or(|stored| stored.churn != snapshot.fingerprint.churn);
     let has_new_commit = meta(db, "last_indexed_commit")?.as_ref() != Some(&snapshot.commit);
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok((State::Behind(Box::new(snapshot)), tree))
     } else {
-        if !has_noted {
-            note_the_folders(config, tree.as_ref(), earlier);
+        match (folders, &guess) {
+            _ if has_noted => {}
+            (Some(notes), Some((closed, _))) if closed_in(tree.as_ref()) == Some(closed) => {
+                codemap_disk::add(notes);
+            }
+            _ => note_the_folders(config, tree.as_ref()),
         }
         Ok((State::Current { commit: snapshot.commit }, tree))
     }
@@ -128,13 +144,14 @@ pub(crate) fn inspect_with(
 
 /// Git opens all folders already, and this does it once more. So it is only for a look
 /// that somebody remembers: one that found nothing to do.
-fn note_the_folders(config: &Config, tree: Option<&GitTree>, earlier: Option<&Moment>) {
+fn note_the_folders(config: &Config, tree: Option<&GitTree>) {
     if !codemap_disk::is_noting() {
         return;
     }
-    let Some(closed) = closed_in(tree) else { return codemap_disk::doubt() };
-    let known = earlier.and_then(|earlier| earlier.folders(config, closed));
-    look_at_folders(config, closed, known.as_ref());
+    match closed_in(tree) {
+        Some(closed) => look_at_folders(config, closed, None),
+        None => codemap_disk::doubt(),
+    }
 }
 
 /// What a later look can go by.

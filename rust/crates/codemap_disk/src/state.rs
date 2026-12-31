@@ -1,5 +1,6 @@
 //! Whether everything that somebody looked at is still the same.
 
+use std::cmp;
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io;
@@ -208,7 +209,7 @@ impl Remembered {
         }
         let has_left_out = notes.has_left_out;
         let mut notes: Vec<(PathBuf, Note)> = notes.paths.into_iter().collect();
-        notes.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        notes.sort_unstable_by(|(a, _), (b, _)| in_order(a, b));
         let places = map_quick(&notes, |(path, Note { was, state })| {
             let known = state.filter(|_| *was == Was::There);
             let place = match known {
@@ -258,7 +259,7 @@ impl Remembered {
     }
 
     fn find(&self, path: &Path) -> Option<&Place> {
-        let found = self.places.binary_search_by(|(other, _)| (**other).cmp(path));
+        let found = self.places.binary_search_by(|(other, _)| in_order(other, path));
         found.ok().map(|at| &self.places[at].1)
     }
 
@@ -291,6 +292,11 @@ impl Remembered {
     pub fn is_empty(&self) -> bool {
         self.places.is_empty()
     }
+}
+
+/// As texts, which is much faster than by folders. One above still comes first.
+fn in_order(a: &Path, b: &Path) -> cmp::Ordering {
+    a.as_os_str().cmp(b.as_os_str())
 }
 
 /// See [`Remembered::folders`].

@@ -98,25 +98,19 @@ impl KnownFiles {
     }
 }
 
-/// What tells one state of the index from another. Every run changes some of it.
+/// What tells one state of the index from another: each run changes `run`, and whoever
+/// stores something else changes its own.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-pub(crate) struct Index {
-    meta: Vec<(String, String)>,
-    files: (i64, Option<i64>),
-}
+pub(crate) struct Index(Vec<(String, String)>);
 
 impl Index {
     pub(crate) fn of(db: &Connection) -> rusqlite::Result<Self> {
         // This one is long, and never the only one that changes.
-        let meta = "SELECT key, value FROM meta WHERE key <> 'import_folders' ORDER BY key";
-        let files = "SELECT count(*), max(indexed_at) FROM files";
-        Ok(Self {
-            meta: db
-                .prepare_cached(meta)?
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<Result<_, _>>()?,
-            files: db.query_row(files, [], |row| Ok((row.get(0)?, row.get(1)?)))?,
-        })
+        let sql = "SELECT key, value FROM meta WHERE key <> 'import_folders' ORDER BY key";
+        let mut meta = db.prepare_cached(sql)?;
+        meta.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()
+            .map(Self)
     }
 }
 
