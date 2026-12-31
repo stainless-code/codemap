@@ -70,6 +70,7 @@ fn load_of(setting: &Setting) -> Option<Load> {
             kind: Kind::Alias,
             name: Some((*name).to_owned()),
             target: setting.text.to_owned(),
+            condition: None,
             line: None,
         });
     }
@@ -79,7 +80,7 @@ fn load_of(setting: &Setting) -> Option<Load> {
 }
 
 pub(crate) fn setup(target: &str) -> Load {
-    Load { kind: Kind::Setup, name: None, target: target.to_owned(), line: None }
+    Load { kind: Kind::Setup, name: None, target: target.to_owned(), condition: None, line: None }
 }
 
 pub(crate) fn may_be_file(text: &str) -> bool {
@@ -106,6 +107,7 @@ fn unknown(source: &str) -> Option<Load> {
         kind: Kind::Unknown,
         name: Some(setting[1].to_owned()),
         target: setting[2].trim_ascii().to_owned(),
+        condition: None,
         line: Some(Lines::of(source).line_of(setting.get(0)?.start())),
     })
 }

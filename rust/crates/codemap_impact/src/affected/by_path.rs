@@ -18,7 +18,7 @@ const MOCKS: &str = "__mocks__/";
 
 /// By each file, those that load it. It need not be one of the index.
 pub(super) fn find_loads(db: &Connection, all: &[String]) -> rusqlite::Result<GoneImporters> {
-    let known = Known::new(all);
+    let known = KnownFiles::new(all);
     let mut loads = conditions::find(db, all, &known)?;
     add_runtimes(all, &mut loads);
     let paths: Vec<(String, String, String)> =
@@ -69,7 +69,7 @@ fn add_runtimes(paths: &[String], loads: &mut GoneImporters) {
 const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "mjs", "cjs", "jsx"];
 
 /// The files of the project, by what code can call them.
-pub(super) struct Known<'a> {
+pub(crate) struct KnownFiles<'a> {
     paths: FxHashSet<&'a str>,
     /// Those of code, without the ending.
     stems: FxHashSet<&'a str>,
@@ -77,8 +77,8 @@ pub(super) struct Known<'a> {
     names: FxHashSet<&'a str>,
 }
 
-impl<'a> Known<'a> {
-    pub(super) fn new(paths: &'a [String]) -> Self {
+impl<'a> KnownFiles<'a> {
+    pub(crate) fn new(paths: &'a [String]) -> Self {
         let paths: FxHashSet<&str> = paths.iter().map(String::as_str).collect();
         let stem = |path: &&'a str| Some(without_ending(path)).filter(|stem| stem != path);
         Self {
@@ -94,7 +94,7 @@ impl<'a> Known<'a> {
 
     /// The file that `path` means. Code can name what a build makes of it, or
     /// leave out the ending.
-    pub(super) fn spelled(&self, path: &str) -> Option<String> {
+    pub(crate) fn spelled(&self, path: &str) -> Option<String> {
         if self.paths.contains(path) {
             return Some(path.to_owned());
         }

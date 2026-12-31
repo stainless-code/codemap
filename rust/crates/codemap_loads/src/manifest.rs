@@ -12,6 +12,9 @@ const RUNNERS: [&str; 3] = ["jest", "mocha", "ava"];
 /// Behind them, a script names what Node or a test tool loads first.
 const FLAGS: [&str; 5] = ["--import", "--require", "-r", "--loader", "--experimental-loader"];
 
+const DEFAULT: &str = "default";
+const TYPES: &str = "types";
+
 pub(crate) fn loads(source: &str) -> Vec<Load> {
     let source = source.trim_start_matches('\u{feff}');
     let has = |words: &[&str]| words.iter().any(|word| source.contains(word));
@@ -77,12 +80,13 @@ fn conditions(fields: &Value) -> Vec<Load> {
     let mut loads = Vec::new();
     let mut add = |name: &str, value: &Value| {
         let mut targets = Vec::new();
-        add_targets(value, &mut targets);
+        add_targets(value, None, &mut targets);
         if targets.len() > 1 {
-            loads.extend(targets.into_iter().map(|target| Load {
+            loads.extend(targets.into_iter().map(|(target, condition)| Load {
                 kind: Kind::Condition,
                 name: Some(name.to_owned()),
                 target: target.to_owned(),
+                condition: Some(condition.to_owned()),
                 line: None,
             }));
         }
@@ -102,15 +106,32 @@ fn conditions(fields: &Value) -> Vec<Load> {
     loads
 }
 
-/// Each once.
-fn add_targets<'a>(value: &'a Value, targets: &mut Vec<&'a str>) {
+/// Each once, with its condition.
+fn add_targets<'a>(
+    value: &'a Value,
+    condition: Option<&'a str>,
+    targets: &mut Vec<(&'a str, &'a str)>,
+) {
     match value {
-        Value::String(path) if path.starts_with("./") && !targets.contains(&&**path) => {
-            targets.push(path);
+        Value::String(path) if path.starts_with("./") => {
+            let condition = condition.unwrap_or(DEFAULT);
+            match targets.iter_mut().find(|(known, _)| known == path) {
+                // The types of a file say less than who runs it.
+                Some((_, known)) if *known == TYPES => *known = condition,
+                Some(_) => {}
+                None => targets.push((path, condition)),
+            }
         }
-        Value::Array(values) => values.iter().for_each(|value| add_targets(value, targets)),
+        Value::Array(values) => {
+            for value in values {
+                add_targets(value, condition, targets);
+            }
+        }
         Value::Object(conditions) => {
-            conditions.values().for_each(|value| add_targets(value, targets));
+            for (name, value) in conditions {
+                let name = Some(&**name).filter(|name| *name != DEFAULT);
+                add_targets(value, condition.or(name), targets);
+            }
         }
         _ => {}
     }
@@ -164,5 +185,28 @@ mod tests {
         let one = r#"{ "name": "a", "exports": { "node": "./a.js", "default": "./b.js" } }"#;
         assert_eq!(found(one), ["condition a = ./a.js", "condition a = ./b.js"]);
         assert_eq!(found("{ \"exports\": "), [""; 0]);
+    }
+
+    #[test]
+    fn a_file_has_the_condition_that_says_the_most() {
+        let manifest = r##"{ "imports": { "#a": {
+          "types": "./client.js",
+          "worker": { "import": "./worker.mjs", "default": "./worker.cjs" },
+          "browser": "./client.js",
+          "default": ["./server.js", "./other.js"],
+          "never": null
+        } } }"##;
+        let found: Vec<_> = loads(manifest)
+            .into_iter()
+            .map(|load| format!("{} {}", load.target, load.condition.unwrap()))
+            .collect();
+        let expected = [
+            "./client.js browser",
+            "./worker.mjs worker",
+            "./worker.cjs worker",
+            "./server.js default",
+            "./other.js default",
+        ];
+        assert_eq!(found, expected);
     }
 }

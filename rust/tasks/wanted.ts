@@ -907,6 +907,11 @@ export const WANTED: readonly Wanted[] = [
     added: { import_specifiers: () => true, imports: () => true },
   },
   {
+    name: "What Docusaurus runs is code",
+    onlyInCases: true,
+    added: { import_specifiers: () => true, imports: () => true },
+  },
+  {
     name: "Only its own name closes an element",
     onlyInCases: true,
     gone: { import_specifiers: () => true, imports: () => true },

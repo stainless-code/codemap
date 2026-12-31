@@ -205,6 +205,8 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
           kind: "`path`, `program-path`, `word`, `mock`, `setup`, `alias`, `condition` or `unknown`",
           name: "What stands for the file: an alias, a name in `exports`, or a setting",
           target: "The path or name as the file has it",
+          condition:
+            "Which condition of a `package.json` leads there, such as `browser`",
         },
       },
       package_imports: {

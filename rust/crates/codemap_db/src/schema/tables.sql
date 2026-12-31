@@ -358,6 +358,7 @@ CREATE TABLE IF NOT EXISTS files (
       )),
       name TEXT,
       target TEXT NOT NULL,
+      condition TEXT,
       line_start INTEGER
     ) STRICT;
 

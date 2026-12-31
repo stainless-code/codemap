@@ -40,7 +40,7 @@ pub(crate) fn add_loads(rows: &mut Rows, path: &str, source: &str) {
     let place = rows.text(path);
     rows.table(Table::FileLoads, &loads, |row, load| {
         let kind = Cell::Fixed(load.kind.as_str());
-        row.add(&[&place, &kind, &load.name, &load.target, &load.line]);
+        row.add(&[&place, &kind, &load.name, &load.target, &load.condition, &load.line]);
     });
 }
 

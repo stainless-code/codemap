@@ -273,8 +273,7 @@ pub(crate) fn find_possible_calls(
     }
     list.creators(std::mem::take(&mut open.creators));
     list.own_versions(std::mem::take(&mut open.own_versions));
-    list.in_components(&find_imports_in_components(db, &importables)?);
-    list.imports_to_no_file(&find_imports_to_no_file(db, &importables, false)?);
+    list.unread_imports(&importables, false)?;
 
     let is_certain = possible_calls.places.is_empty() && uses.is_empty() && list.is_empty();
     // Who starts a file of Python takes no name of it.
@@ -290,8 +289,8 @@ pub(crate) fn find_possible_calls(
     })
 }
 
-/// Imports that may use a constant or a type, and that lead nowhere or stand in
-/// a file whose code isn't read.
+/// Imports that may use a constant or a type, and that lead nowhere, lead there
+/// only under a condition, or stand in a file whose code isn't read.
 pub(crate) fn find_unread_imports(
     db: &Connection,
     name: &str,
@@ -309,8 +308,7 @@ pub(crate) fn find_unread_imports(
         may_replace_others: false,
     }];
     let mut list = not_checked::List::new(db, &steps, FxHashSet::from_iter([name]));
-    list.in_components(&find_imports_in_components(db, &importables)?);
-    list.imports_to_no_file(&find_imports_to_no_file(db, &importables, true)?);
+    list.unread_imports(&importables, true)?;
     Ok(list.finish())
 }
 

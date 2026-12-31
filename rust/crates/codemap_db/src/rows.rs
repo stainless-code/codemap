@@ -79,7 +79,7 @@ tables! {
         scope_local_id, receiver_type, caller_symbol_id";
     DynamicImports = "dynamic_imports", "file_path, line_start, column_start, source_kind, \
         source_text, in_async_fn, scope_local_id, returned_to, type_taken";
-    FileLoads = "file_loads", "file_path, kind, name, target, line_start";
+    FileLoads = "file_loads", "file_path, kind, name, target, condition, line_start";
     JsxElements = "jsx_elements", "file_path, component_name, line_start, line_end, \
         column_start, column_end, is_self_closing, is_fragment, namespace_prefix, \
         parent_element_id, children_count, is_lowercase";

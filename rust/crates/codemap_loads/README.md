@@ -4,13 +4,13 @@ What the text of a file says about others that it loads without an import: a wor
 
 ```rust
 for load in loads_of("src/run.ts", source, starts_programs) {
-    // kind, name, target, line
+    // kind, name, target, condition, line
 }
 ```
 
 It only reads the text that it gets. It opens no files and doesn't know which others there are.
 
-The rows are in the table `file_loads`. Which file a `target` means is asked anew each time, by `affected` in `codemap_impact`. So a row changes only with its own file, and a file that comes, goes or gets another name needs no update of the others.
+The rows are in the table `file_loads`. Which file a `target` means is asked anew each time, in `codemap_impact`: by `affected`, and for the conditions also by `impact` and the lists of unused code. So a row changes only with its own file, and a file that comes, goes or gets another name needs no update of the others.
 
 | Kind           | Such as                                                                  | `target` starts at                       |
 | -------------- | ------------------------------------------------------------------------ | ---------------------------------------- |

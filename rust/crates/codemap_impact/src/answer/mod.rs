@@ -21,6 +21,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::affected::{name_places, possible_loads_of};
+use crate::conditions::conditional_imports_of;
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
@@ -600,6 +601,8 @@ fn check_importers(
                 name_places(&loads)
             ));
         }
+        let imports = conditional_imports_of(db, std::slice::from_ref(file))?;
+        notes.extend(notes::conditional_importers_note(&imports));
     }
     Ok(Doubts {
         uses: Vec::new(),

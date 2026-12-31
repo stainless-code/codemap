@@ -333,6 +333,21 @@ fn an_index_keeps_up_with_what_loads_a_file() {
         ),
         ("no more", &[("package.json", Some("{}"))], "setup.ts", &[]),
         (
+            "a condition leads to a file",
+            &[
+                (
+                    "package.json",
+                    Some(
+                        r##"{ "imports": { "#it": { "browser": "./src/work.ts", "default": "./src/api.ts" } } }"##,
+                    ),
+                ),
+                ("src/run.ts", Some("import \"#it\";\n")),
+            ],
+            "src/work.ts",
+            &run_test,
+        ),
+        ("it goes", &[("package.json", Some("{}"))], "src/work.ts", &[]),
+        (
             "a mock is asked for",
             &[("a.test.ts", Some(&mock("./src/api")))],
             "src/__mocks__/api.ts",

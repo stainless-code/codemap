@@ -777,6 +777,7 @@ A worker, a mock, the setup file of a test runner, another condition of a `packa
 | kind       | TEXT       | `path` / `program-path` / `word` / `mock` / `setup` / `alias` / `condition` / `unknown`, see its README        |
 | name       | TEXT       | The alias, the name in `imports` or `exports`, or for `unknown` the setting that only running the config tells |
 | target     | TEXT       | The path or name as the file has it                                                                            |
+| condition  | TEXT       | For `condition`: the outermost one of the target, such as `browser` or `default`                               |
 | line_start | INTEGER    | 1-based line, NULL in a `package.json` and in YAML                                                             |
 
 ### `jsx_elements` / `jsx_attributes` — JSX substrate (`STRICT`)

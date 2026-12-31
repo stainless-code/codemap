@@ -69,6 +69,7 @@ pub(crate) fn loads(source: &str, starts_programs: bool) -> Vec<Load> {
                 kind,
                 name: None,
                 target: target.to_owned(),
+                condition: None,
                 line: Some(lines.line_of(text.start)),
             });
         };

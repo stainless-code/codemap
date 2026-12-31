@@ -3,14 +3,16 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use super::{StepUse, WalkStep};
 use crate::aliases::{UnfollowedImports, is_named_like_file};
+use crate::conditions::conditional_imports_of;
 use crate::place::Place;
-use crate::sql::{has_rows, json, rows};
+use crate::sql::{OFFERS, has_rows, json, rows};
 
 /// A symbol whose import gives access to a step: the function itself, its
 /// class, or an object that holds it.
@@ -103,6 +105,38 @@ pub(crate) fn find_imports_to_no_file(
         {
             found.push(StepUse { step: row.get(0)?, place: Place::read(row, 2)? });
         }
+    }
+    Ok(found)
+}
+
+static OFFERED: LazyLock<String> =
+    LazyLock::new(|| format!("{OFFERS} SELECT id, name, file_path FROM offers"));
+
+/// Imports that lead to the target only under a condition of a `package.json`,
+/// each with that condition.
+pub(super) fn find_conditional_imports(
+    db: &Connection,
+    importables: &[Importable],
+) -> rusqlite::Result<Vec<(String, StepUse)>> {
+    let targets: FxHashMap<i64, usize> = importables
+        .iter()
+        .filter(|one| one.is_target)
+        .map(|one| (one.symbol_id, one.step))
+        .collect();
+    let ids: Vec<i64> = targets.keys().copied().collect();
+    let offered: Vec<(i64, String, String)> =
+        rows(db, &OFFERED, [json(&ids)], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let files: IndexSet<String> = offered.iter().map(|(.., file)| file.clone()).collect();
+    let files: Vec<String> = files.into_iter().collect();
+    let mut found = Vec::new();
+    for import in conditional_imports_of(db, &files)? {
+        let is_taken = |name: &str, file: &str| {
+            file == import.path && (import.name == "*" || import.name == name)
+        };
+        let taken = offered.iter().find(|(_, name, file)| is_taken(name, file));
+        found.extend(taken.map(|(id, ..)| {
+            (import.condition.clone(), StepUse { step: targets[id], place: import.place.clone() })
+        }));
     }
     Ok(found)
 }

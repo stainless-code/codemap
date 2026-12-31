@@ -60,6 +60,9 @@ pub struct Load {
     pub kind: Kind,
     pub name: Option<String>,
     pub target: String,
+    /// The outermost one of a `package.json`, which says the most: `browser` in
+    /// `{"browser": {"import": …}}`.
+    pub condition: Option<String>,
     /// Not in a `package.json`.
     pub line: Option<u32>,
 }
