@@ -13,7 +13,7 @@ use crate::freshness::{AutoIndexed, Freshness};
 use crate::full::write_new;
 use crate::imports_only::read_imports_until;
 use crate::inspect::{State, inspect};
-use crate::memory::Memory;
+use crate::memory::{Current, Memory};
 use crate::part::Choose;
 use crate::run::{Indexed, Mode, Problem};
 use crate::session::Session;
@@ -140,14 +140,14 @@ pub fn open_only_imports(
     Ok(Some(Opened { db, freshness: Some(freshness) }))
 }
 
-/// The index if it is up to date, with the commit that is checked out. This waits
+/// The index if it is up to date. This waits
 /// for nobody and changes nothing, for a server, whose runs are programs of their
 /// own. `memory` is that of the server.
 pub fn open_if_current(
     config: &Config,
     need: &Need,
     memory: &Memory,
-) -> Result<Option<(Connection, String)>, Problem> {
+) -> Result<Option<Current>, Problem> {
     let look = || match Seen::now(config, need) {
         Err(error) if can_replace(config, &error) => Ok(None),
         seen => Ok(seen?.and_then(|Seen { state, db }| match state {

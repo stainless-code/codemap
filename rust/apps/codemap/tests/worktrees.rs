@@ -30,6 +30,15 @@ fn git(folder: &Path, args: &[&str]) {
     assert!(done.status.success(), "{args:?}: {done:?}");
 }
 
+/// On Windows, that has to wait until no program runs in there any more.
+fn rename(from: &Path, to: &Path) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while let Err(error) = fs::rename(from, to) {
+        assert!(cfg!(windows) && Instant::now() < end, "{error}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn write(folder: &Path, path: &str, text: &str) {
     fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
     fs::write(folder.join(path), text).unwrap();
@@ -352,7 +361,7 @@ fn worktrees_in_all_places() {
     assert!(server.finds("in_other", &json!({ "root": repository.text("other") })).0);
 
     // Somebody moves it without telling Git.
-    fs::rename(repository.at("other"), repository.at("moved")).unwrap();
+    rename(&repository.at("other"), &repository.at("moved"));
     let moved = json!({ "name": "a", "root": repository.text("moved") });
     let said = server.ask("show", &moved).unwrap_err();
     assert!(said.contains("git worktree repair"), "{said}");
@@ -536,7 +545,9 @@ fn arguments_are_those_of_the_recipe_in_the_worktree() {
     assert!(!said.contains("go into params"), "{said}");
 }
 
-/// The config swaps the folder while the call waits for it.
+/// The config swaps the folder while the call waits for it. Windows doesn't let anybody
+/// do that while a program runs in there.
+#[cfg(unix)]
 #[test]
 fn a_folder_that_takes_the_place_of_a_worktree_is_not_read() {
     let repository = Repository::new();

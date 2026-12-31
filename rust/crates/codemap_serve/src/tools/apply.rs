@@ -127,7 +127,7 @@ fn run_recipe(
     };
     let mut news = None;
     let mut open = |call: &Call| {
-        let Open { db, freshness, has_news } = open(checkout, call)?;
+        let Open { db, freshness, has_news, .. } = open(checkout, call)?;
         news = Some((freshness, has_news));
         Ok(db)
     };

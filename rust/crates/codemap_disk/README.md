@@ -37,7 +37,7 @@ Two changes in a row can have the same time: on ext4 the clock only moves every 
 
 It is the clock of the disk, not ours: one on a network has its own. What is on another disk than that file has to be two minutes older. A time in the future is never sure, and `doubt()` says that a look depended on something else.
 
-What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure. Git reads while nobody here looks, so for a missing file that only Git reads, `git_rules.rs` also notes the nearest folder that exists.
+What was missing for the look and still is counts as well. If something came or went during the look, nobody is sure. Git reads while nobody here looks, so for a missing file that only Git reads, `git_rules.rs` names the nearest folder that exists (`stays_still`): if a name came or went in it during the look, nobody is sure. Later, only the file counts, because in a home folder names come and go all day.
 
 ## Nobody looks past it
 

@@ -1,12 +1,4 @@
 {offers},
-whole_imports(module, file_path, local_name) AS MATERIALIZED (
-  SELECT i.resolved_path, s.file_path, s.local_name
-  FROM import_specifiers s
-  CROSS JOIN imports i ON i.id = s.import_id AND i.resolved_path IS NOT NULL
-  WHERE s.kind = 'namespace' AND ({is_any_imported_whole} OR EXISTS (
-    SELECT 1 FROM offers f
-    CROSS JOIN re_export_chains r ON r.to_file = f.file_path AND {is_namespace_chain}))
-),
 namespaces(file_path, name, module, length) AS (
   SELECT DISTINCT file_path, NULL, NULL, 1 FROM offers
   UNION

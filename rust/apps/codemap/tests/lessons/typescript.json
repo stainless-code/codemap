@@ -1,0 +1,160 @@
+[
+  {
+    "name": "an import only for `typeof` in a type is gone when the program runs",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b } from \"./b\";\nexport type T = typeof b;\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "the same with a namespace",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import * as all from \"./b\";\nexport type T = typeof all.b;\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "the same with another name",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b as other } from \"./b\";\nexport type T = typeof other;\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": []
+      }
+    ]
+  },
+  {
+    "name": "the same with verbatimModuleSyntax, which keeps the import",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\", \"verbatimModuleSyntax\": true}}",
+      "src/a.ts": "import { b } from \"./b\";\nexport type T = typeof b;\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": ["src/a.ts static", "src/b.ts static"]
+      }
+    ]
+  },
+  {
+    "name": "the same name is used as a value, too",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b } from \"./b\";\nexport type T = typeof b;\nconsole.log(b);\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": ["src/a.ts static", "src/b.ts static"]
+      }
+    ]
+  },
+  {
+    "name": "the name is exported again",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b } from \"./b\";\nexport type T = typeof b;\nexport { b };\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": ["src/a.ts static", "src/b.ts static"]
+      }
+    ]
+  },
+  {
+    "name": "`typeof` in an expression is a use",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b } from \"./b\";\nexport const t = typeof b;\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": ["src/a.ts static", "src/b.ts static"]
+      }
+    ]
+  },
+  {
+    "name": "one of two names is used",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"type\": \"module\"}",
+      "tsconfig.json": "{\"compilerOptions\": {\"module\": \"esnext\", \"moduleResolution\": \"bundler\"}}",
+      "src/a.ts": "import { b, C } from \"./b\";\nexport type T = typeof b;\nexport class D extends C {}\nexport const a = 1;\n",
+      "src/b.ts": "import { a } from \"./a\";\nexport const b = a + 1;\nexport class C {}\n"
+    },
+    "asks": [
+      {
+        "recipe": "circular-imports",
+        "columns": ["file_path", "kind"],
+        "is": ["src/a.ts static", "src/b.ts static"]
+      }
+    ]
+  },
+  {
+    "name": "every name that is taken out of a require counts",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"main\": \"index.cjs\"}",
+      "mod.js": "export const first = 1;\nexport const second = 2;\nexport const third = 3;\n",
+      "index.cjs": "const { first: f, second: s } = require(\"./mod\");\nconsole.log(f, s);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["name"],
+        "is": ["third"]
+      }
+    ]
+  },
+  {
+    "name": "and out of an import() with default values",
+    "write": {
+      "package.json": "{\"name\": \"app\", \"private\": true, \"main\": \"index.mjs\"}",
+      "mod.js": "export const first = 1;\nexport const second = 2;\nexport const third = 3;\n",
+      "index.mjs": "const { first: f = 0, second: s = 0 } = await import(\"./mod.js\");\nconsole.log(f, s);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unimported-exports",
+        "columns": ["name"],
+        "is": ["third"]
+      }
+    ]
+  }
+]

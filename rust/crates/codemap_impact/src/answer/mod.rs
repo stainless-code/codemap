@@ -23,7 +23,7 @@ use crate::folders::{FOLDERS_NAMED, group_by_folder};
 use crate::left_out::left_out_note;
 use crate::line_code::{CodeReader, LeftOut};
 use crate::place::Place;
-use crate::possible_calls::{NotChecked, PossibleCalls, find_possible_calls};
+use crate::possible_calls::{NotChecked, OpenCalls, PossibleCalls, find_possible_calls};
 use crate::properties::{PropertyUses, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero};
 use crate::subtypes::find_unresolved_subtypes;
@@ -259,6 +259,7 @@ fn answer(
         callers: callers.as_ref(),
         is_indexed,
         is_sure,
+        not_checked: doubts.not_checked.as_ref(),
         no_function: no_function.as_ref(),
         are_uses_cut: property_uses.as_ref().is_some_and(|found| found.is_cut),
     };
@@ -363,6 +364,19 @@ struct Checked<'a> {
     gaps: Vec<String>,
 }
 
+/// Also what is about the class, if a constructor is asked for.
+fn unchecked_facts(
+    name: &str,
+    open: &OpenCalls,
+    not_checked: &NotChecked,
+    created_by: &[(&str, &str)],
+) -> Vec<String> {
+    let mut names = IndexSet::from([name.to_owned()]);
+    names.extend(open.names_of_target());
+    let facts = |name: &String| notes::unchecked_of_target(name, not_checked, created_by);
+    names.iter().flat_map(facts).collect::<IndexSet<_>>().into_iter().collect()
+}
+
 fn check_callers(
     db: &Connection,
     walk: &WalkedImpact,
@@ -386,6 +400,8 @@ fn check_callers(
     let name = &target.name;
     let is_open = terminated_by == Termination::Exhausted;
     let own_classes = callers.open.classes_of_target();
+    callers.open.has_certain_caller |=
+        property_uses.as_ref().is_some_and(|found| !found.uses.is_empty());
     let found = find_possible_calls(db, &mut callers.open, !is_open)?;
     let may_miss_one = found.possible_calls.is_some() || rows.iter().any(|row| row.not_followed);
     let direct = found.possible_calls.as_ref().map_or(0, |calls| calls.direct);
@@ -415,7 +431,7 @@ fn check_callers(
         }
     }
     let unchecked = found.not_checked.as_ref().map_or_else(Vec::new, |not_checked| {
-        notes::unchecked_of_target(name, not_checked, &created_by)
+        unchecked_facts(name, &callers.open, not_checked, &created_by)
     });
     let target_ids: Vec<_> = callers.file_of_target.keys().copied().collect();
     let unresolved = find_unresolved_subtypes(db, name, &target_ids)?;
@@ -453,7 +469,12 @@ fn check_callers(
     of_target.extend_from_slice(&unread);
     let mut notes = Vec::new();
     if !unchecked.is_empty() {
-        notes.push(notes::unchecked_note(&unchecked, direct > 0));
+        let missing = match property_uses {
+            None => "missing caller",
+            Some(found) if found.uses.is_empty() => "use of it",
+            Some(_) => "other use",
+        };
+        notes.push(notes::unchecked_note(&unchecked, direct > 0, missing));
     }
     notes.extend(unread);
     notes.extend(notes::unresolved_subtypes_note(name, &unresolved));

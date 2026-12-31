@@ -7,23 +7,35 @@ use codemap_text::js;
 
 use super::mentions::is_spelled_out;
 use super::{Answer, Lookup};
-use crate::text::{self, Limit, Request, Section};
+use crate::text::{self, Limit, Request};
 
 impl Answer {
-    /// Says where the name is, if that is all there is to say.
-    pub fn explain(&mut self, lookup: &Lookup, config: &Config, db: &Connection) {
+    /// Says where the name is, if that is all there is to say. `known_files` are
+    /// those that Git lists, if somebody knows them already.
+    pub fn explain<'a>(
+        &mut self,
+        lookup: &Lookup,
+        config: &Config,
+        db: &Connection,
+        known_files: &dyn Fn() -> Option<&'a [String]>,
+    ) {
         let Lookup::Name { name, kind: None, in_path: None } = lookup else { return };
         if !self.matches.is_empty() || self.note.is_some() {
             return;
         }
-        let places = where_written(name, config, db);
+        let places = where_written(name, config, db, known_files());
         self.note = places.map(|places| format!("no symbol named \"{name}\", but {places}"));
     }
 }
 
 /// Where code has a name that no symbol has, and why nobody knows more. As in
 /// `1 line of code has it: tool.py:1. Functions are unknown in .py files. …`
-pub fn where_written(name: &str, config: &Config, db: &Connection) -> Option<String> {
+pub fn where_written(
+    name: &str,
+    config: &Config,
+    db: &Connection,
+    known_files: Option<&[String]>,
+) -> Option<String> {
     const NAMED: usize = 3;
     if !is_spelled_out(name) {
         return None;
@@ -32,14 +44,13 @@ pub fn where_written(name: &str, config: &Config, db: &Connection) -> Option<Str
         texts: vec![name.to_owned()],
         whole_word: true,
         limit: Limit::Most(NAMED),
+        files: known_files.map(<[String]>::to_vec),
+        may_have_no_files: true,
+        skips_other: true,
         ..Request::default()
     };
     let found = text::search(config, Some(db), &request).ok()?;
-    // A name in prose or in a report says little.
-    let is_code = |section: Section| section != Section::Other;
-    let lines: usize =
-        found.sections.iter().filter(|one| is_code(one.section)).map(|one| one.count.lines).sum();
-    let hits: Vec<_> = found.hits.iter().filter(|hit| is_code(hit.section)).collect();
+    let (lines, hits) = (found.count.lines, &found.hits);
     if hits.is_empty() {
         return None;
     }

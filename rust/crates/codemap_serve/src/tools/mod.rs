@@ -193,7 +193,7 @@ struct Opened {
 impl Opened {
     fn take(&mut self, opened: Result<Open, Failure>) -> Result<Connection, Refusal> {
         match opened {
-            Ok(Open { db, freshness, has_news }) => {
+            Ok(Open { db, freshness, has_news, .. }) => {
                 self.freshness = Some((freshness, has_news));
                 Ok(db)
             }

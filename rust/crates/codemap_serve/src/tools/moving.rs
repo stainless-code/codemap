@@ -36,7 +36,7 @@ pub(super) fn answer(checkout: &Checkout, args: Value, call: &Call) -> Result<An
     // The end of the server waits for files that are being written.
     checkout.life.writing(|| {
         let need = Need { reader: "This move", churn: false, no_update: false };
-        let Open { db, freshness, has_news } = checkout.index.open(config, &need, call)?;
+        let Open { db, freshness, has_news, .. } = checkout.index.open(config, &need, call)?;
         let done = move_files(&db, &request).map_err(|problem| failure_of(&problem))?;
         if let Some(message) = &commit_message {
             commit_move(&config.root, message, &done).map_err(|problem| failure_of(&problem))?;

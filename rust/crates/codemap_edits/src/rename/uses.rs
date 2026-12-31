@@ -12,8 +12,9 @@ use codemap_js::oxc::ast::ast::{
     JSXElementName, JSXMemberExpression, JSXMemberExpressionObject, MemberExpression,
     ObjectExpression, ObjectProperty, ObjectPropertyKind, Program, PropertyDefinition, PropertyKey,
     Statement, StaticMemberExpression, TSExternalModuleDeclaration, TSImportEqualsDeclaration,
-    TSImportType, TSImportTypeQualifier, TSIndexedAccessType, TSLiteral, TSModuleReference,
-    TSQualifiedName, TSType, TSTypeName, TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
+    TSImportType, TSImportTypeQualifier, TSIndexedAccessType, TSLiteral, TSLiteralType,
+    TSModuleReference, TSQualifiedName, TSType, TSTypeName, TSTypeQuery, TSTypeQueryExprName,
+    VariableDeclarator,
 };
 use codemap_js::oxc::ast_visit::{Visit, walk};
 use codemap_js::oxc::span::GetSpan;
@@ -73,6 +74,8 @@ pub(crate) fn find_uses(
         takes_from_import: false,
         unknown_receivers: Vec::new(),
         has_escaped: false,
+        named_in_types: Vec::new(),
+        has_type_of_module: false,
         followed: FxHashSet::default(),
     };
     source.walk(|program| {
@@ -142,6 +145,10 @@ struct Finder<'q, 'a> {
     unknown_receivers: Vec<u32>,
     /// A module went somewhere where it can't be followed.
     has_escaped: bool,
+    /// `"fn"` as a type, for `Pick<typeof lib, "fn">`.
+    named_in_types: Vec<u32>,
+    /// `typeof lib` is there, whose names any of those may be.
+    has_type_of_module: bool,
     /// Names whose place says what happens to them, such as `L` in `L.fn`.
     followed: FxHashSet<u32>,
 }
@@ -168,6 +175,11 @@ impl<'a> Finder<'_, 'a> {
         // `[L].map((lib) => lib.fn())`
         if self.has_escaped {
             for start in &self.unknown_receivers {
+                self.found.entry(*start).or_insert(false);
+            }
+        }
+        if self.has_type_of_module {
+            for start in &self.named_in_types {
                 self.found.entry(*start).or_insert(false);
             }
         }
@@ -336,6 +348,7 @@ impl<'a> Finder<'_, 'a> {
                 TSTypeQueryExprName::TSImportType(import) => self.evaluate_import_type(import),
                 name => self.evaluate_name(name.as_ts_type_name()?),
             },
+            TSType::TSParenthesizedType(node) => self.evaluate_type(&node.type_annotation),
             _ => None,
         }
     }
@@ -824,7 +837,20 @@ impl<'a> Visit<'a> for Finder<'_, 'a> {
         if let Some(TSTypeName::IdentifierReference(name)) = it.expr_name.as_ts_type_name() {
             self.followed.insert(name.span.start);
         }
+        let of = match &it.expr_name {
+            TSTypeQueryExprName::TSImportType(import) => self.evaluate_import_type(import),
+            name => name.as_ts_type_name().and_then(|name| self.evaluate_name(name)),
+        };
+        self.has_type_of_module |= of.is_some_and(|of| self.question.exports.offers(&of));
         walk::walk_ts_type_query(self, it);
+    }
+
+    fn visit_ts_literal_type(&mut self, it: &TSLiteralType<'a>) {
+        if let TSLiteral::StringLiteral(name) = &it.literal
+            && string(self.arena, name.value) == self.question.old_name
+        {
+            self.named_in_types.push(name.span.start);
+        }
     }
 
     fn visit_ts_qualified_name(&mut self, it: &TSQualifiedName<'a>) {

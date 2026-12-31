@@ -1,6 +1,7 @@
 //! Threads that look at the disk. Each notes for itself and hands that over, and each
-//! finds the unwritten files and the planned move of whoever starts it. With other threads below a look, a
-//! server would keep an old answer, so `tests/door.rs` refuses them.
+//! finds the unwritten files and the planned move of whoever starts it. With other
+//! threads below a look, a server would keep an old answer, so `tests/door.rs`
+//! refuses them.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

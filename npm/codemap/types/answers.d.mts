@@ -1007,6 +1007,12 @@ interface NotChecked {
   more_passed_on?: number;
   module_passed_on?: ModulePassedOn[];
   more_module_passed_on?: number;
+  in_unnamed_objects?: ModulePassedOn[];
+  more_in_unnamed_objects?: number;
+  taken_from_unknown_files?: ModulePassedOn[];
+  more_taken_from_unknown_files?: number;
+  outside_callers?: OutsideCaller[];
+  more_outside_callers?: number;
   creators?: Creator[];
   more_creators?: number;
   own_versions?: OwnVersion[];
@@ -1022,6 +1028,8 @@ interface SameName {
   name: string;
   uses: number;
   more_uses?: boolean;
+  /** Only for a few. */
+  places?: string[];
 }
 
 /** The function itself is handed on. */
@@ -1032,7 +1040,10 @@ interface PassedOn {
   uses: number;
 }
 
-/** The object of its file is handed on, or the object that holds it. */
+/**
+ * Places where something gets the function together with others: its file, or
+ * the object that holds it.
+ */
 interface ModulePassedOn {
   name: string;
   only_tests?: boolean;
@@ -1040,6 +1051,21 @@ interface ModulePassedOn {
   places: string[];
   more_uses?: number;
 }
+
+/** Who may call a function from outside of the project. */
+interface OutsideCaller {
+  name: string;
+  by: Outsider;
+  /** The code that makes the language call it, the decorator, or the class above. */
+  who: string;
+  /** The class that has the decorator or the class above. */
+  class?: string;
+  place?: string;
+  /** Other functions of the name that something calls as well. */
+  more?: number;
+}
+
+type Outsider = "language" | "decorator" | "class_decorator" | "extends" | "implements";
 
 /** A function that makes the function. */
 interface Creator {

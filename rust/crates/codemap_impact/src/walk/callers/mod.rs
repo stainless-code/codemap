@@ -255,16 +255,24 @@ impl<'a, 'db> Walker<'a, 'db> {
         let creators: Vec<_> = created_by.into_iter().filter_map(definition_of).collect();
         let listed = ListedCallers {
             nodes: callers.iter().map(|row| row.caller().node.clone()).collect(),
+            calls: callers.iter().flat_map(|row| row.caller().calls.keys().copied()).collect(),
             target_ids: self.search.target_ids.iter().copied().collect(),
         };
+        let is_certain = |row: &&Row| row.reached.depth == 1 && !row.via_base && !row.by_name;
+        let has_certain_caller = callers.iter().copied().any(|row| is_certain(&row));
         let depth_limit = self.limits.depth;
         let walked = callers
             .iter()
             .filter(|row| row.reached.depth < depth_limit && !row.caller().not_followed)
             .filter_map(|row| definition_of(row));
         let targets = &self.search.targets;
-        let asked = if self.walk.property.is_some() { &[] } else { &targets[..] };
+        let (asked, properties) = if self.walk.property.is_some() {
+            (&[][..], &targets[..])
+        } else {
+            (&targets[..], &[][..])
+        };
         let steps = steps_of(asked.iter().chain(walked), &self.bases, &self.search.target_ids);
+        let property = steps_of(properties.iter(), &self.bases, &self.search.target_ids);
         let file_of_target =
             targets.iter().map(|target| (target.id, target.file_path.clone())).collect();
         let own_versions = self.bases.find_own_versions(targets, &listed)?;
@@ -284,6 +292,8 @@ impl<'a, 'db> Walker<'a, 'db> {
                 calls_of_object_functions: self.search.calls_of_object_functions,
                 module_objects: self.search.module_objects,
                 callers: listed,
+                has_certain_caller,
+                property,
                 creators: used_creators(db, &creators)?,
                 own_versions,
             },
