@@ -12,8 +12,15 @@ use rusqlite::Connection;
 
 use crate::{BIGGEST, Problem};
 
-/// Nobody imports them, and they export nothing by a name.
+/// Nobody imports them, and they export nothing by a name. One that calls itself a
+/// config can stand anywhere, as `app/mdc.config.ts` does.
 const SCRIPTS: &str = "
+    SELECT f.path
+    FROM files f
+    WHERE f.path GLOB '*.config.*' AND f.path NOT GLOB '*.d.*ts'
+      AND f.language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
+      AND NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = f.path)
+    UNION
     SELECT f.path
     FROM (
       SELECT DISTINCT rtrim(path, replace(path, '/', '')) AS folder
@@ -28,7 +35,7 @@ const SCRIPTS: &str = "
       AND NOT EXISTS (
         SELECT 1 FROM exports e WHERE e.file_path = f.path AND e.is_default = 0 AND e.kind = 'value'
       )
-    ORDER BY f.path";
+    ORDER BY 1";
 
 pub fn find_configs(db: &Connection, config: &Config) -> Result<Vec<String>, Problem> {
     let mut scripts = db.prepare(SCRIPTS)?;
@@ -58,6 +65,10 @@ fn gives_an_object(statement: &Statement, program: &Program) -> bool {
             | ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => false,
             value => value.as_expression().is_some_and(|value| is_object(value, program)),
         },
+        // `export { default } from "../tool.config"`
+        Statement::ExportFromDeclaration(export) => {
+            export.specifiers.iter().any(|specifier| specifier.exported.name() == "default")
+        }
         Statement::ExpressionStatement(statement) => {
             let Expression::AssignmentExpression(it) = &statement.expression else { return false };
             let AssignmentTarget::StaticMemberExpression(target) = &it.left else { return false };
@@ -103,6 +114,7 @@ mod tests {
             "/** @type {X} */\nconst config = {};\nexport default config;",
             "export default {} satisfies Config;",
             "module.exports = { a: 1 };",
+            "export { default } from '../tool.config';",
         ] {
             assert!(is_config("tool.ts", text), "{text}");
         }
