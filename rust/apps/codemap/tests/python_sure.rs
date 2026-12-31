@@ -426,6 +426,22 @@ fn an_import_can_be_there_for_what_it_does() {
         ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
         ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
         ("kept6.py", "import registry    # pyflakes:ignore\n"),
+        (
+            "kept7.py",
+            "import registry  # NOQA:f401\nfrom typing import Dict\nfrom typing import List\na = {}  # type: Dict\n",
+        ),
+        (
+            "compat.py",
+            "from io import StringIO\nfrom json import dumps, loads\nif StringIO:\n    from os import sep\nelse:\n    from posixpath import sep\n",
+        ),
+        (
+            "compat_use.py",
+            "import compat\nfrom compat import StringIO, sep\nprint(StringIO, sep, compat.loads)\n",
+        ),
+        ("offers/__init__.py", "from json import dumps\n"),
+        ("setup.cfg", "[flake8]\nper-file-ignores =\n    linted.py:F401\n"),
+        ("linted.py", "from json import dumps\n"),
+        ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
         ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
         (
             "generic.py",
@@ -450,12 +466,14 @@ fn an_import_can_be_there_for_what_it_does() {
     ]);
     let certain = [
         r#"app.py ["quiet"] no -"#,
+        r#"closed/__init__.py ["dumps"] no -"#,
+        r#"compat.py ["dumps"] no -"#,
         r#"conftest.py ["plain"] no -"#,
         r#"generic.py ["List"] no -"#,
         r#"kept.py ["registry"] no -"#,
         r#"kept2.py ["quiet"] no -"#,
+        r#"kept7.py ["List"] no -"#,
         r#"lint.py ["registry"] no -"#,
-        r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
         r#"shown.py ["register"] no -"#,
@@ -464,12 +482,12 @@ fn an_import_can_be_there_for_what_it_does() {
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
-    let left_out = r#""count":2,"why":{"runs_when_loaded":1,"test_data":1}"#;
+    let left_out = r#""count":5,"why":{"passed_on":3,"runs_when_loaded":1,"test_data":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 13);
-    assert_eq!(rows[11], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 18);
+    assert_eq!(rows[16], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]

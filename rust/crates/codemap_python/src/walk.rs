@@ -638,9 +638,16 @@ fn says_that_imports_stay(source: &str) -> bool {
         )
 }
 
-/// `store` and `save` in `>>> store.save()`, and in the lines with `...` below.
+/// `store` and `save` in `>>> store.save()`, in the lines with `...` below, and in
+/// `# type: Store`.
 fn words_in_examples(source: &str) -> FxHashSet<&str> {
     let mut words = FxHashSet::default();
+    for (at, mark) in source.match_indices("# type: ") {
+        let types = source[at + mark.len()..].split('\n').next().unwrap_or_default();
+        if !types.starts_with("ignore") {
+            words.extend(types.split(|c: char| !(c.is_alphanumeric() || c == '_')));
+        }
+    }
     if source.contains(">>> ") {
         let lines = source.split('\n').map(str::trim_ascii_start);
         let code = lines
@@ -668,9 +675,11 @@ fn is_off_in_pylint(comment: &str) -> bool {
 
 /// Whether a comment is this mark, for all rules or for the one about imports.
 fn is_for_imports(comment: &str, mark: &str) -> bool {
-    let Some(rules) = comment.strip_prefix(mark) else { return false };
+    // `# NOQA` too
+    let start = comment.get(..mark.len()).filter(|start| start.eq_ignore_ascii_case(mark));
+    let Some(rules) = start.map(|start| &comment[start.len()..]) else { return false };
     match rules.trim_ascii_start().strip_prefix(':') {
-        Some(rules) => rules.contains("F401"),
+        Some(rules) => rules.to_ascii_uppercase().contains("F401"),
         None => !rules.starts_with(|c: char| c.is_alphanumeric()),
     }
 }

@@ -11,6 +11,7 @@ use codemap_db::rusqlite::{self, Connection};
 use codemap_db::{FILE_MENTIONS, has_query_table, while_writable};
 use codemap_impact::add_module_object_uses;
 use codemap_mentions::{Problem, find_mentions};
+use codemap_modules::find_kept_imports;
 use codemap_project::{Config, Refusal};
 
 use codemap_text::has_python_ending;
@@ -48,8 +49,27 @@ fn add_slow(
     if sql::reads(sql, "uncertain_uses") && !has_query_table(db, "uncertain_uses")? {
         while_writable(db, || uncertain::fill(db, config, files))?;
     }
+    if config.python && sql::reads(sql, "kept_import_files") {
+        while_writable(db, || add_kept_import_files(db, config))?;
+    }
     if sql::reads(sql, "file_mentions") && !has_query_table(db, "file_mentions")? {
         while_writable(db, || fill_file_mentions(db, config, files))?;
+    }
+    Ok(())
+}
+
+fn add_kept_import_files(db: &Connection, config: &Config) -> Result<(), Problem> {
+    db.execute_batch(
+        "DROP TABLE IF EXISTS temp.kept_import_files;
+         CREATE TEMP TABLE kept_import_files (path PRIMARY KEY, said_in);",
+    )?;
+    let mut insert = db.prepare(
+        "INSERT OR IGNORE INTO temp.kept_import_files
+         SELECT path, ? FROM files WHERE language = 'python' AND '/' || path GLOB ?",
+    )?;
+    let manifests = codemap_index::python_manifests(config);
+    for kept in find_kept_imports(&config.root, &manifests) {
+        insert.execute([kept.said_in, kept.pattern])?;
     }
     Ok(())
 }

@@ -42,7 +42,13 @@ codemap apply unused-imports --params in_file=src/bench,include_type_only=true -
 
 Each row carries `source` (the module specifier), `unused_names` (a JSON array of the local names that the code doesn't use) and `link_only_names` (those among them that a `{@link}` uses) alongside the hydrated line fields. Those three identity columns name the finding: an unused import replaced by a different unused name or module is an introduced and a removed finding, while adding or renaming a used name on the line or moving the line keeps the same identity. Internal offsets and `edit_*` columns are never part of a row key.
 
-**`used`** is `no`. Only in Python it is `possibly` if the module does something when it is loaded, such as registering a handler: Python has no import without a name, so the edit can't keep the module and drop the name. `why` is then `runs_when_loaded`, and `seen_at` the module. These rows are left out unless `include_uncertain` is set, and the answer says how many there are. In TypeScript and JavaScript the edit keeps the module, see [below](#apply-scope).
+**`used`** is `no`, and only in Python it can be `possibly`. Then `why` says:
+
+- **`runs_when_loaded`:** the module does something when it is loaded, such as registering a handler. Python has no import without a name, so the edit can't keep the module and drop the name. `seen_at` is the module. In TypeScript and JavaScript the edit keeps it, see [below](#apply-scope).
+- **`passed_on`:** the file may only pass the name on. It is an `__init__.py` without an `__all__`, or a linter has to leave unused imports in it alone: `per-file-ignores` of Ruff or Flake8 with `F401`. `seen_at` is then the file with that setting.
+- **`test_data`:** the file is data that tests read.
+
+These rows are left out unless `include_uncertain` is set, and the answer says how many there are. An import that another file takes from here, or one with `# noqa`, `# pyflakes:ignore` or `# pylint: disable=unused-import`, has no row at all.
 
 ## Apply scope
 

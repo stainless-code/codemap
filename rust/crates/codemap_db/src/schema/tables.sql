@@ -991,6 +991,11 @@ built_in(path) AS (
     CREATE VIEW IF NOT EXISTS uncertain_uses AS
     SELECT '' AS file_path, '' AS name, '' AS used, '' AS why, '' AS seen_at WHERE 0;
 
+    -- Files of Python whose unused imports may stay, as the settings of a linter say
+    -- it. Filled like `uncertain_uses`.
+    CREATE VIEW IF NOT EXISTS kept_import_files AS
+    SELECT '' AS path, '' AS said_in WHERE 0;
+
     CREATE VIEW IF NOT EXISTS import_only_uses AS
     SELECT s.id AS symbol_id, i.file_path,
       COALESCE(p.imported_line, p.line) AS line_start,

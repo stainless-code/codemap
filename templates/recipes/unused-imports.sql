@@ -20,7 +20,8 @@ specifiers AS (
     isp.*,
     i.line_number AS statement_line,
     i.line_end AS statement_line_end,
-    p.include_type_only AS include_type_only
+    p.include_type_only AS include_type_only,
+    f.language = 'python' AS is_python
   FROM import_specifiers isp
   JOIN imports i ON i.id = isp.import_id
   JOIN files f ON f.path = isp.file_path
@@ -86,6 +87,21 @@ marked AS MATERIALIZED (
             -- `__version__` in an `__init__.py` is for others too.
             AND (ex.kind <> 'internal' OR ex.name GLOB '__?*__' AND s.file_path GLOB '*__init__.py')
         )
+        -- In Python, other files can take an import from here, `from .compat import json`
+        -- or `compat.json`.
+        AND NOT (s.is_python AND EXISTS (
+          SELECT 1
+          FROM imports taking
+          CROSS JOIN import_specifiers taken ON taken.import_id = taking.id
+          WHERE taking.resolved_path = s.file_path AND taking.file_path != s.file_path
+            AND (
+              taken.kind = 'named' AND taken.imported_name = s.local_name
+              OR taken.imported_name = '*' AND EXISTS (
+                SELECT 1 FROM "references" r
+                WHERE r.name = s.local_name AND r.file_path = taking.file_path
+              )
+            )
+        ))
       THEN 1
       ELSE 0
     END AS is_unused
@@ -158,9 +174,21 @@ sure AS (
       WHEN NOT is_python THEN NULL
       WHEN file_path IN (SELECT path FROM test_data_files) THEN 'test_data'
       WHEN loads != '' THEN 'runs_when_loaded'
+      -- A package may offer what its `__init__.py` imports, unless `__all__` says more.
+      WHEN file_path GLOB '*__init__.py' AND NOT EXISTS (
+        SELECT 1 FROM symbols a
+        WHERE a.file_path = judged.file_path AND a.name = '__all__' AND a.scope_local_id = 0
+          AND json_valid(a.value)
+      ) THEN 'passed_on'
+      WHEN linted IS NOT NULL THEN 'passed_on'
     END AS doubt,
     iif(is_python, NULL, loads) AS edit_loads
-  FROM judged
+  FROM (
+    SELECT judged.*, (
+      SELECT MIN(k.said_in) FROM kept_import_files k WHERE is_python AND k.path = judged.file_path
+    ) AS linted
+    FROM judged
+  ) judged
 )
 SELECT
   g.file_path,
@@ -179,7 +207,7 @@ SELECT
   0 AS chain_depth,
   iif(g.doubt IS NULL, 'no', 'possibly') AS used,
   ifnull(g.doubt, 'no_use_found') AS why,
-  iif(g.doubt = 'runs_when_loaded', g.loads, NULL) AS seen_at,
+  CASE g.doubt WHEN 'runs_when_loaded' THEN g.loads WHEN 'passed_on' THEN g.linted END AS seen_at,
   g.edit_loads
 FROM sure g
 JOIN unused u ON u.import_id = g.import_id

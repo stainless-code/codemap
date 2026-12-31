@@ -6,6 +6,7 @@
 //! begins, comes from the manifests and from the places of the files. No Python
 //! is started, and no environment is read.
 
+mod linted;
 mod roots;
 mod standard_library;
 
@@ -17,6 +18,7 @@ use rustc_hash::FxHashMap;
 
 use crate::memo::SharedMemo;
 use crate::paths::name_of;
+pub use linted::{KeptImports, find_kept_imports};
 pub use roots::BuiltPackage;
 use roots::Roots;
 pub(crate) use roots::what_counts;
