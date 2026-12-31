@@ -373,6 +373,9 @@ function largeProject(): Files {
   const files: Files = {
     "package.json": "{}",
     "src/index.ts": unusedExports(501),
+    "src/states.ts": `export enum State { ${numbers(60)
+      .map((i) => `State${i}`)
+      .join(", ")} }\n`,
     "src/target.ts": `export const target = 1;\nexport function same() ${COPIED}\n`,
   };
   for (const i of numbers(201)) {
@@ -391,9 +394,14 @@ ${i < 40 ? `function same() ${COPIED}` : ""}
   return files;
 }
 
-const coverage = numbers(201)
-  .map((i) => `SF:src/f${i}.ts\nFN:6,work${i}\nDA:6,0\nend_of_record\n`)
-  .join("");
+const coverage = [
+  ...numbers(201).map(
+    (i) => `SF:src/f${i}.ts\nFN:6,work${i}\nDA:6,0\nend_of_record\n`,
+  ),
+  ...["index", "states", "target"].map(
+    (name) => `SF:src/${name}.ts\nDA:1,1\nend_of_record\n`,
+  ),
+].join("");
 
 const QUESTIONS: Record<string, object> = {
   "copies-of-file": { target: "src/target.ts" },

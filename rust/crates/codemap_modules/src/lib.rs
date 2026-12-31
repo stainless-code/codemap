@@ -113,6 +113,11 @@ impl Modules {
         self
     }
 
+    /// The real path of the project.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The file that an import in `file` leads to. Both are relative to the project.
     pub fn resolve(&self, file: &str, specifier: &str, kind: ImportKind) -> Option<String> {
         self.look(|| self.resolver.resolve(file, specifier, kind))
