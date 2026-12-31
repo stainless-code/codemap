@@ -3,9 +3,11 @@
 
 mod commands;
 mod comments;
+mod configs;
 mod dotted;
 mod includes;
 mod looked_for;
+mod may_be;
 mod names;
 mod patterns;
 mod scan;
@@ -22,6 +24,7 @@ use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use comments::Comments;
+pub use configs::find_configs;
 pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
@@ -114,6 +117,7 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         for place in &mut places {
             place.is_string = strings::is_only_a_name(text, place.at, named_in);
         }
+        places.extend(may_be::names(text, named_in, names));
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if has_commands {

@@ -38,7 +38,7 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 24] = [
+const REASONS: [(&str, &str); 25] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that a public package, a framework or a command offers to others"),
     (
@@ -55,6 +55,7 @@ const REASONS: [(&str, &str); 24] = [
     ("in_public_package", "that a public package offers to others"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("loaded_by_framework", "that a framework offers to all files by name"),
+    ("looks_like_config", "in files that look like the config of a tool"),
     ("member", "that are members, whose uses codemap doesn't follow"),
     ("named_by_computed_name", "that code may ask for by a computed name"),
     ("named_in_text", "that a string, a config or the documentation names"),

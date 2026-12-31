@@ -113,8 +113,33 @@ impl Names {
         // Nobody names a file of Python without its ending. Its module has another
         // name, `app.main`.
         found.retain(|path| !has_python_ending(path) || has_python_ending(name));
-        let is_import = self.imports.get(named_in).is_some_and(|sources| sources.contains(name));
-        if is_import { Paths::default() } else { found.into() }
+        if self.is_import(name, named_in) { Paths::default() } else { found.into() }
+    }
+
+    /// The files whose path ends with `end`, in the same package or in all. Nothing
+    /// if there are too many to mean one of them.
+    pub(crate) fn files_that_may_be(&self, end: &str, named_in: &str, in_all: bool) -> Paths {
+        const MOST: usize = 5;
+        let home = self.package_of(named_in);
+        let mut found = self.files_ending_with(end);
+        found.retain(|path| in_all || self.package_of(path) == home);
+        if found.len() > MOST {
+            return Paths::default();
+        }
+        found.retain(|path| {
+            path != named_in && self.unlinked.contains(path) && !has_python_ending(path)
+        });
+        found.into()
+    }
+
+    /// Whether `named_in` imports something by this name, and the index knows what.
+    pub(crate) fn is_import(&self, name: &str, named_in: &str) -> bool {
+        self.imports.get(named_in).is_some_and(|sources| sources.contains(name))
+    }
+
+    /// Whether this is the name of only one file.
+    pub(crate) fn is_rare(&self, name: &str) -> bool {
+        self.by_name.get(name).is_some_and(|files| files.len() == 1)
     }
 
     fn resolve(&self, name: &str, named_in: &str) -> Vec<String> {
@@ -316,6 +341,11 @@ pub(crate) fn stem_of(path: &str) -> &str {
     } else {
         path
     }
+}
+
+/// `a` of `src/a.ts`
+pub(crate) fn name_of_stem(path: &str) -> &str {
+    name_of(stem_of(path))
 }
 
 /// A name at the end of a sentence has a dot behind it.

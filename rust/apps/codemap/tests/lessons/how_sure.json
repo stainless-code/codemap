@@ -286,5 +286,96 @@
         "is": ["api/users/helper.ts", "api/users/v1/index.ts"]
       }
     ]
+  },
+  {
+    "name": "the end of a path may mean a file, in another package only where a path is put together",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "import { resolve } from \"node:path\";\nexport const load = (appDir: string, isAsync: boolean) => [\n  resolve(appDir, \"plugins/overlay.client\"),\n  resolve(appDir, isAsync ? \"entry.async\" : \"entry\"),\n];\nexport const label = \"parts/label\";\n",
+      "packages/app/src/plugins/overlay.client.ts": "export const a = 1;\n",
+      "packages/app/src/entry.async.ts": "export const a = 1;\n",
+      "packages/app/src/entry.ts": "export const a = 1;\n",
+      "packages/app/src/parts/label.ts": "export const a = 1;\n",
+      "packages/app/src/parts/other.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why"],
+        "is": [
+          "packages/app/src/entry.async.ts possibly named_in_text",
+          "packages/app/src/entry.ts possibly named_in_text",
+          "packages/app/src/parts/label.ts no no_use_found",
+          "packages/app/src/parts/other.ts no no_use_found",
+          "packages/app/src/plugins/overlay.client.ts possibly named_in_text"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a name in a table may mean a file if the code puts paths together",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "import { resolve } from \"node:path\";\nconst parts = [[\"DevOnly\", \"dev-only\"]];\nexport const paths = (dir: string) => parts.map(([, file]) => resolve(dir, \"components\", file));\n",
+      "src/a/components/dev-only.ts": "export const a = 1;\n",
+      "src/b/components/dev-only.ts": "export const a = 1;\n",
+      "src/components/prod-only.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["src/components/prod-only.ts"]
+      }
+    ]
+  },
+  {
+    "name": "a script beside a package.json that gives away one object may be a config",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "export const a = 1;\n",
+      "packages/app/typedoc.mjs": "const config = { entryPoints: [\"./index.ts\"] };\nexport default config;\n",
+      "packages/app/build.ts": "export default defineBuild({ minify: true });\n",
+      "packages/app/word.ts": "export default \"word\";\n",
+      "packages/app/both.ts": "export default {};\nexport const other = 1;\n",
+      "packages/app/src/typedoc.mjs": "export default {};\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": [
+          "packages/app/both.ts",
+          "packages/app/src/typedoc.mjs",
+          "packages/app/word.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "an import that leads to its file means no other one",
+    "write": {
+      "package.json": "{\"name\": \"w\", \"private\": true, \"workspaces\": [\"packages/*\"]}",
+      "packages/kit/package.json": "{\"name\": \"kit\", \"main\": \"index.ts\"}",
+      "packages/app/package.json": "{\"name\": \"app\", \"main\": \"index.ts\"}",
+      "packages/app/index.ts": "export const x = 1;\n",
+      "packages/kit/index.ts": "import { a } from \"./src/users/user.entity\";\nexport const b = a;\n",
+      "packages/kit/src/users/user.entity.ts": "export const a = 1;\n",
+      "packages/app/src/users/user.entity.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["packages/app/src/users/user.entity.ts"]
+      }
+    ]
   }
 ]
