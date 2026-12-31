@@ -70,7 +70,7 @@ As pytest looks for it: the class, the file, each `conftest.py` from the inside 
 - **By pytest and unittest:** `pytestmark` and the like, classes that inherit their tests, everything called `test…` or `Test…` in a file of tests, each fixture that no test takes, because a plugin can ask for it by its name, and what a `conftest.py` takes with `import *`.
 - **In a file that nobody imports:** what the file itself doesn't use either. A script, a config, a plugin or data of a test is loaded by its name.
 - **Data of a test:** files in folders such as `fixtures/`, and those among the tests that no test reaches by imports. Nothing in them is `no`, in any of the four lists.
-- **An import that is there on purpose:** in `with pytest.raises(…)` and the like, with `# noqa` or `# pylint: disable=unused-import`, or as `import a as a`. It isn't listed as unused.
+- **An import that is there on purpose:** in `with pytest.raises(…)` and the like, with `# noqa`, `# pyflakes:ignore` or `# pylint: disable=unused-import`, or as `import a as a`. It isn't listed as unused.
 - **A broken file:** nothing in it is `no`.
 - **By a name that code puts together:** `import_module(f"plugins.{name}")` can load everything in `plugins/`. A name without a fixed part, `import_module(name)`, can load any file. If that is in code that isn't a test, no unreached file is `no` anymore. The other lists stay as they are, but the answer says how many such places there are, and names the first one.
 
