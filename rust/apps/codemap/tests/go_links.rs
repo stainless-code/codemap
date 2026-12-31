@@ -447,3 +447,73 @@ fn a_file_with_only_init_concerns_who_loads_the_package() {
     let said = format!("{}{}", found.out, found.err);
     assert!(said.contains("can't tell which tests concern `go.mod`"), "{said}");
 }
+
+/// `close(done)` is Go's own function, not the method `close` of a type.
+#[test]
+fn a_function_of_go_is_no_method() {
+    let (_folder, root) = project(&[(
+        "box/box.go",
+        "package box\n\ntype Box struct{}\n\nfunc (b *Box) close() {}\n\nfunc stop(done chan int, any interface{ close() }) {\n\tclose(done)\n}\n\nfunc end(b *Box) { b.close() }\n",
+    )]);
+    let found = ask(&root, "impact Box.close --direction up --json");
+    let names: Vec<_> =
+        found["matches"].as_array().unwrap().iter().map(|one| &one["name"]).collect();
+    assert_eq!(names, ["end"], "{found:#}");
+    assert!(found.get("possible_calls").is_none(), "{found:#}");
+}
+
+/// `import . "example.com/app/help"`: its names stand in the file as if they were its own.
+/// That is how tests from outside of a package are often written.
+#[test]
+fn a_dot_import_brings_the_names_of_a_package() {
+    let (_folder, root) = project(&[
+        (
+            "help/help.go",
+            "package help\n\ntype Box struct{ In Inner }\n\ntype Inner struct{}\n\nfunc (Inner) Do() {}\n\nfunc (b *Box) Save() {}\n\nfunc Make() (*Box, error) { return nil, nil }\n\nfunc Help() {}\n\nvar Shared = &Box{}\n\nfunc Alone() {}\n\nfunc hidden() {}\n",
+        ),
+        ("help/more.go", "package help\n\ntype Doer interface{ Do() }\n"),
+        ("help/export_test.go", "package help\n\nfunc ForTests() {}\n"),
+        (
+            "help/help_test.go",
+            "package help_test\n\nimport (\n\t\"testing\"\n\n\t. \"example.com/app/help\"\n\t. \"example.org/far\"\n)\n\ntype outer struct{ Box }\n\nfunc own() {}\n\nfunc TestHelp(t *testing.T) {\n\tHelp()\n\tForTests()\n\tbox, _ := Make()\n\tbox.Save()\n\tbox.In.Do()\n\tShared.Save()\n\tvar one Box\n\tone.Save()\n\touter{}.Save()\n\town()\n\tExpect(1).To(2)\n\thidden()\n}\n",
+        ),
+    ]);
+    assert_eq!(
+        calls(&root, "help/help_test.go"),
+        [
+            "Help help/help.go:13",
+            "ForTests help/export_test.go:3",
+            "Make help/help.go:11",
+            "box.Save help/help.go:9",
+            "box.In.Do help/help.go:7",
+            "Shared.Save help/help.go:9",
+            "one.Save help/help.go:9",
+            "*.Save help/help.go:9",
+            "own help/help_test.go:12",
+            "Expect library",
+            "Expect().To library",
+            "hidden unresolved",
+        ]
+    );
+    let found = ask(&root, "query --json --recipe importers-of-file --params target=help/help.go");
+    assert_eq!(found[0]["file_path"], "help/help_test.go", "{found:#}");
+    assert_eq!(found[0]["names"], "Box,Help,Make,Shared", "{found:#}");
+    let affected = codemap(&root, &["affected", "help/more.go", "--json"]).out;
+    assert!(affected.contains("help/help_test.go"), "{affected}");
+}
+
+/// A list can't say `no` where `impact` still knows a place with the name.
+#[test]
+fn a_name_that_leads_nowhere_makes_a_list_unsure() {
+    let (_folder, root) = project(&[
+        ("internal/a/a.go", "package a\n\nfunc Lost() {}\n\nfunc Gone() {}\n"),
+        ("b/b.go", "package b\n\nfunc Use() { Lost() }\n"),
+    ]);
+    let list = "query --json --recipe exported-functions-without-callers";
+    let sure = ask(&root, list);
+    let names: Vec<_> = sure.as_array().unwrap().iter().map(|one| &one["name"]).collect();
+    assert_eq!(names, ["Gone"], "{sure:#}");
+    let all = ask(&root, &format!("{list} --params include_uncertain=1,file_path=internal/a/a.go"));
+    let lost = all.as_array().unwrap().iter().find(|one| one["name"] == "Lost").unwrap();
+    assert_eq!((&lost["used"], &lost["seen_at"]), (&"possibly".into(), &"b/b.go:3".into()));
+}

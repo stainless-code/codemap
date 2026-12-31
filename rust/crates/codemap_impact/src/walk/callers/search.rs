@@ -384,7 +384,7 @@ impl<'db> CallerSearch<'db> {
 
     /// Whether a call that leads elsewhere, or nowhere, may still mean the step.
     fn is_meant_by_name(&mut self, step: &CallerStep, call: &CallSite) -> rusqlite::Result<bool> {
-        let is_of_library = self.is_defined && call.is_of_library();
+        let is_of_library = self.is_defined && (call.is_of_library() || call.is_built_into_go());
         let leads_elsewhere = call.callee_kind.as_deref().is_some_and(is_callable);
         if call.creates || is_of_library || leads_elsewhere {
             return Ok(false);
