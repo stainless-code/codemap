@@ -270,7 +270,11 @@ unimported AS (
    AND s.recipe_id = 'unimported-exports'
    AND s.line_number = 0
   WHERE ifnull(d.is_imported, 0) = 0
-    AND e.kind <> 'internal'
+    AND (
+      e.kind <> 'internal'
+      -- `_limit = 3` in Python, which is only for its own file
+      OR e.is_re_export = 0 AND e.name GLOB '_[^_]*' AND e.file_path GLOB '*.py'
+    )
     AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_languages))
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
@@ -423,5 +427,6 @@ FROM ranked r
 CROSS JOIN params p
 WHERE (p.include_uncertain = 1 OR r.rank < 2)
   AND (p.include_known_uses = 1 OR r.rank NOT IN (1, 4))
+  AND NOT (r.kind = 'internal' AND r.rank = 4)
 ORDER BY r.rank, r.file_path, r.name, r.re_export_source
 LIMIT (SELECT row_limit FROM params)

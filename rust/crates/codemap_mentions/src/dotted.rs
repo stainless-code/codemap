@@ -256,13 +256,15 @@ fn script_of(
 }
 
 /// In Python only a string that is nothing but the name counts, because
-/// everything else is code.
+/// everything else is code. What `import_module(name, package="app.plugins")` loads is
+/// in `dynamic_imports`.
 fn stands_alone(text: &str, found: std::ops::Range<usize>, is_python: bool) -> bool {
     let before = text[..found.start].chars().next_back();
     let after = text[found.end..].chars().next();
     let is_quote = |one: Option<char>| matches!(one, Some('"' | '\''));
     if is_python {
-        return is_quote(before) && before == after;
+        let is_package = |before: &str| before.trim_end_matches(['"', '\'']).ends_with("package=");
+        return is_quote(before) && before == after && !is_package(&text[..found.start]);
     }
     let goes_on =
         |one: Option<char>| one.is_some_and(|c| c.is_alphanumeric() || "_./\\-@".contains(c));

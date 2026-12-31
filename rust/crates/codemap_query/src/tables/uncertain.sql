@@ -86,13 +86,11 @@ loaded AS MATERIALIZED (
     MIN(c.file_path || ':' || c.line_start) AS seen_at
   FROM temp.computed_names c
   CROSS JOIN module m ON replace(replace(m.place, '/__init__.py', ''), '.py', '') GLOB c.pattern
+    -- A package that is loaded says itself what else it needs.
+    AND replace(replace(m.place, '/__init__.py', ''), '.py', '') NOT GLOB c.pattern || '/*'
   GROUP BY m.path
   UNION ALL
-  -- A name with `_` says that others shouldn't use it, and some do.
-  SELECT path,
-    iif(replace('/' || path, '/__', '') GLOB '*/_*', 'possibly', 'unknown'),
-    'called_from_outside', NULL
-  FROM temp.installed_modules
+  SELECT path, 'unknown', 'in_public_package', manifest FROM temp.installed_modules
 ),
 found(rank, file_path, name, used, why, seen_at) AS (
   SELECT 1, path, '*', used, why, seen_at FROM loaded
@@ -230,14 +228,18 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = path AND s.name = same.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- `def setup(bot)` in each extension, wherever it is: a program asks for it by name.
+  -- `def setup(bot)` in each extension, wherever it is, and no code uses one of them:
+  -- a program asks for it by name.
   SELECT 5, path, name, 'possibly', 'same_name_in_folder', NULL
   FROM (
-    SELECT s.file_path AS path, s.name, COUNT(*) OVER (PARTITION BY s.signature) AS files
+    SELECT s.file_path AS path, s.name,
+      COUNT(*) OVER (PARTITION BY s.signature) AS files,
+      MAX(EXISTS (SELECT 1 FROM bindings b WHERE b.resolved_symbol_id = s.id))
+        OVER (PARTITION BY s.signature) AS is_used
     FROM module m CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0
       AND s.kind = 'function'
   )
-  WHERE files > 2
+  WHERE files > 2 AND is_used = 0
   UNION ALL
   -- `settings.PAGE_SIZE`, where the settings come from several files.
   SELECT 4, path, name, 'possibly', 'called_on_unknown_object', named_in || ':' || line_start
@@ -271,6 +273,7 @@ found(rank, file_path, name, used, why, seen_at) AS (
     ))
     -- `includeme` is what Pyramid asks a module for.
     OR s.name IN ('urlpatterns', 'includeme')
+    OR s.name GLOB '_jupyter_*' OR s.name GLOB '_load_jupyter_*'
     OR (m.place GLOB '*/templatetags/*' AND s.name = 'register')
     -- An extension of Sphinx
     OR (s.name = 'setup' AND s.signature GLOB '*setup(app*')

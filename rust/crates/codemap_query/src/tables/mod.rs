@@ -2,6 +2,7 @@
 //! longer than most queries.
 
 mod hits;
+mod published;
 mod uncertain;
 pub(crate) mod views;
 

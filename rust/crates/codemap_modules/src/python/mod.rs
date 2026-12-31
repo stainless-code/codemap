@@ -17,9 +17,47 @@ use rustc_hash::FxHashMap;
 
 use crate::memo::SharedMemo;
 use crate::paths::name_of;
+pub use roots::BuiltPackage;
 use roots::Roots;
 pub(crate) use roots::what_counts;
 use standard_library::{is_loaded_first, is_standard};
+
+/// Folders beside a package that a build leaves out unless a manifest names them.
+/// <https://setuptools.pypa.io/en/latest/userguide/package_discovery.html#flat-layout>
+const NOT_BUILT: [&str; 28] = [
+    "benchmark",
+    "benchmarks",
+    "bin",
+    "build",
+    "changelog",
+    "ci",
+    "debian",
+    "doc",
+    "docs",
+    "documentation",
+    "example",
+    "examples",
+    "exercises",
+    "fabfile",
+    "htmlcov",
+    "manpages",
+    "news",
+    "newsfragments",
+    "python",
+    "scripts",
+    "site_scons",
+    "tasks",
+    "test",
+    "tests",
+    "tools",
+    "unit_test",
+    "util",
+    "utils",
+];
+
+fn is_test(name: &str) -> bool {
+    name == "conftest.py" || name.starts_with("test_") || name.ends_with("_test.py")
+}
 
 /// Whether a name such as `os.path` belongs to Python itself.
 pub fn comes_with_python(module: &str) -> bool {
@@ -194,20 +232,31 @@ impl PythonModules {
         above.is_some_and(is_there)
     }
 
-    /// Whether others who install the project can import this file.
-    pub fn is_installed(&self, file: &str) -> bool {
+    /// The package that brings this file to those who install it.
+    pub fn package_with_file(&self, file: &str) -> Option<&BuiltPackage> {
         let folder = around(file);
+        // Some projects bring their tests along, but nobody imports those.
+        if is_test(name_of(file)) || folder.split('/').any(|part| part == "tests") {
+            return None;
+        }
         if let Some(source) = self.roots.sources_around(folder) {
-            return self.roots.is_installed_from(source);
+            return self.roots.built_from(source);
         }
-        let (mut top, mut package) = (folder, folder);
+        let (mut top, mut outermost) = (folder, None);
         while !top.is_empty() && self.is_package(top) {
-            (top, package) = (around(top), top);
+            outermost = Some(name_of(top));
+            top = around(top);
         }
-        top != folder
-            // Some projects bring their tests along, but nobody imports those.
-            && !matches!(name_of(package), "test" | "tests")
-            && self.roots.is_installed_from(top)
+        let package = self.roots.built_from(top)?;
+        let has_name = |name: &str| {
+            package.name.as_deref().is_some_and(|own| own.replace(['-', '.'], "_") == name)
+        };
+        match outermost {
+            Some(name) => !NOT_BUILT.contains(&name) || has_name(name),
+            // A package can be a single file.
+            None => has_name(name_of(file).trim_end_matches(".py")),
+        }
+        .then_some(package)
     }
 
     /// Where a new file could change an answer that leads to no file.

@@ -350,6 +350,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     let all = "path_prefix=app/tools.py,include_uncertain=1";
     let certain = [
         "LIMIT in_own_file only_in_own_file app/tools.py:5",
+        "_own no no_use_found -",
         "alone no no_use_found -",
         "in_comment no no_use_found -",
         "slow no no_use_found -",
@@ -369,7 +370,7 @@ fn unused_code_is_told_apart_from_code_that_something_else_may_use() {
     let list = ["query", "--recipe", "unimported-exports", "--params", "path_prefix=app/tools.py"];
     let said = codemap(&root, &list).err;
     let words =
-        "Nobody seems to import 3 exports. 5 more may be used in a way that codemap can't follow:";
+        "Nobody seems to import 4 exports. 5 more may be used in a way that codemap can't follow:";
     let own = " 1 more is used, but only in its own file. `include_uncertain=1` lists them.";
     assert!(said.contains(words) && said.contains(own), "{said}");
     let of =
@@ -561,7 +562,10 @@ fn a_fixture_that_a_test_takes_is_used() {
 #[test]
 fn a_module_that_something_else_may_load_is_not_unused() {
     let (_folder, root) = project(&[
-        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"shop\"\n"),
+        (
+            "pyproject.toml",
+            "[build-system]\nrequires = []\n[project]\nname = \"shop\"\nclassifiers = ['Topic :: Utilities']\n",
+        ),
         (
             "shop/__init__.py",
             "from importlib import import_module\n\
@@ -587,7 +591,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         rows.sort_unstable();
         rows
     };
-    let certain = ["tools/once.py no no_use_found -"];
+    let certain = ["shop/_old.py no no_use_found -", "tools/once.py no no_use_found -"];
     assert_eq!(list(""), certain);
     let by_formats = "unknown loaded_by_computed_name shop/__init__.py:2";
     let by_plugin = "unknown loaded_by_computed_name shop/__init__.py:3";
@@ -597,8 +601,7 @@ fn a_module_that_something_else_may_load_is_not_unused() {
         format!("shop/_de/formats.py {by_formats}"),
         format!("shop/_names.py {by_formats}"),
         format!("shop/_plugins/mail.py {by_plugin}"),
-        "shop/_old.py possibly called_from_outside -".to_owned(),
-        "shop/api.py unknown called_from_outside -".to_owned(),
+        "shop/api.py unknown in_public_package pyproject.toml".to_owned(),
     ]);
     all.sort_unstable();
     assert_eq!(list(" --params include_uncertain=1"), all);
@@ -607,8 +610,8 @@ fn a_module_that_something_else_may_load_is_not_unused() {
     };
     assert_eq!(names("shop/_de/f"), [format!("DATE {by_formats}")]);
     assert_eq!(names("shop/_plugins/"), [format!("send {by_plugin}")]);
-    assert_eq!(names("shop/api.py"), ["order unknown called_from_outside -"]);
-    assert_eq!(names("shop/_old.py"), ["gone possibly called_from_outside -"]);
+    assert_eq!(names("shop/api.py"), ["order unknown in_public_package pyproject.toml"]);
+    assert_eq!(names("shop/_old.py"), ["gone possibly file_not_imported -"]);
 
     // Nobody installs it, and now a name can mean any module.
     write(&root, "pyproject.toml", "[project]\nname = \"shop\"\n");

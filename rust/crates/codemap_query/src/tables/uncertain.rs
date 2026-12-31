@@ -12,6 +12,8 @@ use codemap_modules::{PythonModules, comes_with_python};
 use codemap_project::Config;
 use codemap_text::PLAIN_DECORATORS;
 
+use super::published;
+
 const MENTIONS: &str =
     "CREATE TEMP TABLE name_mentions (path, name, named_in, line_start, is_note)";
 /// Files that something may load, whatever they are called in: one row for each.
@@ -19,8 +21,6 @@ const FILES: &str = "
     DROP TABLE IF EXISTS temp.uncertain_files;
     CREATE TEMP TABLE uncertain_files (path PRIMARY KEY, used, why, seen_at)";
 const MODULES: &str = "
-    DROP TABLE IF EXISTS temp.installed_modules;
-    CREATE TEMP TABLE installed_modules (path);
     DROP TABLE IF EXISTS temp.outside_modules;
     CREATE TEMP TABLE outside_modules (source PRIMARY KEY);
     DROP TABLE IF EXISTS temp.computed_names;
@@ -45,9 +45,11 @@ pub(super) fn fill(
         return Ok(());
     }
     db.execute_batch(MODULES)?;
+    db.execute_batch(published::TABLES)?;
     if let Some(modules) = codemap_index::python_modules(config) {
         add_name_mentions(db, config, &modules, files)?;
-        add_modules(db, &modules)?;
+        published::fill(db, config, &modules, files)?;
+        add_modules(db)?;
         let mut insert = db.prepare("INSERT INTO temp.word_mentions VALUES (?, ?, ?, ?, ?)")?;
         for mention in find_word_mentions(db, config)? {
             let place = (mention.named_in, mention.line);
@@ -103,18 +105,8 @@ pub(super) fn add_name_mentions(
     Ok(())
 }
 
-/// What code outside of the project can load, and what code in it loads by a name
-/// that it puts together.
-fn add_modules(db: &Connection, modules: &PythonModules) -> rusqlite::Result<()> {
-    let mut files = db.prepare("SELECT path FROM files WHERE language = 'python'")?;
-    let mut insert = db.prepare("INSERT INTO temp.installed_modules VALUES (?)")?;
-    let files = files.query_map([], |row| row.get::<_, String>(0))?;
-    for file in files {
-        let file = file?;
-        if modules.is_installed(&file) {
-            insert.execute([file])?;
-        }
-    }
+/// What the project loads from installed packages, and by a name that it puts together.
+fn add_modules(db: &Connection) -> rusqlite::Result<()> {
     let mut sources = db.prepare(
         "SELECT DISTINCT i.source FROM files f CROSS JOIN imports i ON i.file_path = f.path
          WHERE f.language = 'python' AND i.resolved_path IS NULL AND i.source NOT GLOB '.*'",

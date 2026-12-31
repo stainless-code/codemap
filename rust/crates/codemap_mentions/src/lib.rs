@@ -8,6 +8,7 @@ mod includes;
 mod looked_for;
 mod names;
 mod patterns;
+mod publishing;
 mod scan;
 mod strings;
 mod words;
@@ -25,6 +26,7 @@ use comments::Comments;
 pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
+pub use publishing::{Publishing, find_publishing};
 pub use words::{WordMention, find_word_mentions};
 
 /// A larger file was written by a tool.
@@ -86,9 +88,20 @@ fn read_texts<T: Send>(
     given: Option<&[String]>,
     find: impl Fn(&str, &str) -> Vec<T> + Sync,
 ) -> Result<Vec<T>, Refusal> {
+    read_some_texts(config, given, |_| true, find)
+}
+
+/// The same in the files that `is_wanted` takes by their path.
+fn read_some_texts<T: Send>(
+    config: &Config,
+    given: Option<&[String]>,
+    is_wanted: impl Fn(&str) -> bool + Sync,
+    find: impl Fn(&str, &str) -> Vec<T> + Sync,
+) -> Result<Vec<T>, Refusal> {
     let own_folder = paths::in_project(&config.root, &config.state_dir.to_string_lossy()) + "/";
     let found: Vec<Vec<T>> = text_files(config, given)?
         .par_iter()
+        .filter(|path| is_wanted(path))
         .filter(|path| !is_record_of_a_tool(path) && !path.starts_with(&own_folder))
         .map_init(Vec::new, |bytes, path| {
             files::read(&config.root, path, BIGGEST, bytes).ok()?;

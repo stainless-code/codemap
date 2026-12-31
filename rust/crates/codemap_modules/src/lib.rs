@@ -64,7 +64,7 @@ pub use moved::Moved;
 pub use naming::{Example, Unnamed, split_ending, written_endings};
 pub use own_package::OwnPackage;
 pub use packages::{imported_name, is_manifest};
-pub use python::{PackageOfModule, PythonModules, Target, comes_with_python};
+pub use python::{BuiltPackage, PackageOfModule, PythonModules, Target, comes_with_python};
 pub use re_export_chains::write_re_export_chains;
 pub use resolver::ImportKind;
 pub use specifier::{is_built_in, package_name};

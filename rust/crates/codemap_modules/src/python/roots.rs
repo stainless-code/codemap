@@ -17,8 +17,27 @@ struct Project {
     sources: Vec<String>,
     /// Packages that have another name than their folder.
     renamed: Vec<(String, String)>,
-    /// Others can install it.
-    is_package: bool,
+    builds: Builds,
+}
+
+/// A package that a manifest builds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BuiltPackage {
+    /// The file that says so, `pyproject.toml` or `setup.py`.
+    pub manifest: String,
+    /// What others install it by, as the manifest has it.
+    pub name: Option<String>,
+    /// It has the classifiers of PyPI, so somebody thought of others.
+    pub is_described: bool,
+}
+
+/// What the manifests in one folder say about a package.
+#[derive(Default)]
+struct Builds {
+    package: BuiltPackage,
+    does_build: bool,
+    /// Nobody can upload it, or it's only there for its dependencies.
+    is_private: bool,
 }
 
 /// What a manifest says about where the packages are, by its own folder.
@@ -47,12 +66,12 @@ impl Roots {
                     folder: folder.to_owned(),
                     sources: Vec::new(),
                     renamed: Vec::new(),
-                    is_package: false,
+                    builds: Builds::default(),
                 });
                 projects.len() - 1
             });
             let text = codemap_disk::read_to_string(&root.join(path)).unwrap_or_default();
-            projects[at].is_package |= makes_package(name_of(path), &text);
+            projects[at].builds.read(path, &text);
             let Layout { mut sources, renamed } = layout_of(name_of(path), &text);
             let renamed = renamed.into_iter().map(|(name, place)| (name, join(folder, &place)));
             projects[at].renamed.extend(renamed);
@@ -83,13 +102,13 @@ impl Roots {
             .map(|s| &**s)
     }
 
-    /// Whether a folder of sources, or one with a manifest, is of a project that
-    /// others can install.
-    pub(super) fn is_installed_from(&self, folder: &str) -> bool {
-        let mut projects = self.projects.iter().filter(|project| project.is_package);
-        projects.any(|project| {
+    /// The package that takes its files from a folder of sources, or from one with a
+    /// manifest.
+    pub(super) fn built_from(&self, folder: &str) -> Option<&BuiltPackage> {
+        let mut projects = self.projects.iter().filter(|project| {
             project.folder == folder || project.sources.iter().any(|source| source == folder)
-        })
+        });
+        projects.find_map(|project| project.builds.package())
     }
 
     /// Of the projects around a folder, the innermost first, then of all others.
@@ -129,21 +148,55 @@ fn layout_of(name: &str, text: &str) -> Layout {
     }
 }
 
-/// An application often has a manifest too, but no way to build a package.
-fn makes_package(name: &str, text: &str) -> bool {
-    match name {
-        "pyproject.toml" => text.parse().is_ok_and(|table: Table| {
-            let is_private = texts(at(&table, "project.classifiers"))
-                .iter()
-                .any(|classifier| classifier.starts_with("Private ::"));
-            let is_no_package = ["tool.poetry.package-mode", "tool.uv.package"]
-                .iter()
-                .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
-            table.contains_key("build-system") && !is_private && !is_no_package
-        }),
-        "setup.py" => text.contains("setup("),
-        _ => false,
+impl Builds {
+    fn package(&self) -> Option<&BuiltPackage> {
+        (self.does_build && !self.is_private).then_some(&self.package)
     }
+
+    /// An application often has a manifest too, but no way to build a package.
+    fn read(&mut self, path: &str, text: &str) {
+        let (does_build, name, is_described) = match name_of(path) {
+            "pyproject.toml" => {
+                let Ok(table) = text.parse::<Table>() else { return };
+                let classifiers = ["project.classifiers", "tool.poetry.classifiers"]
+                    .map(|key| texts(at(&table, key)))
+                    .concat();
+                self.is_private |= classifiers.iter().any(|one| one.starts_with("Private ::"))
+                    || ["tool.poetry.package-mode", "tool.uv.package"]
+                        .iter()
+                        .any(|key| at(&table, key).and_then(Value::as_bool) == Some(false));
+                let mut names = ["project.name", "tool.poetry.name"].iter();
+                let name = names.find_map(|key| at(&table, key)?.as_str().map(str::to_owned));
+                (table.contains_key("build-system"), name, !classifiers.is_empty())
+            }
+            // It is code, so only what stands there as a text counts.
+            "setup.py" | "setup.cfg" => {
+                self.is_private |= text.contains("Private ::");
+                let is_setup = text.contains("setup(")
+                    && (text.contains("setuptools") || text.contains("distutils"));
+                (is_setup, name_in_setup(text), text.contains(" :: "))
+            }
+            _ => return,
+        };
+        if does_build && !self.does_build {
+            self.does_build = true;
+            path.clone_into(&mut self.package.manifest);
+        }
+        self.package.name = self.package.name.take().or(name);
+        self.package.is_described |= is_described;
+    }
+}
+
+/// `name="shop"` in a `setup.py`, `name = shop` in a `setup.cfg`.
+fn name_in_setup(text: &str) -> Option<String> {
+    let lines = text.split(['\n', '\r', '(', ',', ')']).map(str::trim_ascii);
+    let mut names = lines.filter_map(|line| {
+        let name = line.strip_prefix("name")?.trim_ascii_start().strip_prefix('=')?;
+        let name = name.trim_ascii().trim_matches(['"', '\'']);
+        let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+        (!name.is_empty() && name.chars().all(is_name)).then(|| name.to_owned())
+    });
+    names.next()
 }
 
 /// `path` with dots: `tool.uv.build-backend`.

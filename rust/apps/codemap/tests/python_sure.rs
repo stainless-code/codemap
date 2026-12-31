@@ -68,6 +68,8 @@ const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
 /// Nobody imports its file, and it does nothing by itself.
 const UNREAD: &[&str] = &["possibly file_not_imported"];
 const DATA: &[&str] = &["possibly test_data"];
+const UNUSED: &[&str] = &["no no_use_found"];
+const PUBLIC: &[&str] = &["unknown in_public_package"];
 const OWN: &[&str] = &["in_own_file only_in_own_file"];
 
 #[rustfmt::skip]
@@ -130,28 +132,68 @@ const CASES: &[Sure] = &[
     ], uses: &[("PAGE_SIZE", &["possibly called_on_unknown_object"]), ("LOST_SIZE", &["possibly passed_on"]), ("lower", &["no no_use_found"])] },
     Sure { what: "the same function in several extensions", files: &[
         ("bot/games/quiz.py", "def setup(bot): pass\ndef lost(bot): pass\n"), ("bot/help.py", "def setup(bot): pass\ndef lost(bot): pass\n"),
-        ("bot/other.py", "def used(): pass\n"), ("bot/more/news.py", "def setup(bot): pass\n"),
+        ("bot/other.py", "def get(db): pass\n"), ("bot/more/news.py", "def setup(bot): pass\ndef get(db): pass\n"),
+        ("bot/more/shop.py", "def get(db): pass\n"), ("bot/more/use.py", "from .shop import get\nget(1)\n"),
         ("test_all.py", "from bot import help, other\nfrom bot.games import quiz\nfrom bot.more import news\n"),
-    ], uses: &[("setup", &["possibly same_name_in_folder"]), ("lost", &["no no_use_found"])] },
+    ], uses: &[("setup", &["possibly same_name_in_folder"]), ("lost", &["no no_use_found"]), ("get", UNUSED)] },
     Sure { what: "a command in each file of a folder", files: &[
         ("tool/commands/__init__.py", ""), ("tool/commands/a.py", "class Command: pass\ndef helper(): pass\n"),
         ("tool/commands/b.py", "class Command: pass\n"), ("tool/commands/c.py", "class Command: pass\n"),
         ("test_all.py", "from tool.commands import a, b, c\n"),
     ], uses: &[("Command", &["possibly same_name_in_folder"]), ("helper", &["no no_use_found"])] },
     Sure { what: "what a package offers", files: &[
-        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\n"),
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Topic :: Utilities\"]\n"),
+        ("docs/__init__.py", ""), ("docs/shown.py", "def shown(): pass\n"), ("docs/use.py", "from . import shown\n"),
         ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\ndef fill(): pass\nfill()\ndef _own(): pass\n"),
         ("tool/_db.py", "def lost(): pass\n"), ("tool/use.py", "from .text import *\nfrom ._db import *\njoin()\n"),
         ("tool/tests/__init__.py", ""), ("tool/tests/helpers.py", "def inner(): pass\ninner()\n"),
         ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
     ], uses: &[
-        ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
-        ("lost", &["possibly called_from_outside"]), ("inner", DATA), ("helper", DATA),
+        ("indent", PUBLIC), ("fill", PUBLIC), ("join", &[]), ("shown", UNUSED),
+        // Their names ask others to leave them alone.
+        ("lost", UNUSED), ("_own", UNUSED), ("inner", DATA), ("helper", DATA),
+    ] },
+    Sure { what: "a package that a README installs", files: &[
+        ("setup.py", "from setuptools import setup\nsetup(name='Tool.Box')\n"), ("README.rst", "Get it::\n\n  pip install -U tool-box\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/use.py", "from . import text\n"),
+    ], uses: &[("indent", PUBLIC)] },
+    Sure { what: "a package that a workflow uploads", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\n"), (".github/workflows/release.yml", "- run: uv publish --index ours\n"),
+        ("box.py", "def indent(): pass\n"), ("other.py", "def lost(): pass\n"), ("tests/test_box.py", "import box, other\n"),
+    ], uses: &[("indent", PUBLIC), ("lost", UNUSED)] },
+    Sure { what: "an app that can be built like a package", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\n"), ("README.md", "pip install -e .\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/use.py", "from . import text\n"),
+    ], uses: &[("indent", UNUSED)] },
+    Sure { what: "an app that a server runs", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"box\"\nclassifiers = [\"Topic :: Utilities\"]\n"),
+        ("Dockerfile", "CMD [\"uvicorn\", \"box.main:app\"]\n"),
+        ("box/__init__.py", ""), ("box/text.py", "def indent(): pass\n"), ("box/main.py", "from . import text\napp = 1\n"),
+    ], uses: &[("indent", UNUSED), ("app", &["possibly named_in_text"])] },
+    Sure { what: "a function that is imported and never called", files: &[
+        ("shop/__init__.py", "from .notes import extend  # noqa: F401\n__all__ = []\n"), ("shop/notes.py", "def extend(): pass\ndef lost(): pass\n"),
+        ("shop/a.py", "def run(): pass\n"), ("shop/b.py", "def run(): pass\n"),
+        ("shop/use.py", "import sys\nif sys.platform == 'win32':\n    from .a import run\nelse:\n    from .b import run\nfrom .notes import lost\nrun()\n"),
+    ], uses: &[("extend", &[]), ("run", &[]), ("lost", &["no imported_not_called"])] },
+    Sure { what: "plugins below a package that the call names", files: &[
+        ("shop/__init__.py", ""), ("shop/plugins/__init__.py", ""), ("shop/plugins/flags/__init__.py", "from . import more\ndef load(app): pass\n"),
+        ("shop/plugins/flags/more.py", "def lost(): pass\n"), ("shop/plugins/mail.py", "def load(app): pass\n"), ("shop/tool.py", "def fixed(): pass\ndef lost2(): pass\n"),
+        ("shop/other.py", "from importlib import import_module\nfor name in NAMES:\n    name = '.' + name\n    import_module(name, package='shop.plugins').load(1)\nimport_module('.tool', 'shop').fixed()\n"),
+        ("test_all.py", "from shop.plugins import flags, mail\nfrom shop import other, tool\n"),
+    ], uses: &[
+        ("load", &["unknown loaded_by_computed_name"]), ("lost", UNUSED), ("fixed", &["unknown handed_on"]), ("lost2", &["unknown handed_on"]),
+    ] },
+    Sure { what: "names that are only for their file", files: &[
+        ("shop/__init__.py", ""), ("shop/cart.py", "import atexit\n_LIMIT = 1\ndef _gone(): pass\ndef _used(): pass\n_used()\n@atexit.register\ndef _kept(): pass\ndef _named(): pass\n__version__ = '1'\ndef _patched(): pass\n"),
+        ("shop/use.py", "from . import cart\nHOOK = 'shop.cart._named'\nprint(cart._patched, HOOK)\n"),
+    ], uses: &[
+        ("_LIMIT", UNUSED), ("_gone", UNUSED), ("_used", &[]), ("_kept", &["unknown has_decorator"]),
+        ("_named", &["possibly named_in_text"]), ("_patched", &[]),
     ] },
     Sure { what: "a package that nobody else installs", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),
         ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\n"), ("tool/use.py", "from .text import join\njoin()\n"),
-    ], uses: &[("indent", &["no no_use_found"])] },
+    ], uses: &[("indent", UNUSED)] },
     Sure { what: "a word in quotes", files: &[
         ("docs/_ext/mydocs.py", "def setup(app): pass\n"), ("docs/conf.py", "extensions = ['mydocs']\n"),
         ("shop/__init__.py", ""), ("shop/cms_apps.py", "class ParentApp: pass\nclass ChildApp: pass\ndef remove(): pass\n"),
