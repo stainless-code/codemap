@@ -40,7 +40,7 @@ impl<'a> Comments<'a> {
 
     pub(crate) fn has(&mut self, at: usize) -> bool {
         if self.is_document {
-            return true;
+            return !is_import_of_a_page(self.path, self.text, at);
         }
         let has = |spans: &[Range<usize>]| spans.iter().any(|span| span.contains(&at));
         if at < self.header_end {
@@ -88,6 +88,23 @@ fn is_document(path: &str) -> bool {
         .is_some_and(|tool| !tool.is_empty() && tool.bytes().all(js::is_word));
     let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
     matches!(ending, "md" | "mdc" | "mdx" | "rst" | "txt") || name == "codeowners" || is_ignore_file
+}
+
+/// Docusaurus and VitePress run the imports of a page in Markdown, but not those
+/// in an example.
+fn is_import_of_a_page(path: &str, text: &str, at: usize) -> bool {
+    static IMPORT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^ {0,3}import\s+(?:[^"']*\sfrom\s+)?["'][^"']*$"#).expect("a valid pattern")
+    });
+    let start = text[..at].rfind('\n').map_or(0, |end| end + 1);
+    let is_in_example = || {
+        let fences =
+            text[..start].split('\n').filter(|line| line.trim_ascii_start().starts_with("```"));
+        fences.count() % 2 == 1
+    };
+    path.rsplit_once('.').is_some_and(|(_, ending)| ending == "md")
+        && IMPORT.is_match(&text[start..at])
+        && !is_in_example()
 }
 
 fn script_comments(source: &Source) -> Vec<Range<usize>> {

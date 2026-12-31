@@ -14,10 +14,9 @@ use codemap_text::js;
 use indexmap::IndexMap;
 use rustc_hash::FxHashSet;
 
-use super::unread::old_ignore_comments;
-
 const FUNCTIONS: &str = "exported-functions-without-callers";
 const FILES: &str = "unreached-files";
+pub(super) const OF_UNUSED_CODE: [&str; 3] = ["unimported-exports", FUNCTIONS, FILES];
 
 /// Asked for one recipe after the other, it reads everything only once.
 pub struct UnsafeLists<'a> {
@@ -47,14 +46,13 @@ impl<'a> UnsafeLists<'a> {
             let notices = [self.not_packages()?, left_out(effect)?];
             return Ok(notices.into_iter().flatten().collect());
         }
-        if !["unimported-exports", FUNCTIONS, FILES].contains(&recipe_id) {
+        if !OF_UNUSED_CODE.contains(&recipe_id) {
             return Ok(Vec::new());
         }
         let notices = [
             self.unfollowed()?.notice(recipe_id),
             left_out("so code that only they use is listed as unused")?,
             self.not_checked_out_notice(recipe_id),
-            old_ignore_comments(self.db, recipe_id)?,
         ];
         Ok(notices.into_iter().flatten().collect())
     }

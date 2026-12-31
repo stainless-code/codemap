@@ -14,7 +14,7 @@ let tests = affected(&db, &project, &AffectedQuestion { changed: &changed, ..Def
 
 One function for each question. It takes the open index and gives data for `serde`. As JSON, the data is what `--json` and the servers give today; `Impact` also has a `Display`, the text of the command. `Problem::Refused` is a question that can't be answered as it is asked.
 
-Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
+Other crates also use `find_module_object_uses`, `all_module_object_uses` (the rows of the table `module_object_uses`), `lost_imports` (which export an import means whose file isn't there), `ClassMembers`, `find_symbols`, `untied_uses` (what the list of `find-symbol-references` can miss), `walk_with_packages` and the shared conditions in `sql`.
 
 ## How it works
 

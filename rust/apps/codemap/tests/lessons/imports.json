@@ -76,11 +76,7 @@
       {
         "recipe": "unimported-exports",
         "columns": ["file_path", "name"],
-        "is": [
-          "src/Menu.ios.tsx unused",
-          "src/Menu.old.tsx Menu",
-          "src/side.web.ts unused"
-        ]
+        "is": ["src/Menu.ios.tsx unused", "src/side.web.ts unused"]
       }
     ]
   },

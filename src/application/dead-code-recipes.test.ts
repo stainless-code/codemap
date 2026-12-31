@@ -72,6 +72,8 @@ export function notInBarrel() {}`,
 import("./lazy").then(({ viaThen: loaded }) => register(loaded));
 import("./lazy").then(register);
 import("./barrel").then(register);
+import "./behind";
+import "./unlisted";
 register(awaited, lazy(() => import("./panel")));`,
   });
   beforeAll(() => void project.run("--full"));
@@ -92,8 +94,9 @@ register(awaited, lazy(() => import("./panel")));`,
   });
 });
 
-describe("used_in_file", () => {
+describe("only_in_own_file", () => {
   const project = createProject({
+    "main.ts": 'import "./own";',
     "own.ts": `export const usedByValue = 1;
 export type UsedByType = string;
 export function recursive(): void { recursive(); }
@@ -110,20 +113,22 @@ void reads;`,
   beforeAll(() => void project.run("--full"));
   afterAll(() => rmSync(project.root, { recursive: true, force: true }));
 
-  it("is 1 only for a use outside the declaration and the export", () => {
+  it("is the word only for a use outside the declaration and the export", () => {
     const { rows } = project.recipe("unimported-exports");
     expect(
-      Object.fromEntries(rows.map((row) => [row["name"], row["used_in_file"]])),
+      Object.fromEntries(
+        rows.map((row) => [row["name"], row["why"] === "only_in_own_file"]),
+      ),
     ).toEqual({
-      usedByValue: 1,
-      UsedByType: 1,
-      recursive: 0,
-      Tree: 0,
-      unused: 0,
-      shadowed: 0,
-      renamed: 1,
-      local: 1,
-      exportedOnly: 0,
+      usedByValue: true,
+      UsedByType: true,
+      recursive: false,
+      Tree: false,
+      unused: false,
+      shadowed: false,
+      renamed: true,
+      local: true,
+      exportedOnly: false,
     });
   });
 });
@@ -131,6 +136,7 @@ void reads;`,
 describe("path_prefix and row_limit", () => {
   const project = createProject({
     "a/one.ts": "export function a1() {}\nexport function a2() {}",
+    "main.ts": 'import "./a/one";\nimport "./a_b/two";\nimport "./aXb/three";',
     "a_b/two.ts": "export function b1() {}",
     "aXb/three.ts": "export function c1() {}",
   });
@@ -179,6 +185,7 @@ describe("path_prefix and row_limit", () => {
 describe("the cut under --changed-since", () => {
   const project = createProject({
     "a.ts": "export function a1() {}\nexport function a2() {}",
+    "main.ts": 'import "./a";\nimport "./z";',
     "z.ts": "export function z1() {}\nexport function z2() {}",
   });
   const git = (...args: string[]) =>
@@ -292,6 +299,7 @@ describe("imports of own packages that lead nowhere", () => {
     "package.json": '{"name":"root","workspaces":["packages/*"]}',
     "packages/lib/package.json":
       '{"name":"@acme/lib","exports":{".":"./dist/bundle.js"}}',
+    "packages/lib/src/start.ts": 'import "./index";',
     "packages/lib/src/index.ts":
       "export function price() {}\nexport function spare() {}",
     "packages/web/package.json": '{"name":"@acme/web"}',
@@ -327,7 +335,7 @@ register(cost, z);`,
           name,
           arguments: {
             recipe: "unimported-exports",
-            params: { row_limit: 1 },
+            params: { row_limit: 1, include_uncertain: true },
             ...args,
           },
         })) as { content: { text: string }[] };
@@ -384,7 +392,7 @@ register(cost, z);`,
   it("is silent once the imports lead to the source", () => {
     writeFileSync(
       join(project.root, "packages/lib/package.json"),
-      '{"name":"@acme/lib","exports":{".":"./dist/index.js"}}',
+      '{"name":"@acme/lib","private":true,"exports":{".":"./dist/index.js"}}',
     );
     project.run("--full");
     const { rows, stderr } = project.recipe("unimported-exports");
@@ -395,6 +403,7 @@ register(cost, z);`,
 
 describe("exported-functions-without-callers coverage_pct", () => {
   const project = createProject({
+    "main.ts": 'import "./work";',
     "work.ts": "export function measured() {}\nexport function unknown() {}",
     "lcov.info":
       "SF:work.ts\nFN:1,measured\nFNDA:0,measured\nDA:1,0\nend_of_record",
@@ -416,6 +425,7 @@ describe("exported-functions-without-callers coverage_pct", () => {
 
 describe("ignore comments", () => {
   const project = createProject({
+    "main.ts": 'import "./a";\nimport "./b";',
     "a.ts":
       "// codemap-ignore-next-line untested-and-dead\nexport function old() {}",
     "b.ts": `// codemap-ignore-file untested-and-dead
