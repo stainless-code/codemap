@@ -31,7 +31,7 @@ impl Plan<'_> {
             plan.project.map_or_else(|| Ok(find_files(config)?.paths), Ok::<_, Problem>)?;
         // It says how many files of other languages it leaves out, and a part of the project
         // doesn't have all of them.
-        if project.iter().any(|path| config.languages.may_have(path)) {
+        if project.iter().any(|path| config.languages.have(&config.root, path)) {
             return Ok(None);
         }
         Ok(Some(Part { files, anchors, project: project.into_iter().collect() }))

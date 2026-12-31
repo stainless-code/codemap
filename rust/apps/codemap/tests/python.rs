@@ -145,7 +145,7 @@ fn a_script_without_an_ending_counts_by_its_first_line() {
     assert!(!format!("{}{}", named.out, named.err).contains("as text"), "{}", named.out);
 
     // Without the setting, or with a list of one's own, they are no business of codemap.
-    for config in ["{}", r#"{"python":true,"include":["app/**/*.py"]}"#] {
+    for config in [r#"{"python":false}"#, r#"{"include":["app/**/*.py"]}"#] {
         write(".codemap/config.json", config);
         assert_eq!(indexed(), "[]\n", "{config}");
     }
@@ -160,7 +160,7 @@ fn turning_the_setting_on_or_off_makes_a_new_index() {
         codemap(root, &["query", "--json", "--no-auto-index", sql]).out
     };
     assert_ne!(count(&root), "[{\"n\":0}]\n");
-    for (config, has_some) in [("{}", false), (r#"{"python":true}"#, true)] {
+    for (config, has_some) in [(r#"{"python":false}"#, false), ("{}", true)] {
         fs::write(root.join(".codemap/config.json"), config).unwrap();
         let run = codemap(&root, &[] as &[&str]);
         assert!(run.out.contains("(full rebuild)"), "{}", run.out);

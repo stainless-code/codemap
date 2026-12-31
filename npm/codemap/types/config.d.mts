@@ -48,6 +48,8 @@ export interface CodemapUserConfig {
   watchSyncTimeoutMs?: number;
   /** Remembers in the index when each recipe ran. Default: `true`. */
   recipeRecency?: boolean;
+  /** Reads Python files. Default: `true`. */
+  python?: boolean;
   /** Reads Go files. Default: `true`. */
   go?: boolean;
   /** Tests that read files instead of importing them, for `codemap affected`. */

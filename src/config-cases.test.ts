@@ -18,7 +18,21 @@ const FILE = join(
 );
 const cases = JSON.parse(readFileSync(FILE, "utf8")) as ConfigCase[];
 const ROOT = "/project";
-const GO_ONLY_IN_RUST = ["**/*.go", "!**/vendor/*/**/*.go"];
+const ONLY_IN_RUST = {
+  include: ["**/*.{py,pyi}", "**/*.go", "!**/vendor/*/**/*.go"],
+  exclude: [
+    "__pycache__",
+    ".venv",
+    "venv",
+    "site-packages",
+    ".tox",
+    ".mypy_cache",
+  ],
+};
+interface Lists {
+  include?: unknown;
+  excludeDirNames?: unknown;
+}
 
 const ruleValues = (rule: ResolvedRulePack) => [
   rule.kind,
@@ -37,7 +51,7 @@ function readConfig(config: unknown): unknown {
   } catch (error) {
     return (error as Error).message.replace(
       "recipeRecency, testReads",
-      "recipeRecency, go, testReads",
+      "recipeRecency, python, go, testReads",
     );
   }
   const { churn } = resolved;
@@ -45,10 +59,13 @@ function readConfig(config: unknown): unknown {
   return {
     database: below(resolved.databasePath),
     include:
-      (config as { include?: unknown }).include === undefined
-        ? [...resolved.include, ...GO_ONLY_IN_RUST]
+      (config as Lists).include === undefined
+        ? [...resolved.include, ...ONLY_IN_RUST.include]
         : resolved.include,
-    exclude: [...resolved.excludeDirNames],
+    exclude:
+      (config as Lists).excludeDirNames === undefined
+        ? [...resolved.excludeDirNames, ...ONLY_IN_RUST.exclude]
+        : [...resolved.excludeDirNames],
     excludeTracked: [...resolved.excludeTrackedDirNames],
     skipBundledFiles: resolved.skipBundledFiles,
     clones: resolved.clones,

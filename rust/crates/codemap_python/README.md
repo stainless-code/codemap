@@ -10,7 +10,7 @@ if is_python(path, first_line) {
 
 `modules` answers the one question about the rest of the project that decides what a row says: whether `from package import name` brings a module. It writes its rows into `codemap_db::rows::Rows` itself. Only `codemap_index` calls it, through [`languages.rs`](../codemap_index/src/languages.rs).
 
-**A preview.** Python files are only read with `"python": true` in the config. The setting isn't documented until version 1, so a project without it keeps its index as it is.
+**On by default** since 31 December 2026. `"python": false` in the config leaves Python out.
 
 **Which files:** `*.py` and `*.pyi`, and scripts without an ending whose first line runs Python, such as `#!/usr/bin/env python3`. `codemap_project` finds them, so it reads the first line of each file whose name has no dot, only with the setting. A script that loses this line leaves the index. A project with its own `include` gets exactly the files that it names.
 
@@ -141,7 +141,7 @@ In mixed projects, without Python and with it, one run each:
 
 ## On by default
 
-A proposal, as of 31 December 2026. Python is behind the setting `python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
+Python is on since 31 December 2026. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
 
 | The bar                                     | Measured                                                                                                                                                                                                                                                                                                                                  | Holds  |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |

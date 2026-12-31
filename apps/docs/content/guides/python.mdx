@@ -1,0 +1,96 @@
+---
+title: "Use Codemap in a Python project"
+description: Who calls this function, which tests need a change, and which code nobody uses, in Python code, with fixtures, decorators and names in texts.
+sidebar:
+  label: Python
+seo:
+  title: "Find callers and unused code in Python"
+search:
+  boost: 2
+  keywords: ["python", "pytest", "django", "flask", "pyproject.toml", "dead code", "unused imports", "vulture"]
+related:
+  - /guides/who-uses-this
+  - /guides/tests-to-run
+  - /guides/unused-code
+  - /start/languages-and-limits
+---
+
+There is nothing to set up. Codemap reads `.py` and `.pyi` files, and scripts that start with `#!/usr/bin/env python3`. It never runs your code or imports it. The examples are from [flask](https://github.com/pallets/flask) 3.1.3, commit `22d9247`.
+
+## Who calls a function
+
+```bash
+codemap impact Flask.make_response --direction up --depth 1
+```
+
+```text
+`Flask.make_response` has 2 direct callers in 2 files. codemap knows of no missing one.
+
+Direct callers:
+src/flask/app.py
+  939 finalize_request: response = self.make_response(rv)
+src/flask/helpers.py
+  192 make_response: return current_app.make_response(args)
+```
+
+Codemap follows imports, `self`, `super()`, written types and `x = Store()`. When it can't tell what an object is, the call isn't counted as a caller. It is listed as a place to look at.
+
+Python often calls code by a name in a text: `getattr(plugin, "setup")`, `patch("app.mail.send")`, a line in the settings of Django, or `{{ order.total }}` in a template. Such places don't count as callers either. The answer names them, so you can look before you change something.
+
+## Which tests need a change
+
+```bash
+codemap affected src/flask/json/tag.py
+```
+
+This lists the test files that import the file, directly or through others. It knows the fixtures of pytest, `conftest.py`, and the `__init__.py` that Python runs on the way to a module. In flask it also says that two places load a module by a name that only the running program knows, so tests behind those may be missing.
+
+## Code that nobody uses
+
+```bash
+codemap query --recipe exported-functions-without-callers
+codemap query --recipe unimported-exports
+codemap query --recipe unused-imports
+```
+
+The first one says about flask:
+
+```text
+3 look unused. 412 more may be used in a way that codemap can't follow: 364 that the test tool calls by itself, 25 in folders with test data, which tests read as files, 19 that a decorator gets and may keep, …
+```
+
+Only the 3 are in the list. `--params include_uncertain=1` adds the others, each with the reason and the place. [More about unused code](/guides/unused-code).
+
+## Move and rename
+
+```bash
+codemap move src/flask/json/tag.py src/flask/json/tags.py --dry-run
+```
+
+```text
+move: would correct 3 imports in 2 files
+  - src/flask/sessions.py:14 .json.tag -> .json.tags
+  - tests/test_json_tag.py:8 flask.json.tag -> flask.json.tags
+  - tests/test_json_tag.py:9 flask.json.tag -> flask.json.tags
+move: 1 place left alone, to check by hand:
+  - docs/api.rst:269 flask.json.tag (it names src/flask/json/tag.py)
+```
+
+`codemap rename get_root_path find_root_path` renames a function, a class, a variable of a module or a fixture. It refuses methods, because nobody can find every use of one.
+
+## What it doesn't do for Python
+
+| Command | In Python |
+| --- | --- |
+| `codemap apply` | Doesn't edit Python, and says how many files it left out |
+| `codemap rename` for a method | Refuses, and changes nothing |
+| `package-usage`, `package-mismatches` | Are about packages of npm |
+| `codemap affected` for a changed `poetry.lock` or `uv.lock` | Doesn't know which tests need the package, and says so |
+
+## Leave Python out
+
+```json
+{ "python": false }
+```
+
+in `.codemap/config.json` does that. If you [compare with a saved result](/guides/gates), save it again after such a change, because other files count.

@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use crate::repository::Project;
 
-const FILES: [(&str, &str); 11] = [
+const FILES: [(&str, &str); 12] = [
+    (".codemap/config.json", "{ \"python\": false }"),
     ("store/Store.java", "class Store { int get() { return 1; } }\n"),
     ("store/StoreTest.java", "class StoreTest { @Test void gets() { new Store().get(); } }\n"),
     ("app/svc.py", "def send(): ...\n"),

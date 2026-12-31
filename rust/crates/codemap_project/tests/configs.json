@@ -19,14 +19,14 @@
       "nope": 1,
       "include": 1
     },
-    "is": "Codemap config: include: Invalid input: expected array, received number. \"nope\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: include: Invalid input: expected array, received number. \"nope\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, python, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
     "config": {
       "includes": []
     },
-    "is": "Codemap config: \"includes\" is not a setting. Did you mean `include`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"includes\" is not a setting. Did you mean `include`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, python, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -531,6 +531,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -547,7 +548,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -595,7 +602,7 @@
       "nope": 1,
       "nothing": 2
     },
-    "is": "Codemap config: \"nope\" is not a setting. Correct the name or delete it. \"nothing\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"nope\" is not a setting. Correct the name or delete it. \"nothing\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, python, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -603,7 +610,7 @@
       "exclude": [],
       "skipBundledFile": true
     },
-    "is": "Codemap config: \"exclude\" is not a setting. Did you mean `include`, `excludeDirNames`? Correct the name or delete it. \"skipBundledFile\" is not a setting. Did you mean `skipBundledFiles`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"exclude\" is not a setting. Did you mean `include`, `excludeDirNames`? Correct the name or delete it. \"skipBundledFile\" is not a setting. Did you mean `skipBundledFiles`? Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, python, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -722,6 +729,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -738,7 +746,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -835,6 +849,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -851,7 +866,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": false,
@@ -906,6 +927,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -922,7 +944,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -1002,6 +1030,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -1018,7 +1047,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -1096,6 +1131,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -1112,7 +1148,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -1195,7 +1237,7 @@
       "include": ["**/*.ts"],
       "extra": 1
     },
-    "is": "Codemap config: \"extra\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
+    "is": "Codemap config: \"extra\" is not a setting. Correct the name or delete it. The settings are gates, root, databasePath, include, excludeDirNames, skipBundledFiles, tsconfigPath, clones, autoIndex, watchSyncTimeoutMs, recipeRecency, python, go, testReads, entryFiles, churn, apply, boundaries, rules, $schema.",
     "warnings": []
   },
   {
@@ -1331,7 +1373,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,
@@ -1385,6 +1433,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -1442,6 +1491,7 @@
         "!**/.*shrc",
         "!**/credentials.toml",
         "!**/secrets.toml",
+        "**/*.{py,pyi}",
         "**/*.go",
         "!**/vendor/*/**/*.go"
       ],
@@ -1528,7 +1578,13 @@
         ".turbo",
         ".cache",
         ".parcel-cache",
-        "vendor"
+        "vendor",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "site-packages",
+        ".tox",
+        ".mypy_cache"
       ],
       "excludeTracked": ["node_modules", ".git", "audit-cache"],
       "skipBundledFiles": true,

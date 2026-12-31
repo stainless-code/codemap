@@ -31,6 +31,7 @@ A setting that doesn't exist is an error, so that a typo in `gates` can't mean "
 | `excludeDirNames` | `node_modules`, `dist`, `build` and more | [Names of folders to leave out](#leave-out-a-folder-that-git-tracks) |
 | `skipBundledFiles` | `true` | Leaves out minified code and bundled tools |
 | `tsconfigPath` | The nearest one of each file | [One `tsconfig.json` for all files](#where-imports-lead), or `null` for no aliases |
+| `python` | `true` | Reads [Python files](/guides/python) |
 | `go` | `true` | Reads [Go files](/guides/go) |
 | `entryFiles` | None | [Files that something loads without an import](#files-that-something-loads-without-an-import) |
 | `testReads` | None | [Tests that read files](#tests-that-read-files) |
@@ -99,6 +100,7 @@ By default these files are left out:
 - **Files that Git ignores.**
 - **Untracked files in folders for output:** `dist`, `build`, `coverage`, `vendor`, `storybook-static`, `.next`, `.output`, `.turbo`, `.cache` and `.parcel-cache`. A file that Git tracks there is read, so `src/build/` with source code is in the index.
 - **Everything in `node_modules`.**
+- **Installed packages and caches of Python:** `.venv`, `venv`, `site-packages`, `__pycache__`, `.tox` and `.mypy_cache`, unless Git tracks a file there.
 - **Copies of Go packages** in `vendor`, also when Git tracks them.
 - **Minified and bundled code:** `*.min.js`, `*.min.css`, `.yarn/releases/`, `.pnp.*`, and larger files with very long lines. `"skipBundledFiles": false` reads them.
 - **Files that often hold passwords,** such as `.npmrc`, `.envrc`, `.bashrc` and `secrets.toml`.

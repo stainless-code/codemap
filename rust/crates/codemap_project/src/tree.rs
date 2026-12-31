@@ -259,13 +259,15 @@ fn find_manifests(
         {
             continue;
         }
-        // Python has too many names for a pattern.
-        let names = if config.languages.python {
-            "**/*"
-        } else {
-            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,vite.config.*,Cargo.toml,go.mod,go.work}"
-        };
-        let mut found = globs_of(&[names], &excluded).find(&root.join(&folder));
+        // All that `is_manifest` may take. Everything in a folder that Git ignores can be a lot.
+        let names = [
+            "**/{package.json,tsconfig.json,deno.json,deno.jsonc,vite.config.*}",
+            "**/{pyproject.toml,setup.py,setup.cfg,pytest.ini,tox.ini,manage.py}",
+            "**/{settings,wsgi,asgi}.py",
+            "**/settings/*.{py,pyi}",
+            "**/{Cargo.toml,go.mod,go.work}",
+        ];
+        let mut found = globs_of(&names, &excluded).find(&root.join(&folder));
         found.retain(|path| is_manifest(path, config.languages));
         found.sort_unstable_by(|a, b| js::compare(a, b));
         let folder = if folder.is_empty() { folder } else { format!("{folder}/") };

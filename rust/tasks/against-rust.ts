@@ -4,7 +4,10 @@ import * as childProcess from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { DEFAULT_INCLUDE_PATTERNS } from "../../src/config";
+import {
+  DEFAULT_EXCLUDE_DIR_NAMES,
+  DEFAULT_INCLUDE_PATTERNS,
+} from "../../src/config";
 import { SCHEMA_VERSION } from "../../src/db";
 import * as hash from "../../src/hash";
 import { noteEachTest } from "./note-start";
@@ -28,20 +31,38 @@ useServersOf(program, CODEMAP_VERSION);
 process.env["CODEMAP_IN_RUST"] = "1";
 noteEachTest();
 
-/** Rust reads Go too, so an index of the TypeScript version would be an old one for it. */
-const patterns = JSON.stringify(DEFAULT_INCLUDE_PATTERNS).slice(0, -1);
-const withGo = `${patterns},"**/*.go","!**/vendor/*/**/*.go"`;
+/**
+ * Rust reads Python and Go too, so an index of the TypeScript version would be an old
+ * one for it.
+ */
+function asInRust(settings: string): string {
+  const [version, include, exclude, ...rest] = JSON.parse(settings) as [
+    number,
+    string[],
+    string[],
+    ...unknown[],
+  ];
+  if (include.join() === DEFAULT_INCLUDE_PATTERNS.join())
+    include.push("**/*.{py,pyi}", "**/*.go", "!**/vendor/*/**/*.go");
+  if (exclude.join() === [...DEFAULT_EXCLUDE_DIR_NAMES].sort().join())
+    exclude.push(
+      "__pycache__",
+      ".venv",
+      "venv",
+      "site-packages",
+      ".tox",
+      ".mypy_cache",
+    );
+  const languages = ["python", "go"];
+  return JSON.stringify([version, include, exclude.sort(), ...rest, languages]);
+}
 const { hashContent } = hash;
 const isOfSettings = (text: string): boolean =>
   text.startsWith(`[${SCHEMA_VERSION},[`);
 mock.module("../../src/hash", () => ({
   ...hash,
   hashContent: (text: string) =>
-    hashContent(
-      isOfSettings(text)
-        ? `${text.slice(0, -1).replace(patterns, withGo)},["go"]]`
-        : text,
-    ),
+    hashContent(isOfSettings(text) ? asInRust(text) : text),
 }));
 
 type Command = readonly string[];

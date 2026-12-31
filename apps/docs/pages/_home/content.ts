@@ -134,7 +134,7 @@ export const places = [
 export const facts = [
   {
     title: "Languages",
-    text: "Today: TypeScript, JavaScript, Vue, Go and CSS, and the imports of Svelte, Astro and MDX files.",
+    text: "Today: TypeScript, JavaScript, Vue, Python, Go and CSS, and the imports of Svelte, Astro and MDX files.",
     href: "/start/languages-and-limits",
     link: "Languages and limits",
   },
