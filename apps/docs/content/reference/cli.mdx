@@ -434,9 +434,10 @@ Beside the list, JSON has:
 | `import_cycles` | New import cycles, by the same rule as [the gate](/reference/gates#one-cycle-is-one-finding). Imports that bring only types don't count |
 | `grown_cycles` | Old import cycles with more files: `files_before`, `files`, and `joined`, the files that were in no cycle before |
 | `declared_packages` | Packages that a `package.json`, or the `imports` of a `deno.json`, gained or lost |
+| `package_updates` | Packages that a changed lock file brings in another version, by themselves or `through` one that they need, with `import_files`. The same as in [`affected`](#affected) |
 | `lost_last_use` | Exports and files that something used before and nothing uses now |
 | `changed_settings` | [Settings of Codemap](#which-settings-count) that the change alters and that decide what is in the index, such as `include`. `null` when Codemap can't tell |
-| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
+| `unknown` | What Codemap couldn't look at, such as `unresolved_imports`, imports that lead to no file and `may_import_change`, files that are `not_parsed`, `unread_lockfiles`, `settings` when the config would have to run, or coverage (`is_coverage_measured`) |
 
 ### Which settings count
 
@@ -446,7 +447,7 @@ Both sides are read with the settings of your working tree. So a changed `includ
 
 ### Packages that came or went
 
-Each package has one entry, however many `package.json` files change it. A changed version isn't listed. A `deno.json` or `deno.jsonc` counts like a `package.json`.
+Each package has one entry, however many `package.json` files change it. A changed version isn't listed here: `package_updates` has those that a lock file changes. A `deno.json` or `deno.jsonc` counts like a `package.json`.
 
 | JSON | Meaning |
 | --- | --- |
