@@ -65,7 +65,7 @@ Nothing new to remember. `call_sources` has every file that a call asked, also w
 - **A known answer for each rule** that is easy to get wrong, first of all for a type of its own and an alias in Go, Rust and Python.
 - **Random edits** for each language, each step compared with a new index.
 
-**Measured for Python** on 31 December 2026, with Pyright as the judge: of 2,236 links over written types in litestar, mealie, Django and opentelemetry-python, one is wrong.
+**Measured for Python** on 31 December 2026, with Pyright as the judge: of 2,199 links over written types in litestar, mealie, Django and opentelemetry-python, one is wrong.
 
 | Project              | Method calls with a link before | With the walk |
 | -------------------- | ------------------------------: | ------------: |
