@@ -17,15 +17,15 @@ params:
     description: Module specifier as written (`./button`, `react`) or project-relative path of the target file (`src/button.ts`), which also matches imports through re-exports. Omit to list imports of the name from every module.
 actions:
   - type: navigate-to-import-sites
-    description: "`file_path`, `line` and `column_start` point at the name that the file uses for the import. `is_type_only` = 1 for a type import (`import { type Foo }`)."
+    description: "`file_path`, `line_start` and `column_start` point at the name that the file uses for the import. `is_type_only` = 1 for a type import (`import { type Foo }`)."
   - type: apply-migrate-import-source
     description: "Rewrite import module path — fill `{{row.source}}` with the row's `source`, NEW_SOURCE with the target module path."
     command: codemap apply migrate-import-source --params old_source={{row.source}},new_source=NEW_SOURCE --dry-run
 ---
 
-Named import binding positions when preparing precise import edits.
+Every import of a name, with line, column, and the name it has in that file.
 
-List every import site of a named binding — across every file that imports it, with column-precise position of the local-binding token. Foundation for specifier-precise import rewrites (rename, dedupe, type-only migration). Complements `codemap show` (definition side), `find-export-sites` (export side), `find-call-sites` (use side).
+`codemap show` finds the definition, `find-export-sites` the exports, `find-call-sites` the calls.
 
 ```bash
 codemap query --recipe find-import-sites --params imported_name=usePermissions

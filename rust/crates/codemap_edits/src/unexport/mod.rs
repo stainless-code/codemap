@@ -138,7 +138,7 @@ fn why_it_stays(row: &Row) -> Option<String> {
         Some("entry file") => "a tool or a framework loads a file that exports it",
         Some("public package") => "the package offers it",
         Some(_) => "a file that a package.json names exports it",
-        None if text(row, "used") == Some("no") => return None,
+        None if matches!(text(row, "used"), Some("no" | "in_own_file")) => return None,
         None => {
             let place = text(row, "seen_at").unwrap_or("something");
             return Some(match text(row, "why").unwrap_or_default() {

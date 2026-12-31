@@ -87,7 +87,11 @@ impl Mcp {
     }
 
     fn start_with(root: &Path, args: &[&str]) -> Self {
-        let mut process = codemap(root, args)
+        Self::start_as(codemap(root, args))
+    }
+
+    fn start_as(mut command: Command) -> Self {
+        let mut process = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -861,6 +865,33 @@ fn many_deleted_files_start_git_as_often_as_one() {
     assert!(!is_right);
     // Once for the latest commits, and once for all.
     assert_eq!(for_wrong, for_one_wrong + 1);
+}
+
+/// Windows lets nobody delete the folder in which a program works. Elsewhere it is
+/// gone, and the server and its runs have to do without it.
+#[test]
+fn the_folder_in_which_a_server_started_can_be_deleted() {
+    let top = tempfile::tempdir().unwrap();
+    let [project, start] = ["project", "start"].map(|name| top.path().join(name));
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&start).unwrap();
+    fs::write(project.join("a.css"), "").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codemap"));
+    command
+        .current_dir(&start)
+        .env_remove("CODEMAP_ROOT")
+        .env_remove("CODEMAP_STATE_DIR")
+        .env_remove("CODEMAP_WATCH")
+        .args(["--root", "../project", "mcp"]);
+    let mut server = Mcp::start_as(command);
+    server.ask(1, PATHS);
+    assert!(server.receive_text(1).contains("a.css"));
+
+    fs::remove_dir(&start).unwrap();
+    assert!(!start.exists());
+    fs::write(project.join("b.css"), "").unwrap();
+    server.ask(2, PATHS);
+    assert!(server.receive_text(2).contains("b.css"));
 }
 
 /// `git diff --name-only` names the folder of a submodule that has moved on.

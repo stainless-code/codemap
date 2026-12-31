@@ -58,7 +58,7 @@ it("find-await-in-loop: the same await in another function is new", () => {
     { "src/a.ts": `${loop("first")}export async function second() {}\n` },
     { "src/a.ts": `export async function first() {}\n${loop("second")}` },
   );
-  expect(rows.map((row) => row.caller_scope)).toEqual(["second.$anon_3"]);
+  expect(rows.map((row) => row.function)).toEqual(["second"]);
 });
 
 it("visibility-tags: a changed signature doesn't make the tag new", () => {

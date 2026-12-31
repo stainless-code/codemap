@@ -439,7 +439,10 @@ it("counts every row of every bundled recipe that shows only a part by default",
   }[] = JSON.parse(run(root, "recipes", "--json").out);
   const shortened = recipes.flatMap(({ id, params = [] }) =>
     params
-      .filter(({ name }) => /^(row|group)_limit$/.test(name))
+      .filter(
+        (param) =>
+          /^(row|group)_limit$/.test(param.name) && param.default !== -1,
+      )
       .map((limit) => ({ id, limit })),
   );
   expect(shortened.length).toBeGreaterThan(15);

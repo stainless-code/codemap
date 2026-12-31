@@ -48,9 +48,9 @@ actions:
     command: codemap apply rename-preview --params old={{old}},new={{new}},define_in={{define_in}} --yes
 ---
 
-Symbol rename edit rows across definitions and consumers when reviewing a rename before applying it.
+Every edit that a rename needs, in the definition, imports, exports and uses.
 
-Read-only diff preview for symbol renames (definitions, imports, alias specifiers, call sites, binding references, namespace members, barrel consumers, optional re-exports).
+It only shows the edits. `codemap rename` writes them.
 
 ```bash
 codemap query --recipe rename-preview \

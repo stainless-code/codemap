@@ -60,7 +60,7 @@ try {
   if ($links -ne '[{"links":13}]') { throw "smoke: expected 13 links between src/ paths, got $links" }
 
   $recipe = codemap query --recipe files-largest --json | Out-String
-  $recipeRows = [regex]::Matches($recipe, '"path":').Count
+  $recipeRows = [regex]::Matches($recipe, '"file_path":').Count
   if ($recipeRows -ne 16) { throw "smoke: files-largest returned $recipeRows rows, expected 16" }
 
   if (-not ((codemap skill) -match '^# Codemap')) { throw 'smoke: codemap skill did not print the skill' }

@@ -265,7 +265,6 @@ describe("rule-violations recipe", () => {
       expect(rows).toEqual([
         {
           file_path: "src/ui/button.ts",
-          line: 4,
           line_start: 4,
           rule_name: "no-local-log",
           kind: "banned-import",
@@ -278,7 +277,6 @@ describe("rule-violations recipe", () => {
         },
         {
           file_path: "src/ui/button.ts",
-          line: 3,
           line_start: 3,
           rule_name: "no-lodash",
           kind: "banned-import",
@@ -312,18 +310,24 @@ describe("rule-violations recipe", () => {
         },
       ]);
       const rows = db
-        .query<{ file_path: string; line: number; matched_value: string }>(
-          recipeSql(),
-        )
+        .query<{
+          file_path: string;
+          line_start: number;
+          matched_value: string;
+        }>(recipeSql())
         .all();
       expect(
-        rows.map(({ file_path, line, matched_value }) => ({
+        rows.map(({ file_path, line_start, matched_value }) => ({
           file_path,
-          line,
+          line_start,
           matched_value,
         })),
       ).toEqual([
-        { file_path: "src/ui/button.ts", line: 4, matched_value: "./log" },
+        {
+          file_path: "src/ui/button.ts",
+          line_start: 4,
+          matched_value: "./log",
+        },
       ]);
     } finally {
       closeDb(db);
@@ -350,11 +354,14 @@ describe("rule-violations recipe", () => {
         },
       ]);
       const rows = db
-        .query<{ file_path: string; line: number }>(recipeSql())
+        .query<{ file_path: string; line_start: number }>(recipeSql())
         .all();
       expect(
-        rows.map((row) => ({ file_path: row.file_path, line: row.line })),
-      ).toEqual([{ file_path: "src/ui/button.ts", line: 2 }]);
+        rows.map((row) => ({
+          file_path: row.file_path,
+          line_start: row.line_start,
+        })),
+      ).toEqual([{ file_path: "src/ui/button.ts", line_start: 2 }]);
     } finally {
       closeDb(db);
     }
@@ -377,11 +384,14 @@ describe("rule-violations recipe", () => {
         },
       ]);
       const rows = db
-        .query<{ file_path: string; line: number }>(recipeSql())
+        .query<{ file_path: string; line_start: number }>(recipeSql())
         .all();
       expect(
-        rows.map((row) => ({ file_path: row.file_path, line: row.line })),
-      ).toEqual([{ file_path: "src/ui/button.ts", line: 2 }]);
+        rows.map((row) => ({
+          file_path: row.file_path,
+          line_start: row.line_start,
+        })),
+      ).toEqual([{ file_path: "src/ui/button.ts", line_start: 2 }]);
     } finally {
       closeDb(db);
     }
@@ -407,7 +417,6 @@ describe("rule-violations recipe", () => {
       expect(rows).toEqual([
         {
           file_path: "src/consumer.ts",
-          line: 10,
           line_start: 10,
           rule_name: "no-console-debug",
           kind: "banned-call",
@@ -444,7 +453,6 @@ describe("rule-violations recipe", () => {
       expect(rows).toEqual([
         {
           file_path: "src/barrel.ts",
-          line: 1,
           line_start: 1,
           rule_name: "no-banned",
           kind: "banned-import",
@@ -685,11 +693,14 @@ describe("rule packs — index wiring", () => {
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       const rows = db
-        .query<{ file_path: string; line: number }>(recipeSql())
+        .query<{ file_path: string; line_start: number }>(recipeSql())
         .all();
       expect(
-        rows.map((row) => ({ file_path: row.file_path, line: row.line })),
-      ).toEqual([{ file_path: "src/reported.ts", line: 1 }]);
+        rows.map((row) => ({
+          file_path: row.file_path,
+          line_start: row.line_start,
+        })),
+      ).toEqual([{ file_path: "src/reported.ts", line_start: 1 }]);
     } finally {
       closeDb(db);
     }
@@ -713,20 +724,22 @@ describe("rule packs — index wiring", () => {
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       const rows = db
-        .query<{ file_path: string; line: number; matched_value: string }>(
-          recipeSql(),
-        )
+        .query<{
+          file_path: string;
+          line_start: number;
+          matched_value: string;
+        }>(recipeSql())
         .all();
       expect(
-        rows.map(({ file_path, line, matched_value }) => ({
+        rows.map(({ file_path, line_start, matched_value }) => ({
           file_path,
-          line,
+          line_start,
           matched_value,
         })),
       ).toEqual([
         {
           file_path: "src/consumer.ts",
-          line: 3,
+          line_start: 3,
           matched_value: "console.debug",
         },
       ]);
@@ -757,19 +770,29 @@ describe("rule packs — index wiring", () => {
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       const rows = db
-        .query<{ file_path: string; line: number; matched_value: string }>(
-          recipeSql(),
-        )
+        .query<{
+          file_path: string;
+          line_start: number;
+          matched_value: string;
+        }>(recipeSql())
         .all();
       expect(
-        rows.map(({ file_path, line, matched_value }) => ({
+        rows.map(({ file_path, line_start, matched_value }) => ({
           file_path,
-          line,
+          line_start,
           matched_value,
         })),
       ).toEqual([
-        { file_path: "src/barrel.ts", line: 1, matched_value: "left-pad" },
-        { file_path: "src/barrel.ts", line: 2, matched_value: "left-pad/fp" },
+        {
+          file_path: "src/barrel.ts",
+          line_start: 1,
+          matched_value: "left-pad",
+        },
+        {
+          file_path: "src/barrel.ts",
+          line_start: 2,
+          matched_value: "left-pad/fp",
+        },
       ]);
     } finally {
       closeDb(db);
@@ -802,20 +825,22 @@ describe("rule packs — index wiring", () => {
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       const rows = db
-        .query<{ file_path: string; line: number; matched_value: string }>(
-          recipeSql(),
-        )
+        .query<{
+          file_path: string;
+          line_start: number;
+          matched_value: string;
+        }>(recipeSql())
         .all();
       expect(
-        rows.map(({ file_path, line, matched_value }) => ({
+        rows.map(({ file_path, line_start, matched_value }) => ({
           file_path,
-          line,
+          line_start,
           matched_value,
         })),
       ).toEqual([
         {
           file_path: "src/barrel.ts",
-          line: 1,
+          line_start: 1,
           matched_value: "src/secret.ts",
         },
       ]);
@@ -846,11 +871,11 @@ describe("rule packs — index wiring", () => {
     try {
       await runCodemapIndex(db, { mode: "full", quiet: true });
       const rows = db
-        .query<{ file_path: string; line: number }>(recipeSql())
+        .query<{ file_path: string; line_start: number }>(recipeSql())
         .all();
-      expect(rows.map(({ file_path, line }) => ({ file_path, line }))).toEqual([
-        { file_path: "src/barrel.ts", line: 1 },
-      ]);
+      expect(
+        rows.map(({ file_path, line_start }) => ({ file_path, line_start })),
+      ).toEqual([{ file_path: "src/barrel.ts", line_start: 1 }]);
     } finally {
       closeDb(db);
     }

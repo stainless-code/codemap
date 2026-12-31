@@ -3,6 +3,7 @@
     "name": "Primary",
     "kind": "value",
     "file_path": "packages/kit/src/Button.stories.ts",
+    "line_start": 1,
     "used": "unknown",
     "why": "called_from_outside",
     "seen_at": null,

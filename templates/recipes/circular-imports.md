@@ -18,7 +18,7 @@ actions:
     description: "The file imports itself through other files; `path` is the shortest way back. Read a file on it to see what the import is for."
 ---
 
-Files grouped by import cycle when investigating circular dependencies.
+Files that import themselves through other files, grouped by cycle, with the shortest way around.
 
 One row for every file that imports itself through other files, with the shortest way back in `path`:
 

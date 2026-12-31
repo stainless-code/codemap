@@ -11,7 +11,7 @@ actions:
     description: "Each row is a dynamic `import()` site with specifier kind and async-fn context."
 ---
 
-Dynamic import sites with resolution details when inspecting lazy module loading.
+Every `import()` in the code, and the file it loads if that is known.
 
 List every dynamic `import()` in the indexed project. `resolved_path` is the file it loads, when the path is a plain string that can be resolved. A path joined with `+` is shown as the template that means the same: `"./pages/" + name` as `` `./pages/${name}` ``.
 

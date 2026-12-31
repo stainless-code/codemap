@@ -42,7 +42,7 @@ codemap query --recipe large-functions
 codemap query --recipe large-functions --params min_lines=100,path_prefix=src/lib/
 ```
 
-Body line count = `line_end - line_start + 1` for function-shaped symbols. `param_count` is the function's parameter count. NULL for non-function symbols (consts, types, interfaces).
+`body_line_count` counts the lines from the first to the last one of the function. `complexity` is the cyclomatic one, and `nesting_depth` how deep its blocks go.
 
 `--position` adds where `body_line_count` stands among all functions in the project, tests apart from other code; `--base <ref>` adds what it was before your change. `codemap skill recipes` defines the columns.
 

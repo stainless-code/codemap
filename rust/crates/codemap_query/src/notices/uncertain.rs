@@ -17,6 +17,9 @@ const SWITCH: &str = "include_uncertain";
 /// How `params` have it on the command line.
 const SHOW_WITH: &str = "include_uncertain=1";
 
+/// Nobody imports it, and its own file uses it.
+const IN_OWN_FILE: &str = "in_own_file";
+
 /// How many things a list doesn't have, because something may use them.
 #[derive(Clone, Debug, PartialEq, Eq, JsonSchema, Serialize)]
 pub struct LeftOut {
@@ -29,6 +32,9 @@ pub struct LeftOut {
     /// How many the list has, with those behind its limit.
     #[serde(skip)]
     certain: usize,
+    /// How many of these their own file uses. Only for a list of exports.
+    #[serde(skip)]
+    in_own_file: Option<usize>,
 }
 
 /// What the values of `why` say behind a number.
@@ -76,6 +82,13 @@ impl LeftOut {
         });
         let shown: Vec<String> = shown.collect();
         let start = match self.certain {
+            certain @ 1.. if let Some(in_own_file) = self.in_own_file => {
+                format!(
+                    "{} {} more",
+                    without_import(certain, in_own_file),
+                    js::with_commas(self.count)
+                )
+            }
             0 => format!("Nothing looks unused. {}", js::with_commas(self.count)),
             1 => format!("1 looks unused. {} more", js::with_commas(self.count)),
             many => format!(
@@ -90,6 +103,27 @@ impl LeftOut {
             self.show_with
         )
     }
+}
+
+/// Its own file still needs an export that nobody imports, or nothing does.
+fn without_import(certain: usize, in_own_file: usize) -> String {
+    let exports = match certain {
+        1 => "1 export".to_owned(),
+        many => format!("{} exports", js::with_commas(many)),
+    };
+    let own = match (in_own_file, certain) {
+        (0, _) => String::new(),
+        (1, 1) => " It is used in its own file: only its `export` can go.".to_owned(),
+        (1, _) => " 1 of them is used in its own file: only its `export` can go.".to_owned(),
+        (own, all) if own == all => {
+            " They are all used in their own file: only their `export` can go.".to_owned()
+        }
+        (own, _) => format!(
+            " {} of them are used in their own file: only their `export` can go.",
+            js::with_commas(own)
+        ),
+    };
+    format!("Nobody seems to import {exports}.{own}")
 }
 
 /// A load of a name that only the running program knows can lead to what a list
@@ -156,23 +190,25 @@ fn column(rows: &Rows, name: &str) -> Option<usize> {
     rows.columns.iter().position(|column| column == name)
 }
 
+/// Whether a row is in the list without [`SWITCH`].
 pub(crate) fn is_certain(rows: &Rows) -> impl Fn(&Vec<Value>) -> bool + use<> {
     let used = column(rows, "used");
-    move |row| used.is_none_or(|used| row[used] == Value::Text("no".to_owned()))
+    move |row| {
+        used.is_none_or(
+            |used| matches!(&row[used], Value::Text(used) if used == "no" || used == IN_OWN_FILE),
+        )
+    }
 }
 
 /// What the recipe gives without the uncertain ones.
 pub(crate) fn certain_rows(question: &Question, judged: &Rows) -> Rows {
-    let limit = match question.value("row_limit") {
-        Some(Value::Integer(limit)) => usize::try_from(*limit).unwrap_or(usize::MAX),
-        _ => usize::MAX,
-    };
+    let limit = question.row_limit().unwrap_or(usize::MAX);
     let is_certain = is_certain(judged);
     let rows = judged.rows.iter().filter(|row| is_certain(row)).take(limit).cloned().collect();
     Rows { columns: judged.columns.clone(), rows }
 }
 
-pub(super) fn left_out(judged: &Rows) -> Option<LeftOut> {
+pub(super) fn left_out(question: &Question, judged: &Rows) -> Option<LeftOut> {
     let why = column(judged, "why")?;
     let is_certain = is_certain(judged);
     let mut counts: IndexMap<String, usize> = IndexMap::new();
@@ -184,5 +220,13 @@ pub(super) fn left_out(judged: &Rows) -> Option<LeftOut> {
     counts.sort_by(|a, count_a, b, count_b| count_b.cmp(count_a).then_with(|| a.cmp(b)));
     let count: usize = counts.values().sum();
     let certain = judged.rows.len() - count;
-    (count > 0).then_some(LeftOut { count, why: counts, show_with: SHOW_WITH, certain })
+    let in_own_file = (question.bundled_id() == "unimported-exports").then(|| {
+        let used = column(judged, "used");
+        let is_own = |row: &&Vec<Value>| {
+            used.is_some_and(|used| row[used] == Value::Text(IN_OWN_FILE.into()))
+        };
+        judged.rows.iter().filter(is_own).count()
+    });
+    let left_out = LeftOut { count, why: counts, show_with: SHOW_WITH, certain, in_own_file };
+    (count > 0).then_some(left_out)
 }

@@ -39,7 +39,7 @@ WHERE language IN ('ts', 'tsx', 'js', 'jsx', 'mts', 'cts', 'mjs', 'cjs')
     '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
     OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
     OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
-    OR '/' || path GLOB '*/__testdata__/*'
+    OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
   );
 INSERT OR IGNORE INTO temp.uncertain_files
 SELECT t.path, 'possibly', 'test_data', NULL

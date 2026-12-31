@@ -30,7 +30,7 @@ actions:
 
 Imported names that their file never uses, as edit rows that remove them.
 
-Diff-shape rows for **unused import specifiers**: names with no reference outside their import statement, from `import_specifiers` × `"references"`, not a formatter.
+A name is unused when the file has it only in its import.
 
 ```bash
 codemap query --recipe unused-imports --format diff-json
