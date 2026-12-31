@@ -41,8 +41,7 @@ const TOOLS: &str = include_str!("tools.json");
 /// Those that the TypeScript version doesn't have.
 const OWN_TOOLS: &str = include_str!("own-tools.json");
 
-const ABOUT_ROOT: &str =
-    "Full path of another git worktree to answer for.";
+const ABOUT_ROOT: &str = "Full path of another git worktree to answer for.";
 
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let read = |list| {
