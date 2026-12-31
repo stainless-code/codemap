@@ -19,7 +19,7 @@ pub(crate) use self::exports::{Exports, Modules, scripts_beside};
 pub(crate) use self::fixtures::Asking;
 use self::fixtures::Fixtures;
 use self::globals::Globals;
-pub(crate) use self::imports::Imports;
+pub(crate) use self::imports::{Import, Imports};
 pub(crate) use self::links::Links;
 pub(crate) use self::python::{Python, Thing};
 use self::quoted::QuotedModules;

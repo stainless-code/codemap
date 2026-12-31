@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::places::name_places;
-use super::{StepUse, WalkStep};
+use super::{OutsideCaller, StepUse, WalkStep};
 use crate::place::Place;
 use crate::sql::is_false;
 use crate::sql::is_zero;
@@ -28,6 +28,18 @@ pub struct NotChecked {
     pub module_passed_on: Vec<ModulePassedOn>,
     #[serde(skip_serializing_if = "is_zero")]
     pub more_module_passed_on: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub in_unnamed_objects: Vec<ModulePassedOn>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_in_unnamed_objects: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub taken_from_unknown_files: Vec<ModulePassedOn>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_taken_from_unknown_files: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outside_callers: Vec<OutsideCaller>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub more_outside_callers: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub creators: Vec<Creator>,
     #[serde(skip_serializing_if = "is_zero")]
@@ -53,6 +65,9 @@ pub struct SameName {
     pub uses: usize,
     #[serde(skip_serializing_if = "is_false")]
     pub more_uses: bool,
+    /// Only for a few.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<String>,
 }
 
 /// The function itself is handed on.
@@ -65,7 +80,8 @@ pub struct PassedOn {
     pub uses: usize,
 }
 
-/// The object of its file is handed on, or the object that holds it.
+/// Places where something gets the function together with others: its file, or
+/// the object that holds it.
 #[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct ModulePassedOn {
     pub name: String,
@@ -116,7 +132,7 @@ macro_rules! named {
         })+
     };
 }
-named!(SameName, PassedOn, ModulePassedOn, Creator, OwnVersion, Imports);
+named!(SameName, PassedOn, ModulePassedOn, OutsideCaller, Creator, OwnVersion, Imports);
 
 /// Puts together what goes into the answer.
 pub(super) struct List<'a> {
@@ -140,6 +156,9 @@ impl<'a> List<'a> {
         let is_empty = found.same_name.is_empty()
             && found.passed_on.is_empty()
             && found.module_passed_on.is_empty()
+            && found.in_unnamed_objects.is_empty()
+            && found.taken_from_unknown_files.is_empty()
+            && found.outside_callers.is_empty()
             && found.creators.is_empty()
             && found.own_versions.is_empty()
             && found.in_components.is_empty()
@@ -149,6 +168,10 @@ impl<'a> List<'a> {
 
     pub(super) fn same_name(&mut self, items: Vec<SameName>) {
         (self.found.same_name, self.found.more_same_name) = self.first_of(items);
+    }
+
+    pub(super) fn outside_callers(&mut self, items: Vec<OutsideCaller>) {
+        (self.found.outside_callers, self.found.more_outside_callers) = self.first_of(items);
     }
 
     pub(super) fn creators(&mut self, items: Vec<Creator>) {
@@ -172,6 +195,23 @@ impl<'a> List<'a> {
     }
 
     pub(super) fn module_passed_on(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.module_passed_on, self.found.more_module_passed_on) = self.places_of(uses)?;
+        Ok(())
+    }
+
+    pub(super) fn in_unnamed_objects(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.in_unnamed_objects, self.found.more_in_unnamed_objects) =
+            self.places_of(uses)?;
+        Ok(())
+    }
+
+    pub(super) fn taken_from_unknown_files(&mut self, uses: &[StepUse]) -> rusqlite::Result<()> {
+        (self.found.taken_from_unknown_files, self.found.more_taken_from_unknown_files) =
+            self.places_of(uses)?;
+        Ok(())
+    }
+
+    fn places_of(&self, uses: &[StepUse]) -> rusqlite::Result<(Vec<ModulePassedOn>, usize)> {
         let tests = self.tests_among(uses)?;
         let items = self.by_name(uses).into_iter().map(|(name, places)| {
             let (named, more_uses) = name_places(places.iter());
@@ -183,9 +223,7 @@ impl<'a> List<'a> {
                 more_uses,
             }
         });
-        (self.found.module_passed_on, self.found.more_module_passed_on) =
-            self.first_of(items.collect());
-        Ok(())
+        Ok(self.first_of(items.collect()))
     }
 
     pub(super) fn in_components(&mut self, imports: &[StepUse]) {

@@ -46,6 +46,9 @@ pub struct Request {
     pub limit: Limit,
     /// Instead of all files that Git knows.
     pub files: Option<Vec<String>>,
+    /// Files of [`Section::Other`] aren't read, because a name in prose or in a report
+    /// says little. And without a hit, nobody looks for it in any case.
+    pub skips_other: bool,
     /// No file at `in_path` is no error.
     pub may_have_no_files: bool,
     /// Lines aren't cut, and the answer has [`Answer::hashes`].
@@ -230,7 +233,11 @@ pub fn search(
     request: &Request,
 ) -> Result<Answer, Refusal> {
     let pattern = Pattern::new(request)?;
-    let scan = scan(config, request, &pattern)?;
+    let tests = index.filter(|_| request.skips_other).map(indexed_tests);
+    let tests = tests.and_then(Result::ok).unwrap_or_default();
+    let is_wanted =
+        |path: &str| !request.skips_other || Section::of(path, &tests) != Section::Other;
+    let scan = scan(config, request, &pattern, &is_wanted)?;
     let index = index.filter(|_| !scan.found.is_empty());
     let mut answer = match choose_and_name(config, index, request, &scan, &pattern) {
         Err(Failure::Index(_)) => choose_and_name(config, None, request, &scan, &pattern),
@@ -321,8 +328,14 @@ impl Scanner<'_> {
     }
 
     /// While Git still looks for new files, the tracked ones are searched.
-    fn look_into_all(&self, wanted: &Wanted) -> Result<Looked, Refusal> {
-        let keep = |paths: Vec<String>| paths.into_iter().filter(|path| wanted.has(path)).collect();
+    fn look_into_all(
+        &self,
+        wanted: &Wanted,
+        is_wanted: &(dyn Fn(&str) -> bool + Sync),
+    ) -> Result<Looked, Refusal> {
+        let keep = |paths: Vec<String>| {
+            paths.into_iter().filter(|path| wanted.has(path) && is_wanted(path)).collect()
+        };
         let root = &self.config.root;
         thread::scope(|scope| {
             let new = scope.spawn(|| git::list_new_files(root));
@@ -376,8 +389,14 @@ impl Scanner<'_> {
     }
 }
 
-fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, Refusal> {
-    let has_other_case = !(request.regex || request.ignore_case || request.as_rows);
+fn scan(
+    config: &Config,
+    request: &Request,
+    pattern: &Pattern,
+    is_wanted: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<Scan, Refusal> {
+    let has_other_case =
+        !(request.regex || request.ignore_case || request.as_rows || request.skips_other);
     let in_any_case = || Pattern::new(&Request { ignore_case: true, ..request.clone() });
     let stop = request.bounds.as_ref().map(|bounds| &*bounds.stop);
     let scanner = Scanner {
@@ -391,9 +410,10 @@ fn scan(config: &Config, request: &Request, pattern: &Pattern) -> Result<Scan, R
     let wanted = Wanted::new(config, request.in_path.as_deref());
     let mut looked = match &request.files {
         Some(given) => {
-            scanner.look(given.iter().filter(|path| wanted.has(path)).cloned().collect())
+            let given = given.iter().filter(|path| wanted.has(path) && is_wanted(path));
+            scanner.look(given.cloned().collect())
         }
-        None => scanner.look_into_all(&wanted)?,
+        None => scanner.look_into_all(&wanted, is_wanted)?,
     };
     if is_set(stop) {
         return Err(Refusal("Stopped, because nobody waits for the answer any more.".to_owned()));

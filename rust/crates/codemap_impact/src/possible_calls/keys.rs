@@ -11,8 +11,23 @@ use super::importables::Importable;
 use super::{StepCall, StepIds, WalkStep};
 use crate::sql::{NOT_IMPORT_OR_EXPORT, json, rows};
 
-static CALLS_THROUGH_KEYS: LazyLock<String> =
-    LazyLock::new(|| format!(include_str!("calls_through_keys.sql"), known_key = KNOWN_KEY));
+/// The `run` in `const Keys = { Run: "run" }`, for `object[Keys.Run]()`. Code may
+/// put another text there, so it only says what is possible.
+const TEXT_IN_OBJECT: &str = r#"(
+    SELECT text.value ->> 'value'
+    FROM "references" r
+    CROSS JOIN bindings b ON b.reference_id = r.id
+    CROSS JOIN symbols named ON named.id = b.resolved_symbol_id AND named.kind = 'const'
+    CROSS JOIN json_each(named.members) text
+    WHERE r.file_path = c.file_path AND r.line_start = c.line_start
+      AND r.column_start = c.column_start AND r.kind = 'value'
+      AND c.callee_name GLOB '*[[]' || r.name || '.*]'
+      AND r.name || '.' || (text.value ->> 'name') = substr(c.callee_name, instr(c.callee_name, '[') + 1, length(c.callee_name) - instr(c.callee_name, '[') - 1))"#;
+
+static CALLS_THROUGH_KEYS: LazyLock<String> = LazyLock::new(|| {
+    let known_key = format!("COALESCE({KNOWN_KEY}, {TEXT_IN_OBJECT})");
+    format!(include_str!("calls_through_keys.sql"), known_key = known_key)
+});
 
 /// The key is the name of the function.
 pub(super) fn find_calls_through_keys(

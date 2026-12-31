@@ -3604,6 +3604,39 @@
           "format": "uint",
           "minimum": 0
         },
+        "in_unnamed_objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_in_unnamed_objects": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "taken_from_unknown_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModulePassedOn"
+          }
+        },
+        "more_taken_from_unknown_files": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "outside_callers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OutsideCaller"
+          }
+        },
+        "more_outside_callers": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "creators": {
           "type": "array",
           "items": {
@@ -3664,6 +3697,13 @@
         },
         "more_uses": {
           "type": "boolean"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only for a few."
         }
       },
       "required": [
@@ -3728,7 +3768,51 @@
         "uses",
         "places"
       ],
-      "description": "The object of its file is handed on, or the object that holds it."
+      "description": "Places where something gets the function together with others: its file, or\nthe object that holds it."
+    },
+    "OutsideCaller": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Outsider"
+        },
+        "who": {
+          "type": "string",
+          "description": "The code that makes the language call it, the decorator, or the class above."
+        },
+        "class": {
+          "type": "string",
+          "description": "The class that has the decorator or the class above."
+        },
+        "place": {
+          "type": "string"
+        },
+        "more": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Other functions of the name that something calls as well."
+        }
+      },
+      "required": [
+        "name",
+        "by",
+        "who"
+      ],
+      "description": "Who may call a function from outside of the project."
+    },
+    "Outsider": {
+      "type": "string",
+      "enum": [
+        "language",
+        "decorator",
+        "class_decorator",
+        "extends",
+        "implements"
+      ]
     },
     "Creator": {
       "type": "object",
