@@ -257,3 +257,22 @@ fn a_program_that_code_starts_is_loaded() {
         assert_eq!(project.affected(&["app/bin/cli.mjs"]), ["app/test/cli.test.mjs"], "{code}");
     }
 }
+
+#[test]
+fn what_a_config_only_chooses_or_renames_is_not_loaded_by_all() {
+    let config = r#"export default {
+      resolve: { alias: { "@app": "./src/app", clock: "./test/clock.ts" } },
+      test: { include: ["src/**"], coverage: { exclude: ["src/app/main.ts"] } },
+    };"#;
+    let project = Project::new(&[
+        ("package.json", "{}"),
+        ("vitest.config.ts", config),
+        ("src/app/main.ts", "export const main = 1;\n"),
+        ("test/clock.ts", "export const now = 1;\n"),
+        ("test/main.test.ts", &format!("import {{ main }} from \"@app/main\";\nmain;\n{TEST}")),
+        ("test/clock.test.ts", &format!("import {{ now }} from \"clock\";\nnow;\n{TEST}")),
+        ("test/other.test.ts", TEST),
+    ]);
+    assert_eq!(project.affected(&["src/app/main.ts"]), ["test/main.test.ts"]);
+    assert_eq!(project.affected(&["test/clock.ts"]), ["test/clock.test.ts"]);
+}

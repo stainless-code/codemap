@@ -2,6 +2,7 @@
 
 mod by_path;
 mod conditions;
+mod configs;
 mod gone;
 mod known;
 mod loaded;
@@ -282,22 +283,19 @@ fn answer(
     gone.add_importers(updates.importers.clone());
     let doubt = if question.are_typed { known::check(db, project, changed, &gone)? } else { None };
     let mut tests = Tests::default();
+    let paths = paths_of(db)?;
     let asked = question.packages.iter().map(|name| updates::asked_key(name));
     let start: Vec<String> = changed.iter().cloned().chain(asked).collect();
-    let walk = Walk::through_all(db, project, question, &start, &mut gone, max_depth)?;
-    for test in walk.tests {
-        tests.add(test);
-    }
+    let walk = Walk::through_all(db, project, question, &paths, &start, &mut gone, max_depth)?;
+    tests.extend(walk.tests);
     let importers = start.iter().filter_map(|file| gone.importers.get(file)).flatten();
     let from: Vec<String> = changed.iter().chain(importers).cloned().collect();
     let is_known = |file: &str| tests.0.contains_key(file);
     let is_test = |file: &str| filter.takes(file, || has_suite(db, file));
     let mut loaded = loaded::find_tests(db, &from, max_depth, &is_known, &is_test)?;
-    let setups = setups::find(db, root, &walk.reached, max_depth, &is_known, &is_test)?;
+    let setups = setups::find(db, root, &paths, &walk.reached, max_depth, &is_known, &is_test)?;
     loaded.extend(setups.tests);
-    for test in loaded {
-        tests.add(test);
-    }
+    tests.extend(loaded);
     let linked = tests.in_order();
 
     let reads = test_reads::assess(root, test_reads, changed, &filter);
@@ -377,6 +375,12 @@ fn answer(
 struct Tests(IndexMap<String, AffectedTest>);
 
 impl Tests {
+    fn extend(&mut self, tests: Vec<AffectedTest>) {
+        for test in tests {
+            self.add(test);
+        }
+    }
+
     fn add(&mut self, test: AffectedTest) {
         let known = self.0.get(&test.test_path);
         if known.is_none_or(|known| known.impact_depth > test.impact_depth) {
@@ -415,11 +419,12 @@ impl Walk {
         db: &Connection,
         project: &AffectedProject,
         question: &AffectedQuestion,
+        paths: &[String],
         changed: &[String],
         gone: &mut GoneFiles,
         max_depth: u32,
     ) -> rusqlite::Result<Self> {
-        gone.add_importers(by_path::find_loads(db, project.root)?);
+        gone.add_importers(by_path::find_loads(db, project.root, paths)?);
         let walk = Self::along(db, project, question, changed, gone, max_depth)?;
         let reached = walk.reached.keys().map(String::as_str);
         let mocked = by_path::find_mocked(db, project.root, reached)?;
@@ -502,6 +507,10 @@ impl Walk {
             self.unreadable.extend(packages.unreadable_around(file));
         }
     }
+}
+
+fn paths_of(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    rows(db, "SELECT path FROM files ORDER BY path", [], |row| row.get(0))
 }
 
 /// Also for a file that is gone: only the index knows whether it was a test.

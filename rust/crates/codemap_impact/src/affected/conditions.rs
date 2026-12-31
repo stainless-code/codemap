@@ -12,6 +12,9 @@ use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use super::GoneImporters;
+use super::by_path::spelled;
+use super::configs::{Setting, settings_in};
+use super::setups::{ALIASES, configs, package_around};
 use crate::sql::rows;
 
 const NAMED: &str = "
@@ -35,7 +38,9 @@ pub(super) fn find(
 ) -> rusqlite::Result<GoneImporters> {
     let mut found = GoneImporters::new();
     let manifests = paths.iter().filter(|path| name_of(path) == "package.json");
-    let choices: Vec<Choice> = manifests.flat_map(|path| choices_of(root, path)).collect();
+    let mut choices: Vec<Choice> = manifests.flat_map(|path| choices_of(root, path)).collect();
+    let configs = configs(paths).filter(|path| name_of(path) != "package.json");
+    choices.extend(configs.flat_map(|path| aliases_of(root, path, package_around(path, paths))));
     if choices.is_empty() {
         return Ok(found);
     }
@@ -48,12 +53,37 @@ pub(super) fn find(
             }
             let Some(star) = fits(&choice.name, &source) else { continue };
             let targets = choice.targets.iter().map(|target| target.replace('*', star));
-            for target in targets.filter(|target| known.contains(&**target)) {
+            for target in targets.filter_map(|target| spelled(&target, &known)) {
                 found.entry(target).or_default().insert(file.clone());
             }
         }
     }
     Ok(found)
+}
+
+/// The aliases of a test runner. What the tsconfig says about them, the index
+/// knows.
+fn aliases_of(root: &Path, config: &str, package: &str) -> Vec<Choice> {
+    let text = codemap_disk::read(&root.join(config)).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let settings = settings_in(&text);
+    let aliases = settings.iter().filter(|one| one.is_below(&ALIASES[..1]));
+    let choice = |alias: &Setting| {
+        let name = alias.keys.last().filter(|name| !name.is_empty())?;
+        if !alias.text.contains('/') {
+            return None;
+        }
+        let path = alias.text.trim_end_matches('/');
+        let targets = [folder_of(config), package].map(|folder| join(folder, path));
+        let name = name.trim_end_matches('/');
+        let below = targets.iter().map(|path| format!("{path}/*")).collect();
+        let folder = String::new();
+        Some([
+            Choice { folder: folder.clone(), name: format!("{name}/*"), targets: below },
+            Choice { folder, name: name.to_owned(), targets: targets.into_iter().collect() },
+        ])
+    };
+    aliases.filter_map(choice).flatten().collect()
 }
 
 fn choices_of(root: &Path, manifest: &str) -> Vec<Choice> {

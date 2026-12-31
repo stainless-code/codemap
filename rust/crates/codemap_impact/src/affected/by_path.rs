@@ -17,16 +17,8 @@ use crate::sql::{has_rows, json, rows};
 use crate::strings::{Quoted, strings_in};
 
 /// Code with one of these names may hand a path to something that loads it.
-const LOADERS: [&str; 8] = [
-    "Worker",
-    "SharedWorker",
-    "fork",
-    "URL",
-    "serviceWorker",
-    "resolve",
-    "createRequire",
-    "__dirname",
-];
+const LOADERS: [&str; 7] =
+    ["Worker", "SharedWorker", "fork", "URL", "serviceWorker", "createRequire", "__dirname"];
 /// Files that can start another program, or import something computed. A path in
 /// any of their texts can be the one.
 const STARTING: &str = "
@@ -73,20 +65,23 @@ pub(super) fn before<'a>(source: &'a str, found: &Quoted) -> &'a str {
 }
 
 /// By each file, those that load it. It need not be one of the index.
-pub(super) fn find_loads(db: &Connection, root: &Path) -> rusqlite::Result<GoneImporters> {
-    let all: Vec<String> = rows(db, "SELECT path FROM files ORDER BY path", [], |row| row.get(0))?;
+pub(super) fn find_loads(
+    db: &Connection,
+    root: &Path,
+    all: &[String],
+) -> rusqlite::Result<GoneImporters> {
     let known: FxHashSet<&str> = all.iter().map(String::as_str).collect();
-    let mut loads = conditions::find(db, root, &all)?;
-    add_runtimes(&all, &mut loads);
+    let mut loads = conditions::find(db, root, all)?;
+    add_runtimes(all, &mut loads);
     let starting: FxHashSet<String> =
         rows(db, STARTING, [], |row| row.get(0))?.into_iter().collect();
     let files: IndexSet<String> =
         files_with(db, &LOADERS)?.into_iter().chain(starting.iter().cloned()).collect();
     for file in files {
         let source = read(root, &file);
+        let folder = folder_of(&file);
+        let package = package_around(&file, all);
         for found in strings_in(&source) {
-            let folder = folder_of(&file);
-            let package = package_around(&file, &all);
             let Some((path, is_from_project)) = path_in(&source, &found) else {
                 if starting.contains(&file) {
                     let words =
@@ -147,7 +142,7 @@ fn path_in<'a>(source: &str, found: &Quoted<'a>) -> Option<(&'a str, bool)> {
 
 /// The file of the project that `path` means. Code can name what a build makes of
 /// it, or leave out the ending.
-fn spelled(path: &str, known: &FxHashSet<&str>) -> Option<String> {
+pub(super) fn spelled(path: &str, known: &FxHashSet<&str>) -> Option<String> {
     const ENDINGS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "mjs", "cjs", "jsx"];
     if known.contains(path) {
         return Some(path.to_owned());
@@ -229,8 +224,11 @@ impl<'a> Mock<'a> {
 /// An index of the imports alone doesn't know the names in the code.
 fn files_with(db: &Connection, names: &[&str]) -> rusqlite::Result<Vec<String>> {
     if has_rows(db, r#"SELECT 1 FROM "references" LIMIT 1"#, [])? {
-        let sql = r#"SELECT DISTINCT file_path FROM "references"
-                     WHERE name IN (SELECT value FROM json_each(?)) ORDER BY 1"#;
+        let sql = r#"SELECT file_path FROM "references"
+                     WHERE name IN (SELECT value FROM json_each(?))
+                     UNION SELECT file_path FROM calls
+                     WHERE callee_name IN ('require.resolve', '*.resolve')
+                     ORDER BY 1"#;
         rows(db, sql, [json(names)], |row| row.get(0))
     } else {
         rows(db, &format!("SELECT path FROM files WHERE {CODE} ORDER BY path"), [], |row| {

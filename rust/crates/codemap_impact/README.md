@@ -27,13 +27,13 @@ Other crates also use `find_module_object_uses`, `all_module_object_uses` (the r
 
 A test can need a file that it doesn't import. Each kind has its place, and all of them give more edges for the walk or more tests at its end:
 
-| Module       | Who loads the file                                                                            |
-| ------------ | --------------------------------------------------------------------------------------------- |
-| `loaded`     | pytest and Python: `conftest.py`, `__init__.py`                                               |
-| `setups`     | the test runner: its config, and what the config or a test script names                       |
-| `by_path`    | code that has its path: workers, child processes, `require.resolve`, and mocks in `__mocks__` |
-| `conditions` | whoever runs with another condition of `imports` or `exports`                                 |
-| `named`      | code that has the name of a package as a text, such as `loadPackage("mqtt")`                  |
+| Module       | Who loads the file                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `loaded`     | pytest and Python: `conftest.py`, `__init__.py`                                                    |
+| `setups`     | the test runner: its config, and what the config or a test script names                            |
+| `by_path`    | code that has its path: workers, child processes, `require.resolve`, and mocks in `__mocks__`      |
+| `conditions` | whoever runs with another condition of `imports` or `exports`, or with an alias of the test runner |
+| `named`      | code that has the name of a package as a text, such as `loadPackage("mqtt")`                       |
 
 They choose too many tests rather than too few, and what they can't read leaves the answer open. `setups`, `by_path` and `named` read texts and no syntax tree, and only of files that can matter: the index knows who uses names such as `Worker`.
 

@@ -14,8 +14,8 @@ use rustc_hash::FxHashSet;
 use serde_json::Value;
 
 use super::AffectedTest;
+use super::configs::settings_in;
 use crate::sql::rows;
-use crate::strings::strings_in;
 
 const MANIFEST: &str = "package.json";
 /// Such as `vitest.config.mts` or `jest.config.js`.
@@ -37,6 +37,28 @@ const SETTINGS: &str = r"\b(setupFiles\w*|globalSetup|globalTeardown|testEnviron
 /// Behind them, a script names what Node or a test tool loads first.
 const FLAGS: [&str; 5] = ["--import", "--require", "-r", "--loader", "--experimental-loader"];
 
+/// Settings that choose files, and load none.
+const CHOICES: [&str; 15] = [
+    "thresholds",
+    "include",
+    "exclude",
+    "includeSource",
+    "testMatch",
+    "testRegex",
+    "testPathIgnorePatterns",
+    "collectCoverageFrom",
+    "coveragePathIgnorePatterns",
+    "modulePathIgnorePatterns",
+    "watchPathIgnorePatterns",
+    "transformIgnorePatterns",
+    "forceRerunTriggers",
+    "spec",
+    "files",
+];
+
+/// Settings that give a name to a file. Only an import of the name loads it.
+pub(super) const ALIASES: [&str; 2] = ["alias", "moduleNameMapper"];
+
 #[derive(Default)]
 pub(super) struct Setups {
     /// Those that `is_known` doesn't have.
@@ -49,17 +71,16 @@ pub(super) struct Setups {
 pub(super) fn find(
     db: &Connection,
     root: &Path,
+    paths: &[String],
     reached: &IndexMap<String, u32>,
     max_depth: u32,
     is_known: &dyn Fn(&str) -> bool,
     is_test: &dyn Fn(&str) -> rusqlite::Result<bool>,
 ) -> rusqlite::Result<Setups> {
-    let paths: Vec<String> =
-        rows(db, "SELECT path FROM files ORDER BY path", [], |row| row.get(0))?;
     let mut setups = Setups::default();
     let mut found: IndexMap<&str, (String, u32)> = IndexMap::new();
-    for config in configs(&paths) {
-        let folder = package_around(config, &paths);
+    for config in configs(paths) {
+        let folder = package_around(config, paths);
         // A config can come from several files.
         let sql = "SELECT to_path FROM dependencies WHERE from_path = ? ORDER BY 1";
         let mut parts: Vec<String> = rows(db, sql, [config], |row| row.get(0))?;
@@ -93,7 +114,7 @@ pub(super) fn find(
     Ok(setups)
 }
 
-fn configs(paths: &[String]) -> impl Iterator<Item = &String> {
+pub(super) fn configs(paths: &[String]) -> impl Iterator<Item = &String> {
     let of_vitest = |path: &&String| name_of(path).starts_with("vitest.config.");
     let with_vitest: FxHashSet<&str> =
         paths.iter().filter(of_vitest).map(|path| folder_of(path)).collect();
@@ -149,7 +170,9 @@ impl<'a> Text<'a> {
             return words().map(|word| word.trim_matches(['"', '\'', ',']).to_owned()).collect();
         }
         if !self.is_manifest() {
-            return strings_in(&self.text).map(|found| found.text.to_owned()).collect();
+            let settings = settings_in(&self.text).into_iter();
+            let loads = settings.filter(|one| !one.is_below(&CHOICES) && !one.is_below(&ALIASES));
+            return loads.map(|one| one.text.to_owned()).collect();
         }
         let is_about_tests = FIELDS.iter().chain(&FLAGS).any(|word| self.text.contains(word));
         let mut named = Vec::new();
@@ -212,7 +235,11 @@ fn add_texts(value: &Value, texts: &mut Vec<String>) {
     match value {
         Value::String(text) => texts.push(text.clone()),
         Value::Array(values) => values.iter().for_each(|value| add_texts(value, texts)),
-        Value::Object(fields) => fields.values().for_each(|value| add_texts(value, texts)),
+        Value::Object(fields) => {
+            let is_other = |key: &str| CHOICES.contains(&key) || ALIASES.contains(&key);
+            let loads = fields.iter().filter(|(key, _)| !is_other(key));
+            loads.for_each(|(_, value)| add_texts(value, texts));
+        }
         _ => {}
     }
 }
