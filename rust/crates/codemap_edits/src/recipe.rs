@@ -281,7 +281,10 @@ impl<'a> LazyProject<'a> {
         let values = with_project_paths(self.config, values)?;
         let rename = Rename::of(&values);
         let rows = read_rows(db, sql, &values)?;
-        let rows_for = |values: &[Value]| read_rows(db, sql, values);
+        let rows_for = |changed: &[Value]| {
+            let rest = values.get(changed.len()..).unwrap_or_default();
+            read_rows(db, sql, &[changed, rest].concat())
+        };
         let unseen = || find_unseen(db, self.config);
         match self.open(db).rename(&rename, &rows, rows_for, unseen) {
             Ok(Renamed { rows, skipped }) => Ok((rows, skipped)),

@@ -204,7 +204,7 @@ codemap query --recipe unimported-exports
 
 ```json
 { "name": "OldRadio", "kind": "re-export",
- "file_path": "packages/kit/src/parts.ts", "used": "no",
+ "file_path": "packages/kit/src/parts.ts", "line_start": 2, "used": "no",
  "why": "no_use_found", "seen_at": null, "exported_by": null,
  "is_default": 0, "re_export_source": "./radio-old" }
 ```
@@ -213,7 +213,7 @@ codemap query --recipe unimported-exports
 | --- | --- |
 | `path_prefix` | Optional file_path prefix, for example a folder such as apps/web/ (default ""; a literal prefix, not a LIKE pattern) |
 | `row_limit` | Maximum rows to return (default 50; -1 for all) |
-| `include_known_uses` | When false, leave out exports that their own file uses (`why` = `only_in_own_file`). Default: `true`. |
+| `include_known_uses` | When false, leave out exports that their own file uses (`used` = `in_own_file`). Default: `true`. |
 | `count_test_imports` | When false, an import from a test file is no use, so exports that only tests import are listed too. Exports of test files are left out. Default: `true`. |
 | `file_path` | Only the exports of this file (default "" for all files) |
 | `include_uncertain` | When true, also list exports that something else may use (`used` = `possibly`) or of which codemap can't know it (`unknown`) Default: `false`. |
@@ -542,7 +542,7 @@ codemap query --recipe type-ancestors --params symbol_name=Dog
 ```json
 { "depth": 1, "ancestor_name": "Mammal", "ancestor_kind": "interface",
  "ancestor_file_path": "src/types/hierarchy.ts", "ancestor_line_start": 5,
- "relation": "extends" }
+ "relation": "extends", "extended_in": "src/types/hierarchy.ts:17" }
 ```
 
 | Parameter | Meaning |

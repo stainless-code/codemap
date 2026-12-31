@@ -550,7 +550,13 @@
               "code": 0,
               "out": "recipe: find-references\nanchor: symbol\nparams: name=foo, writes_only=0\nmode: scoped (0 files)\nnote: no file matched the anchor value, so a scoped index would need nothing.\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "writes_only=0\n",
+                "after": "writes_only=0, row_limit=-1\n"
+              }
+            ]
           },
           {
             "args": [
@@ -1043,7 +1049,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap query --recipe find-import-sites: unknown param \\\"source\\\". Declared params: imported_name (string, required), module (string, optional).\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " optional).\"}",
+                "after": " optional), row_limit (number, optional).\"}"
+              }
+            ]
           },
           {
             "args": [
@@ -1058,7 +1070,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap query --recipe migrate-jsx-prop: unknown param \\\"old_prop\\\". Declared params: old_name (string, required), new_name (string, required), in_file (string, optional), component_name (string, optional).\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": " optional).\"}",
+                "after": " optional), row_limit (number, optional).\"}"
+              }
+            ]
           },
           {
             "args": ["query", "--json", "-r", "unused-imports"],

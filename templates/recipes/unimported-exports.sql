@@ -246,12 +246,13 @@ readers AS MATERIALIZED (
   GROUP BY e.id
 ),
 unimported AS (
-  -- File-scope suppressions only — `exports` has no line_number column.
+  -- Only comments for the whole file count.
   SELECT
     e.id,
     e.name,
     e.kind,
     e.file_path,
+    e.line_start,
     e.is_default,
     e.re_export_source,
     e.is_re_export,
@@ -311,7 +312,7 @@ asked_for AS MATERIALIZED (
 marked AS MATERIALIZED (
   SELECT
     u.*,
-    (
+    ifnull((
       SELECT MIN(r.line_start)
       FROM symbols s
       -- Few uses lead to one name, but a file has many references.
@@ -333,7 +334,13 @@ marked AS MATERIALIZED (
               OR (e.line_start = r.line_start AND e.column_start = r.column_start)
             )
         )
-    ) AS own_use,
+    ), (
+      -- The decorator of a class gets it.
+      SELECT MIN(d.line) FROM symbols s
+      CROSS JOIN decorators d ON d.target_symbol_id = s.id
+      WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind = 'class'
+        AND s.parent_name IS NULL AND u.is_re_export = 0
+    )) AS own_use,
     u.file_path IN (SELECT path FROM other_languages) AS is_other_language,
     c.used AS uncertain,
     c.why AS uncertain_why,
@@ -391,7 +398,8 @@ SELECT
   r.name,
   r.kind,
   r.file_path,
-  CASE r.rank WHEN 2 THEN 'possibly' WHEN 3 THEN 'unknown' ELSE 'no' END AS used,
+  r.line_start,
+  CASE r.rank WHEN 1 THEN 'in_own_file' WHEN 2 THEN 'possibly' WHEN 3 THEN 'unknown' ELSE 'no' END AS used,
   r.why,
   CASE
     WHEN r.why = r.uncertain_why THEN r.uncertain_at

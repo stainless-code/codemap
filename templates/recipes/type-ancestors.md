@@ -44,4 +44,4 @@ codemap query --recipe type-ancestors --params symbol_name=Dog,kind=class,max_de
 codemap query --recipe type-ancestors --params symbol_name=Dog,file_path=src/types/hierarchy.ts
 ```
 
-Returns `depth`, `ancestor_name`, `ancestor_kind`, `ancestor_file_path`, `ancestor_line_start`, `relation` (`extends` | `implements`). Outside the project only `depth`, `ancestor_name` and `relation` are set.
+Returns `depth`, `ancestor_name`, `ancestor_kind`, `ancestor_file_path`, `ancestor_line_start`, `relation` (`extends` | `implements`). `extended_in` is the type that names the base, as `file:line`. Outside the project a base has no kind, file and line.

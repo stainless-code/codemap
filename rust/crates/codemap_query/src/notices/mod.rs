@@ -87,7 +87,10 @@ impl Prepared<'_> {
         let mut notices = Notices {
             not_measured: missing.iter().find(|one| one.is_blind).map(|one| one.message.clone()),
             messages: missing.into_iter().map(|one| one.message).collect(),
-            left_out: self.judged().map_err(Problem::Refused)?.and_then(uncertain::left_out),
+            left_out: self
+                .judged()
+                .map_err(Problem::Refused)?
+                .and_then(|judged| uncertain::left_out(question, judged)),
             wrong_setting: None,
         };
         let is_empty = || Ok(self.rows()?.is_empty());

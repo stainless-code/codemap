@@ -5,7 +5,8 @@
     "ancestor_kind": "interface",
     "ancestor_file_path": "src/types/hierarchy.ts",
     "ancestor_line_start": 1,
-    "relation": "extends"
+    "relation": "extends",
+    "extended_in": "src/types/hierarchy.ts:15"
   },
   {
     "depth": 1,
@@ -13,6 +14,7 @@
     "ancestor_kind": null,
     "ancestor_file_path": null,
     "ancestor_line_start": null,
-    "relation": "extends"
+    "relation": "extends",
+    "extended_in": "src/types/hierarchy.ts:15"
   }
 ]

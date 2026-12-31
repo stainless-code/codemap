@@ -27,6 +27,7 @@ resolved_bases AS (
     th.child_file_path,
     th.relation,
     th.base_simple_name,
+    th.child_file_path || ':' || th.child_line_start AS extended_in,
     parent.kind AS parent_kind,
     parent.file_path AS parent_file_path,
     parent.line_start AS parent_line_start
@@ -56,6 +57,7 @@ ancestors(
   ancestor_file_path,
   ancestor_line_start,
   relation,
+  extended_in,
   visited
 ) AS (
   SELECT
@@ -65,6 +67,7 @@ ancestors(
     rb.parent_file_path,
     rb.parent_line_start,
     'extends',
+    rb.extended_in,
     char(30) || rb.base_simple_name || char(30) || rb.parent_file_path || char(30)
   FROM start_symbols ss
   JOIN resolved_bases rb
@@ -79,6 +82,7 @@ ancestors(
     rb.parent_file_path,
     rb.parent_line_start,
     'extends',
+    rb.extended_in,
     a.visited || rb.base_simple_name || char(30) || rb.parent_file_path || char(30)
   FROM ancestors a
   JOIN resolved_bases rb
@@ -100,7 +104,8 @@ direct_implements AS (
     rb.parent_kind AS ancestor_kind,
     rb.parent_file_path AS ancestor_file_path,
     rb.parent_line_start AS ancestor_line_start,
-    'implements' AS relation
+    'implements' AS relation,
+    rb.extended_in
   FROM start_symbols ss
   JOIN resolved_bases rb
     ON rb.child_name = ss.name
@@ -112,7 +117,8 @@ outside AS (
   SELECT DISTINCT
     n.depth + 1 AS depth,
     COALESCE(th.base_qualified_name, th.base_simple_name) AS ancestor_name,
-    th.relation
+    th.relation,
+    th.child_file_path || ':' || th.child_line_start AS extended_in
   FROM (
     SELECT 0 AS depth, name, file_path FROM start_symbols
     UNION ALL
@@ -130,7 +136,8 @@ SELECT
   ancestor_kind,
   ancestor_file_path,
   ancestor_line_start,
-  relation
+  relation,
+  extended_in
 FROM ancestors
 UNION ALL
 SELECT
@@ -139,9 +146,10 @@ SELECT
   ancestor_kind,
   ancestor_file_path,
   ancestor_line_start,
-  relation
+  relation,
+  extended_in
 FROM direct_implements
 UNION ALL
-SELECT depth, ancestor_name, NULL, NULL, NULL, relation
+SELECT depth, ancestor_name, NULL, NULL, NULL, relation, extended_in
 FROM outside
 ORDER BY depth ASC, relation ASC, ancestor_name ASC, ancestor_file_path ASC;
