@@ -87,35 +87,21 @@ started(manifest) AS MATERIALIZED (
       ))
   )
 ),
+-- And all files in Python, because one that is in use says something about its folder.
 found AS MATERIALIZED (
-  SELECT u.path, k.used, k.why, k.seen_at, (
+  SELECT f.path, iif(u.path IS NULL, 'yes', k.used) AS used, k.why, k.seen_at, (
       SELECT p.manifest FROM packages p
-      WHERE p.manifest != '' AND substr(u.path, 1, length(p.folder)) = p.folder
+      WHERE p.manifest != '' AND substr(f.path, 1, length(p.folder)) = p.folder
       ORDER BY length(p.folder) DESC
       LIMIT 1
     ) AS manifest,
-    s.manifests AS started
-  FROM unlinked u
+    s.manifests AS started,
+    iif(f.language = 'python', rtrim(f.path, replace(f.path, '/', '')), NULL) AS python_folder
+  FROM files f
+  LEFT JOIN unlinked u ON u.path = f.path
   CROSS JOIN (SELECT json_group_array(manifest) AS manifests FROM started) s
   LEFT JOIN known k ON k.path = u.path AND k.position = 1
-),
--- Folders of Python with a module that is imported, or one of a package that is in use.
--- Elsewhere, a file nobody imports is a script, a config or a plugin, and whoever loads
--- it knows its path.
-python_packages(folder) AS MATERIALIZED (
-  SELECT DISTINCT rtrim(f.path, replace(f.path, '/', ''))
-  FROM files f
-  WHERE f.language = 'python' AND (
-      f.path NOT IN (SELECT path FROM unlinked)
-      OR f.path IN (SELECT path FROM known WHERE position = 1 AND used = 'yes')
-    )
-    AND (
-      EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = f.path)
-      OR f.path NOT GLOB '*__init__.py' AND EXISTS (
-        SELECT 1 FROM files p
-        WHERE p.path = rtrim(f.path, replace(f.path, '/', '')) || '__init__.py'
-      )
-    )
+  WHERE u.path IS NOT NULL OR f.language = 'python'
 ),
 -- Codemap doesn't know who starts such a package, so this says nothing about the
 -- file. If it knows no start at all, the list is still the best that there is.
@@ -127,11 +113,21 @@ judged AS MATERIALIZED (
   FROM (
     SELECT *,
       iif(
-        path IN (SELECT path FROM files WHERE language = 'python'),
-        rtrim(path, replace(path, '/', '')) NOT IN (SELECT folder FROM python_packages),
+        python_folder IS NOT NULL,
+        -- Without a module that is imported, or one of a package that is in use, a file
+        -- nobody imports is a script, a config or a plugin, and whoever loads it knows
+        -- its path.
+        NOT MAX(
+          used IS 'yes' AND python_folder IS NOT NULL AND (
+            EXISTS (SELECT 1 FROM dependencies d WHERE d.to_path = path)
+            OR path NOT GLOB '*__init__.py' AND EXISTS (
+              SELECT 1 FROM files p WHERE p.path = python_folder || '__init__.py'
+            )
+          )
+        ) OVER (PARTITION BY python_folder),
         manifest IS NOT NULL AND manifest NOT IN (SELECT value FROM json_each(started))
-          AND NOT MAX(used IS 'yes') OVER (PARTITION BY manifest)
-          AND (MAX(used IS 'yes') OVER () OR started != '[]')
+          AND NOT MAX(used IS 'yes' AND python_folder IS NULL) OVER (PARTITION BY manifest)
+          AND (MAX(used IS 'yes' AND python_folder IS NULL) OVER () OR started != '[]')
       ) AS is_without_start
     FROM found
   )

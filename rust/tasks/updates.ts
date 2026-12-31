@@ -19,18 +19,21 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
+import type { CodemapDatabase } from "../../src/db";
 import { openCodemapDatabase } from "../../src/sqlite-db";
-import { indexRows } from "../../src/test-helpers/index-rows";
+import { rowReader, beginningAndHash } from "../../src/test-helpers/index-rows";
 import {
   seededRandom,
   WORKSPACE_VARIANTS,
 } from "../../src/test-helpers/workspace-variants";
+import { isPython, pythonSteps } from "./python-steps";
 
 const USAGE = `usage: bun rust/tasks/updates.ts <folder | small> <seed> <seconds> [program]
 
 The project is copied first. "small" is a workspace of a few files, where each
-step takes little time. KEEP=<folder> keeps the state before and after a step
-that went wrong.`;
+step takes little time. A project with Python gets edits in Python. UPDATES=<n>
+compares only after n updates, for large projects. KEEP=<folder> keeps the state
+before and after a step that went wrong.`;
 
 const [given, seedText, seconds, program] = process.argv.slice(2);
 if (!given || !seedText || !seconds) throw new Error(USAGE);
@@ -44,6 +47,7 @@ const pick = <T>(items: readonly T[]): T => items[next(items.length)]!;
 
 /** For another look: the project and its index before and after the last step. */
 const KEEP = process.env["KEEP"];
+const UPDATES = Number(process.env["UPDATES"] ?? 1);
 function keepAs(name: string): void {
   const to = join(KEEP!, name);
   rmSync(to, { recursive: true, force: true });
@@ -94,11 +98,13 @@ if (isSmall) {
   git("commit", "-q", "-m", "first");
 }
 
-const isCode = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
 const files = () =>
   git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     .split("\0")
     .filter((path) => path !== "" && existsSync(at(path)));
+const hasPython = files().some(isPython);
+const isCode = (path: string) =>
+  hasPython ? isPython(path) : /\.[cm]?[jt]sx?$/.test(path);
 const codeFiles = () => files().filter(isCode);
 const pathTo = (from: string, to: string) => {
   const path = relative(dirname(from), to).replace(/\.[cm]?[jt]sx?$/, "");
@@ -128,13 +134,8 @@ const readJson = (path: string): Record<string, unknown> => {
 };
 
 let made = 0;
+/** For a project in any language. */
 const STEPS: Record<string, () => string> = {
-  "add a function": () => {
-    const path = pick(codeFiles());
-    const n = made++;
-    write(path, `${read(path)}\nexport function made${n}() { return ${n}; }\n`);
-    return path;
-  },
   "delete a line": () => {
     const path = pick(codeFiles());
     changeLine(path, () => "");
@@ -142,7 +143,57 @@ const STEPS: Record<string, () => string> = {
   },
   "add a line at the top": () => {
     const path = pick(codeFiles());
-    write(path, `// a note\n${read(path)}`);
+    write(path, `${hasPython ? "#" : "//"} a note\n${read(path)}`);
+    return path;
+  },
+  "take the content of another file": () => {
+    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
+    write(path, read(target));
+    return `${path} <- ${target}`;
+  },
+  "delete a file": () => {
+    const path = pick(files());
+    rmSync(at(path));
+    return path;
+  },
+  "move a file": () => {
+    const path = pick(files());
+    const other = join(
+      dirname(pick(files())),
+      `moved${made++}-${path.split("/").at(-1)}`,
+    );
+    mkdirSync(dirname(at(other)), { recursive: true });
+    renameSync(at(path), at(other));
+    return `${path} -> ${other}`;
+  },
+  "write a file as it was": () => {
+    const path = pick(files());
+    const now = new Date();
+    utimesSync(at(path), now, now);
+    return path;
+  },
+  "undo with Git": () => {
+    const path = pick(files());
+    spawnSync("git", ["checkout", "--", path], { cwd: root });
+    return path;
+  },
+  commit: () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "step");
+    return "";
+  },
+  "go back one commit": () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "before");
+    spawnSync("git", ["checkout", "-q", "HEAD~1"], { cwd: root });
+    return "";
+  },
+};
+const TYPESCRIPT_STEPS: Record<string, () => string> = {
+  "add a function": () => {
+    const path = pick(codeFiles());
+    const n = made++;
+    write(path, `${read(path)}\nexport function made${n}() { return ${n}; }\n`);
     return path;
   },
   "rename an export": () => {
@@ -185,26 +236,6 @@ const STEPS: Record<string, () => string> = {
     const text = `\nexport ${how} from "${pathTo(path, target)}";\n`;
     write(path, read(path) + text);
     return `${path} ${text.trim()}`;
-  },
-  "take the content of another file": () => {
-    const [path, target] = [pick(codeFiles()), pick(codeFiles())];
-    write(path, read(target));
-    return `${path} <- ${target}`;
-  },
-  "delete a file": () => {
-    const path = pick(files());
-    rmSync(at(path));
-    return path;
-  },
-  "move a file": () => {
-    const path = pick(files());
-    const other = join(
-      dirname(pick(files())),
-      `moved${made++}-${path.split("/").at(-1)}`,
-    );
-    mkdirSync(dirname(at(other)), { recursive: true });
-    renameSync(at(path), at(other));
-    return `${path} -> ${other}`;
   },
   "add a file that may be imported": () => {
     const wanted = codeFiles().flatMap((path) =>
@@ -339,29 +370,21 @@ const STEPS: Record<string, () => string> = {
     write(path, isLong ? "export const made0 = 1;\n" : long);
     return path;
   },
-  "write a file as it was": () => {
-    const path = pick(files());
-    const now = new Date();
-    utimesSync(at(path), now, now);
-    return path;
-  },
-  "undo with Git": () => {
-    const path = pick(files());
-    spawnSync("git", ["checkout", "--", path], { cwd: root });
-    return path;
-  },
-  commit: () => {
-    git("add", "-A");
-    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "step");
-    return "";
-  },
-  "go back one commit": () => {
-    git("add", "-A");
-    git("commit", "-q", "--allow-empty", "--no-verify", "-m", "before");
-    spawnSync("git", ["checkout", "-q", "HEAD~1"], { cwd: root });
-    return "";
-  },
 };
+const PYTHON_STEPS = pythonSteps({
+  files,
+  has: (path) => existsSync(at(path)),
+  read,
+  write,
+  move: (from, to) => {
+    mkdirSync(dirname(at(to)), { recursive: true });
+    // `price.py` becomes `price/__init__.py`.
+    renameSync(at(from), at(to));
+  },
+  remove: (path) => rmSync(at(path)),
+  next,
+});
+Object.assign(STEPS, hasPython ? PYTHON_STEPS : TYPESCRIPT_STEPS);
 if (isSmall) {
   STEPS["take another variant"] = () => {
     const path = pick(Object.keys(WORKSPACE_VARIANTS));
@@ -384,32 +407,72 @@ if (isSmall) {
 const stateOf = (name: string) => join(folder, name);
 const NOT_COMPARED =
   /^(indexed_at|files_listed_at|import_folders|index_settings|project_root)$/;
-function rowsOf(stateDir: string): Record<string, string[]> {
-  const db = openCodemapDatabase(join(stateDir, "index.db"), true);
+interface Tables {
+  names: string[];
+  rowsOf: (table: string) => string[];
+}
+/** One table after the other, because all rows of a large project take gigabytes. */
+function tablesOf(db: CodemapDatabase): Tables {
+  const { tables, rowsOf } = rowReader(
+    db,
+    isSmall ? (row) => row : beginningAndHash,
+  );
+  const recorded: Record<string, () => string[]> = {
+    meta: () =>
+      db
+        .query<{ key: string; value: string }>(
+          "SELECT * FROM meta ORDER BY key",
+        )
+        .all()
+        .filter(({ key }) => !NOT_COMPARED.test(key))
+        .map((row) => `${row.key}: ${row.value}`),
+    file_churn: () =>
+      db
+        .query<object>("SELECT * FROM file_churn ORDER BY file_path")
+        .all()
+        .map((row) => JSON.stringify({ ...row, computed_at: 0 })),
+    import_folders: () => {
+      const { value } = db
+        .query<{ value: string }>(
+          "SELECT value FROM meta WHERE key = 'import_folders'",
+        )
+        .get()!;
+      return (JSON.parse(value) as [string][]).map(([path]) => path).sort();
+    },
+  };
+  return {
+    names: [...tables, ...Object.keys(recorded)],
+    rowsOf: (table) => recorded[table]?.() ?? rowsOf(table),
+  };
+}
+
+/** Says which rows differ. */
+function differences(): string[] {
+  const [updated, fresh] = ["updated", "new"].map((name) =>
+    openCodemapDatabase(join(stateOf(name), "index.db"), true),
+  );
   try {
-    const meta = db
-      .query<{ key: string; value: string }>("SELECT * FROM meta ORDER BY key")
-      .all()
-      .filter(({ key }) => !NOT_COMPARED.test(key));
-    const churn = db
-      .query<object>("SELECT * FROM file_churn ORDER BY file_path")
-      .all()
-      .map((row) => JSON.stringify({ ...row, computed_at: 0 }));
-    const folders = db
-      .query<{ value: string }>(
-        "SELECT value FROM meta WHERE key = 'import_folders'",
-      )
-      .get()!.value;
-    return {
-      ...indexRows(db),
-      meta: meta.map((row) => `${row.key}: ${row.value}`),
-      file_churn: churn,
-      import_folders: (JSON.parse(folders) as [string][])
-        .map(([path]) => path)
-        .sort(),
-    };
+    const [ours, wanted] = [tablesOf(updated!), tablesOf(fresh!)];
+    return wanted.names.flatMap((table) => {
+      let a = ours.rowsOf(table);
+      const b = wanted.rowsOf(table);
+      // An update never forgets a folder, which only costs a look.
+      if (table === "import_folders") a = a.filter((path) => b.includes(path));
+      if (a.length === b.length && a.every((row, index) => row === b[index])) {
+        return [];
+      }
+      const [inOurs, inWanted] = [new Set(a), new Set(b)];
+      const extra = a.filter((row) => !inWanted.has(row)).slice(0, 3);
+      const missing = b.filter((row) => !inOurs.has(row)).slice(0, 3);
+      return [
+        table,
+        ...extra.map((row) => `  + ${row.slice(0, 600)}`),
+        ...missing.map((row) => `  - ${row.slice(0, 600)}`),
+      ];
+    });
   } finally {
-    db.close();
+    updated!.close();
+    fresh!.close();
   }
 }
 
@@ -417,7 +480,10 @@ for (const name of ["updated", "new"]) {
   mkdirSync(stateOf(name));
   // With so few tokens there are copies in small files, too.
   const clones = { enabled: true, ...(isSmall && { minTokens: 4 }) };
-  writeFileSync(join(stateOf(name), "config.json"), JSON.stringify({ clones }));
+  writeFileSync(
+    join(stateOf(name), "config.json"),
+    JSON.stringify({ clones, python: hasPython }),
+  );
 }
 run(PROGRAM, ["--root", root, "--full"], stateOf("updated"));
 const end = performance.now() + Number(seconds) * 1000;
@@ -431,7 +497,7 @@ try {
     for (let edits = pick([1, 1, 1, 2, 5]); edits > 0; edits--) {
       // The edit before may have deleted the last one.
       if (codeFiles().length === 0) {
-        write("again.ts", "export const again = 1;\n");
+        write(hasPython ? "again.py" : "again.ts", "again = 1;\n");
       }
       const name = pick(Object.keys(STEPS));
       history.push(`${name}: ${STEPS[name]!()}`);
@@ -439,27 +505,13 @@ try {
     const args = steps % 3 === 2 ? ["query", "SELECT 1, 'churn'"] : [];
     const said = run(PROGRAM, ["--root", root, ...args], stateOf("updated"));
     if (/Incremental/.test(said) && !/full rebuild/.test(said)) updates++;
+    if (++steps % UPDATES !== 0 && performance.now() < end) continue;
     run(PROGRAM, ["--root", root, "--full"], stateOf("new"));
-    const [ours, wanted] = [rowsOf(stateOf("updated")), rowsOf(stateOf("new"))];
-    // An update never forgets a folder, which only costs a look.
-    ours["import_folders"] = ours["import_folders"]!.filter((path) =>
-      wanted["import_folders"]!.includes(path),
-    );
-    const wrong = Object.keys(wanted).filter(
-      (table) => ours[table]!.join("\n") !== wanted[table]!.join("\n"),
-    );
-    steps++;
+    const wrong = differences();
     if (wrong.length === 0) continue;
-    console.log(`seed ${seedText}, step ${steps}: ${wrong.join(", ")} differ`);
-    for (const line of history.slice(-9)) console.log(`  ${line}`);
-    for (const table of wrong) {
-      const [a, b] = [new Set(ours[table]), new Set(wanted[table])];
-      const extra = ours[table]!.filter((row) => !b.has(row)).slice(0, 3);
-      const missing = wanted[table]!.filter((row) => !a.has(row)).slice(0, 3);
-      console.log(`  ${table}`);
-      for (const row of extra) console.log(`    + ${row.slice(0, 600)}`);
-      for (const row of missing) console.log(`    - ${row.slice(0, 600)}`);
-    }
+    console.log(`seed ${seedText}, step ${steps}: tables differ`);
+    for (const line of history.slice(-9 * UPDATES)) console.log(`  ${line}`);
+    for (const line of wrong) console.log(`  ${line}`);
     if (KEEP) keepAs("after");
     process.exitCode = 1;
     break;

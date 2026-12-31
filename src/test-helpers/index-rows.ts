@@ -35,7 +35,13 @@ const LINKS_WITHOUT_KEY = [
 
 const quote = (name: string): string => `"${name}"`;
 
-export function indexRows(db: CodemapDatabase): Record<string, string[]> {
+export const beginningAndHash = (row: string): string =>
+  `${row.slice(0, 80)}… #${Bun.hash(row).toString(36)}`;
+
+export function rowReader(
+  db: CodemapDatabase,
+  writeLinkedRow: (row: string) => string,
+): { tables: string[]; rowsOf: (table: string) => string[] } {
   const tables = db
     .query<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type = 'table'
@@ -57,7 +63,7 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
         )
         .all();
       for (const [index, text] of read(table).entries()) {
-        known.set(ids[index]!.id, text);
+        known.set(ids[index]!.id, writeLinkedRow(text));
       }
     }
     return known;
@@ -100,9 +106,12 @@ export function indexRows(db: CodemapDatabase): Record<string, string[]> {
       );
   };
 
-  return Object.fromEntries(
-    tables.map((table) => [table, read(table).toSorted()]),
-  );
+  return { tables, rowsOf: (table) => read(table).toSorted() };
+}
+
+export function indexRows(db: CodemapDatabase): Record<string, string[]> {
+  const { tables, rowsOf } = rowReader(db, (row) => row);
+  return Object.fromEntries(tables.map((table) => [table, rowsOf(table)]));
 }
 
 export function recordedRows(db: CodemapDatabase): Record<string, unknown> {
