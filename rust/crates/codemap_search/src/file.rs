@@ -3,7 +3,6 @@
 use codemap_coverage::OUTDATED_FILES;
 use codemap_db::rusqlite::{self, Connection, OptionalExtension, Row};
 use codemap_db::unfollowed::language_of;
-use codemap_text::js;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -179,10 +178,21 @@ impl FileCoverage {
     }
 }
 
-/// Why there is no answer. A server knows the file by this address.
-pub fn unknown(path: &str) -> String {
-    format!(
-        "codemap: unknown file resource \"codemap://files/{}\".",
-        js::encode_uri_component(path)
-    )
+/// Why there is no answer, and what may be meant. `typed` is what somebody wrote
+/// for the path.
+pub fn why_none(db: &Connection, path: &str, typed: &str) -> rusqlite::Result<String> {
+    let mut paths = db.prepare("SELECT path FROM files ORDER BY path")?;
+    let files: Vec<String> = paths.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let folder = match path.trim_end_matches('/') {
+        "" => String::new(),
+        folder => format!("{folder}/"),
+    };
+    if let Some(inside) = files.iter().find(|file| file.starts_with(&folder)) {
+        return Ok(format!(
+            "codemap file: `{typed}` is a folder. Name one file, such as `{inside}`."
+        ));
+    }
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let near = codemap_text::near_pattern(path, &files);
+    Ok(format!("codemap file: `{typed}` isn't in the index.{near}"))
 }

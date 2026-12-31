@@ -716,7 +716,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".",
+                "after": "codemap file: `src/a.ts` isn't in the index. Did you mean `src/b.ts`?"
+              }
+            ]
           },
           {
             "args": ["show", "a", "--json"],
@@ -786,7 +792,13 @@
               "code": 1,
               "out": "{\"error\":\"codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".\"}\n",
               "err": ""
-            }
+            },
+            "better": [
+              {
+                "before": "codemap: unknown file resource \\\"codemap://files/src%2Fa.ts\\\".",
+                "after": "codemap file: `src/a.ts` isn't in the index. Did you mean `src/b.ts`?"
+              }
+            ]
           },
           {
             "args": ["show", "a", "--json"],

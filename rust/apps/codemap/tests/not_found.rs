@@ -180,3 +180,26 @@ fn impact_says_where_an_enum_member_is_read() {
     let says = "`impact State.Gone` lists where code reads it.";
     assert!(explored.out.contains(says) || explored.err.contains(says), "{}", explored.err);
 }
+
+#[test]
+fn file_says_what_may_be_meant() {
+    let (_folder, root) = project();
+    fs::create_dir_all(root.join("src/ui")).unwrap();
+    fs::write(root.join("src/ui/button.ts"), "export const a = 1;\n").unwrap();
+    for (asked, expected) in [
+        (
+            "src/ui/buton.ts",
+            "`src/ui/buton.ts` isn't in the index. Did you mean `src/ui/button.ts`?",
+        ),
+        (
+            "src/ui/zebra.ts",
+            "`src/ui/zebra.ts` isn't in the index. The nearest folder is `src/ui/`.",
+        ),
+        ("src/", "`src/` is a folder. Name one file, such as `src/ui/button.ts`."),
+        ("../outside.ts", "`../outside.ts` isn't in the index.\"}"),
+    ] {
+        let answer = codemap(&root, &["file", asked]);
+        assert!(answer.out.contains(expected), "{asked}: {}", answer.out);
+        assert_eq!(answer.code, Some(1));
+    }
+}
