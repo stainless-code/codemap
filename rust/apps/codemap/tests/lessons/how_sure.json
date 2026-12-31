@@ -1,0 +1,116 @@
+[
+  {
+    "name": "Nuxt gives composables, utils and components to all files by name, so nobody knows who uses them",
+    "write": {
+      "apps/four/package.json": "{\"dependencies\": {\"nuxt\": \"1.0.0\"}}",
+      "apps/four/app/app.config.ts": "export const x = 1;\n",
+      "apps/four/app/composables/useCart.ts": "export const x = 1;\n",
+      "apps/four/app/composables/shop/index.ts": "export const x = 1;\n",
+      "apps/four/app/composables/shop/lost.ts": "export const x = 1;\n",
+      "apps/four/shared/utils/price.ts": "export const x = 1;\n",
+      "apps/four/lib/lost.ts": "export const x = 1;\n",
+      "apps/three/nuxt.config.ts": "import { taken } from \"./utils/money\";\nexport default taken;\n",
+      "apps/three/package.json": "{}",
+      "apps/three/components/deep/Card.tsx": "export const x = 1;\n",
+      "apps/three/utils/money.ts": "export const taken = 1;\nexport const byName = 1;\n",
+      "apps/vue/package.json": "{\"main\": \"start.ts\"}",
+      "apps/vue/start.ts": "export const x = 1;\n",
+      "apps/vue/composables/useCart.ts": "export const x = 1;\n",
+      "apps/four/app/pages/index.tsx": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why", "seen_at"],
+        "is": [
+          "apps/four/app/composables/shop/index.ts possibly loaded_by_framework apps/four/package.json",
+          "apps/four/app/composables/shop/lost.ts no no_use_found null",
+          "apps/four/app/composables/useCart.ts possibly loaded_by_framework apps/four/package.json",
+          "apps/four/lib/lost.ts no no_use_found null",
+          "apps/four/shared/utils/price.ts possibly loaded_by_framework apps/four/package.json",
+          "apps/three/components/deep/Card.tsx possibly loaded_by_framework apps/three/nuxt.config.ts",
+          "apps/vue/composables/useCart.ts no no_use_found null"
+        ]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "file_path=apps/three/utils/money.ts,include_uncertain=1",
+        "columns": ["name", "used", "why"],
+        "is": ["byName possibly loaded_by_framework"]
+      }
+    ]
+  },
+  {
+    "name": "a file of test data is read as a file, unless other code imports it",
+    "write": {
+      "package.json": "{\"main\": \"start.ts\"}",
+      "start.ts": "export const x = 1;\n",
+      "src/__testfixtures__/rename.input.ts": "import { y } from \"./part\";\nexport const x = y;\n",
+      "src/__testfixtures__/part.ts": "export const y = 1;\nexport const z = 1;\n",
+      "tests/fixtures/user.ts": "export const user = 1;\nexport const lost = 1;\n",
+      "tests/user.test.ts": "import { user } from \"./fixtures/user\";\ntest(\"user\", () => user);\n",
+      "src/lost.ts": "export const x = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why", "seen_at"],
+        "is": [
+          "src/__testfixtures__/part.ts possibly test_data null",
+          "src/__testfixtures__/rename.input.ts possibly test_data null",
+          "src/lost.ts no no_use_found null"
+        ]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "name", "used", "why"],
+        "is": [
+          "src/__testfixtures__/part.ts z possibly test_data",
+          "src/__testfixtures__/rename.input.ts x possibly test_data",
+          "src/lost.ts x possibly file_not_imported",
+          "start.ts x possibly file_not_imported",
+          "tests/fixtures/user.ts lost no no_use_found"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "in a package without a known start, an unused file says nothing",
+    "write": {
+      "package.json": "{\"private\": true, \"workspaces\": [\"parts/*\"]}",
+      "parts/checked/package.json": "{\"name\": \"checked\", \"scripts\": {\"check\": \"tsc\"}}",
+      "parts/checked/src/index.ts": "import { y } from \"./part\";\nexport const x = y;\n",
+      "parts/checked/src/part.ts": "export const y = 1;\nexport const z = 1;\n",
+      "parts/checked/eslint.config.js": "export default [];\n",
+      "parts/tested/package.json": "{\"name\": \"tested\"}",
+      "parts/tested/some.test.ts": "test(\"x\", () => 1);\n",
+      "parts/tested/lost.ts": "export const x = 1;\n",
+      "parts/taken/package.json": "{\"name\": \"taken\"}",
+      "parts/taken/part.ts": "export const x = 1;\n",
+      "parts/taken/lost.ts": "export const x = 1;\n",
+      "parts/tested/other.test.ts": "import { x } from \"../taken/part\";\ntest(\"x\", () => x);\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "params": "include_uncertain=1",
+        "columns": ["file_path", "used", "why", "seen_at"],
+        "is": [
+          "parts/checked/src/index.ts possibly package_without_start parts/checked/package.json",
+          "parts/checked/src/part.ts possibly package_without_start parts/checked/package.json",
+          "parts/taken/lost.ts no no_use_found null",
+          "parts/tested/lost.ts no no_use_found null"
+        ]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "file_path=parts/checked/src/part.ts,include_uncertain=1",
+        "columns": ["name", "used", "why"],
+        "is": ["z possibly package_without_start"]
+      }
+    ]
+  }
+]

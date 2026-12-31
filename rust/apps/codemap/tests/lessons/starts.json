@@ -21,8 +21,9 @@
       "apps/three/layouts/wide.tsx": "export const x = 1;\n",
       "apps/three/modules/own.ts": "export const x = 1;\n",
       "apps/three/lib/lost.ts": "export const x = 1;\n",
-      "apps/none/package.json": "{\"dependencies\": {\"vue\": \"1.0.0\"}}",
-      "apps/none/plugins/query.ts": "export const x = 1;\n"
+      "apps/none/package.json": "{\"main\": \"main.ts\", \"dependencies\": {\"vue\": \"1.0.0\"}}",
+      "apps/none/plugins/query.ts": "export const x = 1;\n",
+      "apps/none/main.ts": "export const x = 1;\n"
     },
     "asks": [
       {
