@@ -292,6 +292,10 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 These can't reach the Rust program. Each entry names the Rust test for the same behaviour.
 
+### src/application/base-from-index.test.ts
+
+- the base index made from the index of the project > leaves the index of the project as it is when killed at `DELETE FROM query_baselines`: It kills a process of the TypeScript code. That process doesn't know that the settings now have Go, so it never gets to this statement.
+
 ### src/cli/cmd-apply.test.ts
 
 ### src/cli/cmd-cli-parity-e2e.test.ts
