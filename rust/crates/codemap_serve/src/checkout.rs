@@ -18,6 +18,9 @@ use crate::settings::Settings;
 use crate::stop::Stop;
 use crate::tools::{self, Tool};
 use crate::watch::Follow;
+use crate::worktrees::{make_folder, tidy};
+
+const HELPER_ENDS: Duration = Duration::from_millis(200);
 
 #[derive(Debug)]
 pub(crate) struct Checkout {
@@ -94,6 +97,11 @@ impl Checkout {
             let label = follow.label.clone();
             let follow = move || {
                 checkout.index.watch.follow(&checkout.index, &checkout.settings, &follow);
+                if let Some(gone) = follow.ends_without.filter(|project| !project.is_there()) {
+                    // Until a run that somebody else waits for has noticed it, too.
+                    thread::sleep(HELPER_ENDS);
+                    tidy(gone.top(), &checkout.settings.place.state_dir);
+                }
             };
             if let Err(error) = thread::Builder::new().spawn(follow) {
                 log(format!("{label}: no thread for the file watcher: {error}"));
@@ -119,8 +127,8 @@ impl Checkout {
         if !config.recipe_recency {
             return;
         }
-        let recorded =
-            codemap_db::open(&config.database).and_then(|mut db| record_run(&mut db, recipe));
+        let recorded = codemap_db::open_existing(&config.database)
+            .and_then(|mut db| record_run(&mut db, recipe));
         if let Err(error) = recorded {
             log(format!("[recency] write failed: {}", errors::message(&error)));
         }
@@ -136,6 +144,14 @@ impl Checkout {
         };
         let deadline = stop.since + PATIENCE;
         Ok(Call { trusts_base: trust != Trust::No, ..Call::new(stop, config, deadline) })
+    }
+
+    /// Before a question. Somebody may have deleted the state folder.
+    pub(crate) fn prepare(&self, call: &Call) -> Result<(), Failure> {
+        if !call.config.state_dir.is_dir() {
+            make_folder(&self.settings.place.root, &call.config.state_dir)?;
+        }
+        Ok(())
     }
 
     /// `args` were checked.

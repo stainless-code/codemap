@@ -389,7 +389,11 @@ fn write_some(
     }
     let project = config;
     let config = draft.as_ref().map_or(config, Draft::config);
-    let mut db = codemap_db::open(&config.database)?;
+    let mut db = if draft.is_some() {
+        codemap_db::open(&config.database)?
+    } else {
+        codemap_db::open_existing(&config.database)?
+    };
     let config = &settings::with_stored(&db, config);
     if draft.is_some() {
         codemap_db::update(&mut db, 0, |db| -> rusqlite::Result<()> {

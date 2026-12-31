@@ -139,7 +139,6 @@ impl Lock {
         let path = state_dir.join(LOCK);
         let content = Content { pid: process::id(), started_at: js::iso_time(now()), files: None };
         let not_writable = |error| Failure::NotWritable(state::cannot_write(state_dir, &error));
-        fs::create_dir_all(state_dir).map_err(not_writable)?;
         let mut lock = Self { path, content, has_waited: false };
         let Err(error) = lock.create() else { return Ok(lock) };
         if error.kind() != ErrorKind::AlreadyExists {

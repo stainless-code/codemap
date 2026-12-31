@@ -84,8 +84,9 @@ pub fn kinship(project: &Path, top: &Path) -> Kinship {
 /// Tells a checkout from another one that takes its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
-    git: PathBuf,
-    state: GitState,
+    top: PathBuf,
+    /// Nothing if any `.git` will do.
+    state: Option<GitState>,
 }
 
 /// Of `.git`. A folder changes with everything that Git does, so only its number
@@ -100,6 +101,10 @@ impl Identity {
     pub fn of(top: &Path) -> Option<Self> {
         let git = top.join(".git");
         let found = codemap_disk::metadata(&git).ok()?;
+        // If Git can't delete all files of a worktree, it still forgets it.
+        if !folder_of_repository(top).is_some_and(|folder| codemap_disk::is_dir(&folder)) {
+            return None;
+        }
         #[cfg(unix)]
         let state = {
             use std::os::unix::fs::MetadataExt;
@@ -109,11 +114,25 @@ impl Identity {
         #[cfg(not(unix))]
         let state =
             (found.created().ok(), if found.is_dir() { None } else { found.modified().ok() });
-        Some(Self { git, state })
+        Some(Self { top: top.to_owned(), state: Some(state) })
+    }
+
+    /// For a project that isn't compared with another one, but can be gone: a second
+    /// worktree, whose `.git` is a file.
+    pub fn of_second_worktree(project: &Path) -> Option<Self> {
+        let top = find_top(project)?;
+        codemap_disk::is_file(&top.join(".git")).then_some(Self { top, state: None })
+    }
+
+    pub fn top(&self) -> &Path {
+        &self.top
     }
 
     pub fn is_there(&self) -> bool {
-        self.git.parent().and_then(Self::of).as_ref() == Some(self)
+        match &self.state {
+            Some(_) => Self::of(&self.top).as_ref() == Some(self),
+            None => Self::of(&self.top).is_some(),
+        }
     }
 }
 
