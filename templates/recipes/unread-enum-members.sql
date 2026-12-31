@@ -20,14 +20,14 @@ mentions AS MATERIALIZED (
   SELECT e.id, r.id AS mention, r.file_path, r.name, r.kind,
     r.line_start, r.column_start, r.column_end
   FROM pieces e
-  JOIN bindings b ON b.resolved_symbol_id = e.piece
-  JOIN "references" r ON r.id = b.reference_id
+  CROSS JOIN bindings b ON b.resolved_symbol_id = e.piece
+  CROSS JOIN "references" r ON r.id = b.reference_id
 ),
 -- `State.Open`, and `State["Open"]`
 named_members AS MATERIALIZED (
   SELECT m.id, m.mention, r.name AS member
   FROM mentions m
-  JOIN "references" r ON r.file_path = m.file_path AND r.line_start = m.line_start
+  CROSS JOIN "references" r ON r.file_path = m.file_path AND r.line_start = m.line_start
     AND r.kind = 'member' AND r.column_start IN (m.column_end + 1, m.column_end + 2)
 ),
 read_members AS MATERIALIZED (
@@ -36,7 +36,7 @@ read_members AS MATERIALIZED (
   -- `enum State { Open, Default = Open }`: the name is there once more.
   SELECT e.id, r.name
   FROM enums e
-  JOIN "references" r ON r.file_path = e.file_path
+  CROSS JOIN "references" r ON r.file_path = e.file_path
     AND r.line_start BETWEEN e.line_start AND e.line_end AND r.kind = 'value'
   GROUP BY e.id, r.name HAVING COUNT(*) > 1
 ),

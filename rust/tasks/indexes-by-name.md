@@ -1,6 +1,6 @@
 # The indexes by name
 
-Whether an index of the schema is worth its place. Four of them are sorted by a name or a kind, so an update writes to them all over the file. `codemap_db/src/schema/indexes.sql` has them. Measured on 30 December 2026, nothing is changed yet: a change needs a new schema number.
+Whether an index of the schema is worth its place. Four of them are sorted by a name or a kind, so an update writes to them all over the file. `codemap_db/src/schema/indexes.sql` has them. Measured on 30 December 2026.
 
 **What each costs**, in vscode with 19,492 files and an index of 6.0 GB. "Pages" are those that differ after a switch to a branch with 150 other files, 65,500 in all.
 
@@ -30,7 +30,9 @@ Whether an index of the schema is worth its place. Four of them are sorted by a 
 | recipe `call-path`                          | 51 ms    | 611 ms     | `idx_calls_callee`          |
 | recipe `find-call-sites`                    | 43 ms    | 318 ms     | `idx_calls_callee`          |
 
-**No question needs `idx_symbols_kind`.** `call-path`, `exports-by-coverage`, `type-ancestors` and every update use it, as `EXPLAIN QUERY PLAN` says. But ten recipes that seemed slower without it weren't in 15 runs each.
+**`idx_symbols_kind` is gone,** with 16 others that no question and no update needs. Only `type-ancestors` and `type-descendants` were slower without it, because they went through all classes before they compared the name. Now they begin with the name, and take 0.3 ms instead of up to 196. A small index for namespaces took its place, because every update reads those. The index of n8n is 277 MB smaller, 5.7 %, and a full run of cal.com takes 4 % less CPU.
+
+**Two are kept that no query plan shows:** `idx_decorators_target` and `idx_test_suites_parent`. The foreign keys look into them for each symbol that is deleted.
 
 **Who else uses them:** the examples `SELECT … WHERE name = …` and `WHERE callee_name = …` in the rule for agents, `docs/architecture.md` and the pages about the schema. SQL that people write themselves isn't known.
 

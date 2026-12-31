@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::Question;
+use crate::tables::views;
 
 /// Lists everything that isn't certainly unused, too.
 const SWITCH: &str = "include_uncertain";
@@ -136,7 +137,7 @@ pub(crate) fn judged_rows(question: &Question, db: &Connection) -> rusqlite::Res
             "row_limit" => Value::Integer(-1),
             _ => value.clone(),
         });
-    Rows::read(db, question.sql, &all.collect::<Vec<_>>()).map(Some)
+    views::read(db, question.sql, &all.collect::<Vec<_>>(), None).map(Some)
 }
 
 fn column(rows: &Rows, name: &str) -> Option<usize> {

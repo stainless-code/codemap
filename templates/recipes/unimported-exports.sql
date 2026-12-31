@@ -135,10 +135,11 @@ reads(path, name, reader, place) AS (
     AND u.file_path NOT IN (SELECT path FROM ignored_files)
     AND NOT EXISTS (SELECT 1 FROM exports e WHERE e.file_path = p.path AND e.name = u.name)
   UNION
-  -- A test of pytest gets a fixture by the name of a parameter.
+  -- A test of pytest gets a fixture by the name of a parameter. The `+` keeps
+  -- SQLite from looking through the fixtures of all files for each file.
   SELECT s.file_path, s.name, 'import', NULL
   FROM other_languages f
-  CROSS JOIN calls c ON c.file_path = f.path AND c.provenance = 'fixture'
+  CROSS JOIN calls c ON c.file_path = f.path AND +c.provenance = 'fixture'
   CROSS JOIN symbols s ON s.id = c.callee_symbol_id
   WHERE f.path NOT IN (SELECT path FROM ignored_files)
   UNION

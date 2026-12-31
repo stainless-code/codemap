@@ -9,6 +9,7 @@ use codemap_text::js;
 use super::uncertain;
 use crate::changed::touches;
 use crate::findings::Findings;
+use crate::tables::views;
 use crate::{Prepared, Question};
 
 /// Lists that people take for complete.
@@ -142,7 +143,8 @@ impl Count<'_> {
         }
         let sql = js::trim(self.question.sql);
         let list = format!("({}\n)", sql.strip_suffix(';').unwrap_or(sql));
-        let read = |sql: &str| Rows::read(self.db, sql, &values).map_err(|error| error.to_string());
+        let read =
+            |sql: &str| views::read(self.db, sql, &values, None).map_err(|error| error.to_string());
         if let Some(files) = self.question.changed_files {
             let mut found = read(&format!("SELECT * FROM {list}"))?;
             let is_touched = touches(&found.columns, files);

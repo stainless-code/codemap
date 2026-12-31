@@ -205,14 +205,14 @@ shadowed AS MATERIALIZED (
     )
   UNION
   SELECT r.file_path
-  FROM "references" r
-  JOIN wanted w ON r.name = w.root
+  FROM wanted w
+  CROSS JOIN "references" r ON r.name = w.root
   WHERE r.unindexed_scope_local_id IS NOT NULL AND r.kind != 'member'
   UNION
   -- A lowercase JSX tag is an HTML element.
   SELECT r.file_path
-  FROM "references" r
-  JOIN wanted w ON r.name = w.symbol
+  FROM wanted w
+  CROSS JOIN "references" r ON r.name = w.symbol
   WHERE r.kind = 'jsx'
     AND w.is_path = 0
     AND substr(w.replacement, 1, 1) GLOB '[a-z]'

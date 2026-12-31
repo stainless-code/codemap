@@ -56,6 +56,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut db = codemap_db::open(Path::new(new))?;
     drop_indexes(&db)?;
     db.execute_batch(EMPTY)?;
+    // Those that only the Rust version has, for its indexes.
+    codemap_db::create_tables(&db)?;
 
     let modules = codemap_db::rebuild(&mut db, |db| -> Result<_, Box<dyn Error>> {
         let mut start = Instant::now();

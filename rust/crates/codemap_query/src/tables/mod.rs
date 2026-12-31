@@ -3,6 +3,7 @@
 
 mod hits;
 mod uncertain;
+pub(crate) mod views;
 
 use codemap_answers::{errors, sql};
 use codemap_db::rusqlite::{self, Connection};
