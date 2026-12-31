@@ -1,9 +1,13 @@
 //! Whether the index still says what the files say.
 
+use std::thread;
+
 use codemap_db::meta;
 use codemap_db::rusqlite::{self, Connection};
 use codemap_modules::{Fingerprint, ResolverInputs};
-use codemap_project::{Config, GitTree, git};
+use codemap_project::{
+    Config, GitTree, git, look_at_files_of_git, look_at_folders, look_at_settings_of_git,
+};
 use rustc_hash::FxHashSet;
 
 use crate::changes::{self, Changes, Look};
@@ -11,7 +15,10 @@ use crate::{fingerprint, now, parallel, settings};
 
 #[derive(Debug)]
 pub(crate) enum State {
-    Current,
+    Current {
+        /// `""` without one.
+        commit: String,
+    },
     /// An update is enough.
     Behind(Box<Snapshot>),
     /// It takes a new index: there is none, or it was made in another way.
@@ -94,7 +101,7 @@ pub(crate) fn inspect(
     if snapshot.is_behind(db, config)? || is_churn_behind && (needs_churn || has_new_commit) {
         Ok(State::Behind(Box::new(snapshot)))
     } else {
-        Ok(State::Current)
+        Ok(State::Current { commit: snapshot.commit })
     }
 }
 
@@ -136,12 +143,21 @@ pub(crate) fn look_with_tree(
     }
 
     let listed_at = now();
-    let (tree, seen) = if last_commit.is_empty() {
-        (None, Look::at(db, config)?)
-    } else {
-        let (tree, seen) = GitTree::read_beside(config, || Look::at(db, config));
-        (tree, seen?)
-    };
+    let (tree, seen) = noting_the_rules_of_git(config, || {
+        if last_commit.is_empty() {
+            (None, Look::at(db, config))
+        } else {
+            GitTree::read_beside(config, || Look::at(db, config))
+        }
+    });
+    let seen = seen?;
+    if codemap_disk::is_noting() {
+        match &tree {
+            Some(GitTree { closed: Some(closed), .. }) => look_at_folders(config, closed),
+            Some(_) => codemap_disk::doubt(),
+            None => look_at_folders(config, &[]),
+        }
+    }
     let without_git = if tree.is_none() { tracked_manifests(db)? } else { FxHashSet::default() };
     let (known_to_git, manifests) = match &tree {
         Some(tree) => (&tree.files, tree.manifests.clone()),
@@ -170,6 +186,23 @@ pub(crate) fn look_with_tree(
     let stored = Some(stored);
     let snapshot = Snapshot { listed_at, commit, inputs, fingerprint, stored, is_moved, changes };
     Ok((Ok(snapshot), tree))
+}
+
+/// Git looks at the disk by itself. If somebody notes what this look depends on,
+/// that belongs to it.
+fn noting_the_rules_of_git<T>(config: &Config, look: impl FnOnce() -> T) -> T {
+    if !codemap_disk::is_noting() {
+        return look();
+    }
+    let root = &config.root;
+    look_at_files_of_git(root);
+    let (seen, notes) = thread::scope(|scope| {
+        let settings = scope.spawn(|| codemap_disk::noting(|| look_at_settings_of_git(root)).1);
+        (look(), settings.join().expect("looking doesn't panic"))
+    });
+    codemap_disk::add(notes);
+    look_at_files_of_git(root);
+    seen
 }
 
 /// Without Git, those that it named last count.

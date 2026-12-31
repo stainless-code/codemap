@@ -710,7 +710,8 @@ export function createTables(db: CodemapDatabase) {
       id             INTEGER PRIMARY KEY,
       mode           TEXT NOT NULL CHECK (mode IN ('strict','renamed','loose')),
       token_length   INTEGER NOT NULL,
-      instance_count INTEGER NOT NULL
+      instance_count INTEGER NOT NULL,
+      is_imports     INTEGER NOT NULL DEFAULT 0
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS clone_instances (

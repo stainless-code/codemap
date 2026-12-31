@@ -1059,12 +1059,13 @@ The pass concatenates every cached stream into one integer array with a **separa
 
 Group ids and instance order are assigned deterministically — groups by `(token_length desc, instance_count desc, first instance)`, instances by `(file_path, token_start)` — so two runs over the same tree write byte-identical rows and goldens stay stable.
 
-| Column (`clone_groups`) | Type       | Description                                                                                         |
-| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------- |
-| id                      | INTEGER PK | Deterministic rank of the group in the detection pass, starting at 1.                               |
-| mode                    | TEXT       | Matching mode recorded on the group (`strict` today).                                               |
-| token_length            | INTEGER    | Length of the repeated run in code tokens (`>= clones.minTokens`; `/`, `f:*`, `hole` do not count). |
-| instance_count          | INTEGER    | Number of occurrences (files × positions) in the group.                                             |
+| Column (`clone_groups`) | Type       | Description                                                                                                                 |
+| ----------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| id                      | INTEGER PK | Deterministic rank of the group in the detection pass, starting at 1.                                                       |
+| mode                    | TEXT       | Matching mode recorded on the group (`strict` today).                                                                       |
+| token_length            | INTEGER    | Length of the repeated run in code tokens (`>= clones.minTokens`; `/`, `f:*`, `hole` do not count).                         |
+| instance_count          | INTEGER    | Number of occurrences (files × positions) in the group.                                                                     |
+| is_imports              | INTEGER    | 1 for a list of `import`, `export … from` and `require`. Only the Rust version sets it; the recipes leave these groups out. |
 
 | Column (`clone_instances`) | Type       | Description                                                                      |
 | -------------------------- | ---------- | -------------------------------------------------------------------------------- |

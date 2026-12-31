@@ -16,6 +16,9 @@ const TOOLS = join(CRATE, "src/tools/tools.json");
 const RESOURCES = join(CRATE, "tests/resources.json");
 const ARGUMENTS = join(CRATE, "tests/arguments.json");
 
+const STRIP_PREFIX =
+  ", `strip_prefix` (optional: for a report of a checkout elsewhere, such as CI, the folder that its paths start with; codemap finds it when only one fits, else the answer lists `possible_prefixes`).";
+
 const SCHEMAS = {
   query: handlers.queryArgsSchema,
   query_batch: handlers.queryBatchArgsSchema,
@@ -78,10 +81,31 @@ const [tools, resources, templates] = await ask(
   "resources/list",
   "resources/templates/list",
 );
+
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: { properties: Record<string, unknown> };
+}
+
+function withStripPrefix(tool: Tool): Tool {
+  if (tool.name !== "ingest_coverage") return tool;
+  const { description, inputSchema } = tool;
+  const properties = {
+    ...inputSchema.properties,
+    strip_prefix: { type: "string", minLength: 1 },
+  };
+  return {
+    ...tool,
+    description: description.replace(/\.$/, STRIP_PREFIX),
+    inputSchema: { ...inputSchema, properties },
+  };
+}
+
 const isRecipe = ({ uri }: { uri: string }) =>
   uri.startsWith("codemap://recipes/");
 const RESULT = [
-  [TOOLS, tools],
+  [TOOLS, { tools: (tools as { tools: Tool[] }).tools.map(withStripPrefix) }],
   [
     RESOURCES,
     {

@@ -1,6 +1,6 @@
 WITH
-params(min_tokens, path_prefix, row_limit, include_tests) AS (
-  SELECT ?, ?, ?, ?
+params(min_tokens, path_prefix, row_limit, include_tests, include_imports) AS (
+  SELECT ?, ?, ?, ?, ?
 ),
 -- With the tests left out, one place alone is no copy. A copy outside
 -- path_prefix still counts for a file inside it.
@@ -23,6 +23,7 @@ filtered AS (
   JOIN clone_instances i ON i.group_id = g.id
   CROSS JOIN params p
   WHERE g.token_length >= p.min_tokens
+    AND (p.include_imports OR NOT g.is_imports)
     AND (p.path_prefix = '' OR substr(i.file_path, 1, length(p.path_prefix)) = p.path_prefix)
     AND (p.include_tests OR i.file_path NOT IN (SELECT path FROM test_files))
     AND g.id IN (SELECT group_id FROM copied_groups)

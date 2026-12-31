@@ -1,16 +1,24 @@
+use std::iter;
+use std::ops::Range;
+
 use codemap_db::rusqlite::{self, Connection};
 use codemap_text::{count, js};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-use crate::MODE;
+use crate::{MODE, imports};
 
 /// So many tokens are read at once, because their texts take much more memory
 /// than their numbers.
 const AT_ONCE: u32 = 2_000_000;
 
 /// The end of a node.
-const END: &str = "/";
+pub(crate) const END: &str = "/";
+
+/// Whether a token only says where a part of the code starts or ends.
+pub(crate) fn is_marker(text: &str) -> bool {
+    text == END || text == "hole" || text.starts_with("f:")
+}
 
 /// The files of a project, and the tokens in them. Each text has a number.
 pub(crate) struct Code {
@@ -26,6 +34,38 @@ pub(crate) struct File {
     /// The place of its first token among those of all files.
     pub(crate) start: u32,
     pub(crate) end: u32,
+    /// The parts that are only a list of imports, from the start of the file.
+    imports: Vec<Range<u32>>,
+}
+
+/// Copies are looked for in each of them on its own. So none starts among the
+/// imports and goes on into the code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Section {
+    Code,
+    Imports,
+}
+
+impl File {
+    /// The parts of the file that belong to a section, among the tokens of all
+    /// files.
+    pub(crate) fn parts(&self, section: Section) -> Vec<Range<usize>> {
+        let place = |at: u32| (self.start + at) as usize;
+        match section {
+            Section::Imports => {
+                self.imports.iter().map(|list| place(list.start)..place(list.end)).collect()
+            }
+            Section::Code => {
+                let starts = iter::once(0).chain(self.imports.iter().map(|list| list.end));
+                let ends = self.imports.iter().map(|list| list.start);
+                starts
+                    .zip(ends.chain([self.end - self.start]))
+                    .map(|(start, end)| place(start)..place(end))
+                    .filter(|part| !part.is_empty())
+                    .collect()
+            }
+        }
+    }
 }
 
 impl Code {
@@ -43,6 +83,7 @@ impl Code {
                     content_hash: row.get(1)?,
                     start: 0,
                     end: row.get(2)?,
+                    imports: Vec::new(),
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -69,7 +110,8 @@ impl Code {
                 .map(|file| stored.query_row([&file.content_hash, MODE], |row| row.get(0)))
                 .collect::<Result<_, _>>()?;
             let read: Vec<OfFile> = lists.par_iter().map(|list| OfFile::read(list)).collect();
-            for file in read {
+            for (file, index) in read.into_iter().zip(first..) {
+                code.files[index].imports = file.imports;
                 let numbers: Vec<u32> =
                     file.texts.into_iter().map(|text| code.number(text)).collect();
                 tokens.extend(file.tokens.into_iter().map(|token| numbers[token as usize]));
@@ -84,7 +126,7 @@ impl Code {
         }
         let number = self.texts();
         self.numbers.insert(text.into(), number);
-        self.is_marker.push(text == END || text == "hole" || text.starts_with("f:"));
+        self.is_marker.push(is_marker(text));
         number
     }
 
@@ -122,6 +164,7 @@ impl Code {
 struct OfFile<'a> {
     texts: Vec<&'a str>,
     tokens: Vec<u32>,
+    imports: Vec<Range<u32>>,
 }
 
 impl<'a> OfFile<'a> {
@@ -135,7 +178,7 @@ impl<'a> OfFile<'a> {
                 count(texts.len() - 1)
             })
         });
-        let tokens = tokens.collect();
-        Self { texts, tokens }
+        let tokens: Vec<u32> = tokens.collect();
+        Self { imports: imports::lists(&texts, &tokens), texts, tokens }
     }
 }
