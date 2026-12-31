@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use codemap_db::SCHEMA_VERSION;
 use codemap_modules::{
-    Boundary, ChurnSettings, Fingerprint, GO, Language, Modules, PYTHON, Project, PythonModules,
-    RUST, ResolverInputs, Rule, Settings, Tsconfig,
+    Boundary, ChurnSettings, Fingerprint, GO, GoModules, Language, Modules, PYTHON, Project,
+    PythonModules, RUST, ResolverInputs, Rule, Settings, Tsconfig,
 };
 use codemap_project::config;
 use codemap_project::{Config, Previews};
@@ -67,6 +67,11 @@ pub fn python_manifests(config: &Config) -> Vec<String> {
 /// To ask where a full name of Python leads. Nothing without the setting.
 pub fn python_modules(config: &Config) -> Option<Arc<PythonModules>> {
     projects_of(config).python.map(|python| Arc::clone(&python.modules))
+}
+
+/// To ask where an import of Go leads. Nothing without the setting.
+pub fn go_modules(config: &Config) -> Option<Arc<GoModules>> {
+    projects_of(config).go.map(|go| Arc::clone(&go.modules))
 }
 
 /// `manifests` are those of the project if somebody has already looked.

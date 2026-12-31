@@ -2,6 +2,7 @@
 //! longer than most queries.
 
 mod env_files;
+mod go;
 mod hits;
 mod published;
 mod uncertain;

@@ -115,6 +115,10 @@ fn describe_doubt(name: &str, why: &str, place: &str) -> String {
         "in_public_package" => {
             format!("others can install the package that {place} builds, and use `{name}`")
         }
+        "called_by_other_code" => {
+            format!("code that isn't Go, or the linker, may call `{name}`{seen_at}")
+        }
+        "runs_when_loaded" => format!("`{name}` runs by itself when the program starts"),
         "called_by_test_tool" => {
             format!("the test tool finds things like `{name}` by their name{seen_at}")
         }
