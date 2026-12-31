@@ -3415,6 +3415,10 @@
         "by_name": {
           "type": "boolean"
         },
+        "as_type": {
+          "type": "boolean",
+          "description": "A use without a call that only names a type: `shop: Shop`."
+        },
         "not_followed": {
           "type": "boolean"
         },
@@ -3508,6 +3512,12 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "uses_as_type": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "How many of these only name a type."
         }
       },
       "required": [
