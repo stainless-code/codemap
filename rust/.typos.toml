@@ -15,3 +15,5 @@ FO = "FO"
 caf = "caf"
 # A name of Jest.
 xdescribe = "xdescribe"
+# A test framework of Java
+testng = "testng"

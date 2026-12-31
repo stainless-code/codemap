@@ -19,7 +19,10 @@
   },
   "unit": "functions",
   "answer": [
-    "src/main/java/org/apache/commons/lang3/AutoCloseables.java#AutoCloseables.closeQuietly",
+    [
+      "src/main/java/org/apache/commons/lang3/AutoCloseables.java#AutoCloseables.closeQuietly",
+      "src/main/java/org/apache/commons/lang3/AutoCloseables.java:106"
+    ],
     "src/main/java/org/apache/commons/lang3/AutoCloseables.java#AutoCloseables.closeQuietlySuppress",
     "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_closesResource",
     "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_iterable_closesAllResources",
@@ -32,5 +35,8 @@
     "src/test/java/org/apache/commons/lang3/AutoCloseablesTest.java#AutoCloseablesTest.testCloseQuietly_withNullConsumer_swallowsException"
   ],
   "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
-  "with_tests": true
+  "with_tests": true,
+  "changed": [
+    "2026-12-31: A call among the overloads of a method is no caller, because they count as one, and codemap says it in words. For `Type::method` without a call, codemap names the line, so the line counts, too."
+  ]
 }

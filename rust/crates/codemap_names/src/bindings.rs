@@ -42,7 +42,11 @@ pub(crate) fn rebuild(db: &Connection, index: &Index, texts: &mut Texts) -> rusq
             Some(name) => {
                 let mut reference = Reference::read(row, file, name)?;
                 reference.written = before.written_with(&reference, index, texts);
-                reference.bind(index)
+                reference.bind(index, texts)
+            }
+            // `a.b.Map`, or the type of a library.
+            None if index.java.has(file) => {
+                index.resolve_java(file, row.get(3)?, row.text(2)?, texts)
             }
             None => Binding::Unresolved,
         };
@@ -79,13 +83,21 @@ impl Reference {
         })
     }
 
-    fn bind<'a>(&self, index: &'a Index) -> Binding<'a> {
+    fn bind<'a>(&self, index: &'a Index, texts: &Texts) -> Binding<'a> {
         let Site { file, name, scope, .. } = self.site;
         if index.python.has(file) {
             return index.resolve_python(file, name, scope.unwrap_or_default());
         }
         if index.go.has(file) {
             return index.resolve_go(file, name, self.written);
+        }
+        if index.java.has(file) {
+            return index.resolve_java(
+                file,
+                scope.unwrap_or_default(),
+                texts.name_text(name),
+                texts,
+            );
         }
         let link = self.link_at.and_then(|(line, column)| index.links.at(file, line, column));
         index.resolve(Site { link, ..self.site })
@@ -166,7 +178,7 @@ pub(crate) fn update(
                 kind: row.optional_text(11)?,
                 is_external: row.get(12)?,
             };
-            let binding = reference.bind(index);
+            let binding = reference.bind(index, texts);
             let missed = index.missing();
             if !missed.is_empty() {
                 missing.extend(missed);
@@ -182,7 +194,7 @@ pub(crate) fn update(
         index.add(db, texts, &std::mem::take(&mut missing))?;
         let mut unanswered = Vec::new();
         for (reference, stored) in open {
-            let binding = reference.bind(index);
+            let binding = reference.bind(index, texts);
             let missed = index.missing();
             if !missed.is_empty() {
                 missing.extend(missed);

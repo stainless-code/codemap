@@ -8,6 +8,7 @@ mod rows;
 mod rust;
 mod worktrees;
 mod written;
+mod written_java;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -47,7 +48,7 @@ fn components() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("components.json")).unwrap()
 }
 
-/// Files at level 1 beside scripts with the same names, some with a mistake.
+/// Files of Java beside scripts with the same names, some with a mistake.
 fn java() -> BTreeMap<String, Vec<String>> {
     serde_json::from_str(include_str!("java.json")).unwrap()
 }

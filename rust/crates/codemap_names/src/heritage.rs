@@ -14,9 +14,9 @@ const HERITAGE: &str = "
            child_kind = 'class' AND relation = 'extends', base_simple_name, base_qualified_name,
            base_file_path, base_symbol_id, resolution_kind
     FROM type_heritage WHERE base_qualified_name IS NOT '(expression)'
-      AND child_file_path NOT IN (SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go'))
+      AND child_file_path NOT IN (SELECT path FROM other_language_files WHERE language NOT IN ('python', 'go', 'java'))
       -- In Go, nobody writes this down: see `implementers.rs`.
-      AND (relation = 'extends' OR child_kind = 'class')";
+      AND NOT (relation = 'implements' AND child_file_path GLOB '*.go')";
 
 const UPDATE: &str = "
     UPDATE type_heritage SET base_file_path = ?, base_symbol_id = ?, resolution_kind = ?
@@ -120,7 +120,7 @@ pub(crate) fn resolve(
         let mut missing = FxHashSet::default();
         let mut unanswered = Vec::new();
         for (id, clause) in clauses {
-            let base = Resolver { index }.base_of(&clause);
+            let base = Resolver { index, texts }.base_of(&clause);
             let missed = index.missing();
             if !missed.is_empty() {
                 missing.extend(missed);
@@ -181,6 +181,7 @@ enum Root<'a> {
 
 struct Resolver<'a> {
     index: &'a Index,
+    texts: &'a Texts,
 }
 
 impl Resolver<'_> {
@@ -190,6 +191,9 @@ impl Resolver<'_> {
         }
         if self.index.go.has(clause.file) {
             return self.go(clause);
+        }
+        if self.index.java.has(clause.file) {
+            return self.java(clause);
         }
         match &clause.qualified {
             Some((root, members)) => self.qualified(clause, *root, members),
@@ -237,6 +241,17 @@ impl Resolver<'_> {
     /// `struct { Base; *store.Store }`
     fn go(&self, clause: &Clause) -> Base {
         match self.index.resolve_go(clause.file, clause.base, clause.written) {
+            Binding::SameFile(symbol) => Base::same_file(clause.file, symbol.id),
+            Binding::Imported(Some(symbol)) => Base::imported(symbol.file, Some(symbol.id)),
+            _ if clause.qualified.is_some() => Base::unresolved_qualified(None),
+            _ => Base::unresolved(),
+        }
+    }
+
+    /// `extends Outer.Base`
+    fn java(&self, clause: &Clause) -> Base {
+        let written = self.texts.name_text(clause.written.unwrap_or(clause.base));
+        match self.index.resolve_java(clause.file, clause.scope, written, self.texts) {
             Binding::SameFile(symbol) => Base::same_file(clause.file, symbol.id),
             Binding::Imported(Some(symbol)) => Base::imported(symbol.file, Some(symbol.id)),
             _ if clause.qualified.is_some() => Base::unresolved_qualified(None),
