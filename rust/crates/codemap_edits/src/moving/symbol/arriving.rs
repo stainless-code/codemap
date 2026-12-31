@@ -600,8 +600,7 @@ fn check_jsx(
     // Comments about JSX go along to a new file.
     let comments = target.unwrap_or(code).comments_at_top();
     let new = Calls::of(&comments, &there);
-    let is_known = target.is_some() || options.mode.is_some() && there.mode.is_some();
-    if !is_known || own.is_like(&new) {
+    if own.is_like(&new) {
         return Ok(());
     }
     refuse(format!(
