@@ -146,8 +146,13 @@ export function questionsAbout(
   return [
     top("context"),
     top("context", "--compact", "--for", "fix a crash"),
+    top("changes"),
+    top("changes", "--json"),
     top("changes", "--base", "HEAD~5"),
     top("changes", "--base", "HEAD~5", "--json"),
+    top("affected"),
+    top("apply", "remove-export-keyword", "--dry-run", "--json"),
+    top("apply", "unused-imports", "--dry-run", "--json"),
     top("search", name()),
     top("file", file()),
     ...recipes,
