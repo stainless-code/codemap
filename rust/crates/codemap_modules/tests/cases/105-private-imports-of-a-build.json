@@ -1,0 +1,140 @@
+{
+  "files": {
+    "package.json": "{\"name\": \"nitro\", \"imports\": {\"#meta\": \"./dist/_meta.mjs\", \"#run/*\": \"./dist/runtime/internal/*.mjs\", \"#typed/*\": {\"types\": \"./dist/types/*.d.ts\", \"import\": \"./dist/esm/*.mjs\", \"require\": \"./dist/cjs/*.cjs\"}, \"#kept\": \"./dist/kept.mjs\", \"#own\": \"./src/own.ts\", \"#lib\": \"@scope/lib/dist/one.mjs\", \"#none\": \"./dist/none.mjs\", \"#two\": \"./dist/two.mjs\", \"#out/*\": \"./built/*.js\"}}",
+    "src/_meta.ts": "",
+    "src/runtime/internal/task.ts": "",
+    "src/runtime/internal/deep/hooks.ts": "",
+    "src/part.ts": "",
+    "src/own.ts": "",
+    "src/kept.ts": "",
+    "dist/kept.mjs": "",
+    "src/two.ts": "",
+    "src/two.tsx": "",
+    "src/lib/dist/one.ts": "",
+    "code/given.ts": "",
+    "tsconfig.json": "{\"compilerOptions\": {\"rootDir\": \"code\", \"outDir\": \"built\"}}",
+    "src/a.ts": "import \"#meta\";\nimport \"#run/task\";\nimport \"#run/deep/hooks\";\nimport type { T } from \"#run/task\";\nimport \"#typed/part\";\nimport \"#own\";\nimport \"#lib\";\nimport \"#none\";\nimport \"#two\";\nimport \"#kept\";\nimport \"#out/given\";\nimport \"#unknown\";\nexport * from \"#run/task\";\nimport(\"#meta\");\nconst x = require(\"#typed/part\");\n",
+    "inner/package.json": "{\"name\": \"inner\"}",
+    "inner/b.ts": "import \"#meta\";\n"
+  },
+  "given": {},
+  "meta": {
+    "resolution_coverage": {
+      "total": 14,
+      "resolved": 1,
+      "external": 0,
+      "not_indexed": 1,
+      "unresolved": 12,
+      "unresolved_ratio": 0.929,
+      "top_unresolved": [
+        {
+          "specifier": "#meta",
+          "count": 2
+        },
+        {
+          "specifier": "#run/task",
+          "count": 2
+        },
+        {
+          "specifier": "#typed/part",
+          "count": 2
+        },
+        {
+          "specifier": "#lib",
+          "count": 1
+        },
+        {
+          "specifier": "#none",
+          "count": 1
+        }
+      ],
+      "top_not_indexed": [
+        {
+          "specifier": "#kept",
+          "count": 1
+        }
+      ]
+    },
+    "import_folders": [
+      "dist",
+      "."
+    ],
+    "tsconfig_files": [
+      "tsconfig.json"
+    ],
+    "tracked_manifests": [],
+    "inputs": "f1e8cc2a1b1f7f829f8433c921bbd43870d7c769a4d2ae163ddb97003153be25"
+  },
+  "libraries": [],
+  "rows": {
+    "files": [
+      ["code/given.ts","ts",0],
+      ["inner/b.ts","ts",0],
+      ["inner/package.json","json",0],
+      ["package.json","json",0],
+      ["src/_meta.ts","ts",0],
+      ["src/a.ts","ts",0],
+      ["src/kept.ts","ts",0],
+      ["src/own.ts","ts",0],
+      ["src/part.ts","ts",0],
+      ["src/runtime/internal/deep/hooks.ts","ts",0],
+      ["src/runtime/internal/task.ts","ts",0],
+      ["src/two.ts","ts",0],
+      ["src/two.tsx","tsx",0],
+      ["tsconfig.json","json",0]
+    ],
+    "symbols": [
+      ["src/a.ts","x","const",0]
+    ],
+    "imports": [
+      [1,"inner/b.ts","#meta","import",0,null],
+      [2,"src/a.ts","#meta","import",0,null],
+      [3,"src/a.ts","#run/task","import",0,null],
+      [4,"src/a.ts","#run/deep/hooks","import",0,null],
+      [5,"src/a.ts","#run/task","import",1,null],
+      [6,"src/a.ts","#typed/part","import",0,null],
+      [7,"src/a.ts","#own","import",0,"src/own.ts"],
+      [8,"src/a.ts","#lib","import",0,null],
+      [9,"src/a.ts","#none","import",0,null],
+      [10,"src/a.ts","#two","import",0,null],
+      [11,"src/a.ts","#kept","import",0,"dist/kept.mjs"],
+      [12,"src/a.ts","#out/given","import",0,null],
+      [13,"src/a.ts","#unknown","import",0,null],
+      [14,"src/a.ts","#typed/part","require",0,null]
+    ],
+    "import_specifiers": [
+      ["inner/b.ts",1,"","","side-effect",0],
+      ["src/a.ts",2,"","","side-effect",0],
+      ["src/a.ts",3,"","","side-effect",0],
+      ["src/a.ts",4,"","","side-effect",0],
+      ["src/a.ts",5,"T","T","named",1],
+      ["src/a.ts",6,"","","side-effect",0],
+      ["src/a.ts",7,"","","side-effect",0],
+      ["src/a.ts",8,"","","side-effect",0],
+      ["src/a.ts",9,"","","side-effect",0],
+      ["src/a.ts",10,"","","side-effect",0],
+      ["src/a.ts",11,"","","side-effect",0],
+      ["src/a.ts",12,"","","side-effect",0],
+      ["src/a.ts",13,"","","side-effect",0]
+    ],
+    "exports": [
+      [1,"src/a.ts","*",1,0,"#run/task",null,null]
+    ],
+    "dynamic_imports": [
+      [1,"src/a.ts","literal","#meta",null]
+    ],
+    "dependencies": [
+      ["src/a.ts","src/own.ts","static"]
+    ],
+    "package_entries": [
+      ["inner/package.json","inner",0,"package",null,null],
+      ["package.json","nitro",0,"package",null,null]
+    ],
+    "declared_packages": [],
+    "package_mentions": [],
+    "module_cycles": [],
+    "re_export_chains": [
+      ["src/a.ts","*","src/a.ts","*",0,1]
+    ]
+  }
+}

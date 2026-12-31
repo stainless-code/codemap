@@ -155,13 +155,18 @@ impl GonePaths<'_> {
             return explained(named);
         }
         if specifier.starts_with('#') {
+            let resolver = &self.modules.resolver;
+            // The source behind a build is gone, not the build.
+            let own = resolver.packages().own_package_json(folder);
+            let sources = own.map(|package| resolver.sources().places_of(&package, specifier));
             if let Some(package) = self.private_imports(folder)
                 && let Some(imports) = &package.imports
             {
                 let targets = matching_targets(imports, specifier, &conditions);
                 if !targets.is_empty() {
                     let place = |target: &String| join(&package.folder, without_dot(target));
-                    return explained(targets.iter().map(place).collect());
+                    let named = targets.iter().map(place);
+                    return explained(named.chain(sources.unwrap_or_default()).collect());
                 }
             }
             return Candidates { is_explained: !aliased.is_empty(), paths: aliased };

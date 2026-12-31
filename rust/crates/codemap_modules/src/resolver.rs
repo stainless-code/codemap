@@ -228,6 +228,9 @@ impl Resolver {
         let found = found.or_else(|| self.find_in_project(&query, source));
         let found = match own_package {
             Some(package) => self.find_own(&query_with_conditions, source, &package, found),
+            None if source.starts_with('#') => {
+                self.find_private(&query_with_conditions, file, source, found)
+            }
             None => found,
         };
         found
@@ -322,12 +325,8 @@ impl Resolver {
         {
             return Some(linked.clone());
         }
-        let kind = query.kind.condition();
-        let with: Vec<&str> =
-            ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
-        let source_of = |conditions: &[&str]| self.sources.source_of(package, &subpath, conditions);
-        if let Some(path) = source_of(&with)
-            .or_else(|| source_of(&["node", kind]))
+        if let Some(path) = self
+            .source_behind(query, package, &subpath)
             // With a build, the conditions say which file it is.
             .or_else(|| match linked {
                 Some(_) => None,
@@ -339,6 +338,33 @@ impl Resolver {
         let types = std::iter::once("types".to_owned()).chain(query.conditions.iter().cloned());
         search(Query { conditions: types.collect(), only_declarations: true, ..query.clone() })
             .or(linked)
+    }
+
+    /// The `imports` of a package can lead into its build, too: `#lib/task` to
+    /// `./dist/task.mjs`.
+    fn find_private(
+        &self,
+        query: &Query,
+        file: &str,
+        source: &str,
+        found: Option<String>,
+    ) -> Option<String> {
+        let Some(package) = self.packages.own_package_json(folder_of(file)) else {
+            return found;
+        };
+        if found.as_ref().is_some_and(|found| !self.sources.is_built(&package, found)) {
+            return found;
+        }
+        let behind = self.source_behind(query, &package, source);
+        behind.map(|path| self.spell(path)).or(found)
+    }
+
+    fn source_behind(&self, query: &Query, package: &Manifest, subpath: &str) -> Option<String> {
+        let kind = query.kind.condition();
+        let with: Vec<&str> =
+            ["node", kind].into_iter().chain(query.conditions.iter().map(String::as_str)).collect();
+        let source_of = |conditions: &[&str]| self.sources.source_of(package, subpath, conditions);
+        source_of(&with).or_else(|| source_of(&["node", kind]))
     }
 
     fn find(&self, query: &Query, source: &str, has_tsconfig: bool) -> Answer {

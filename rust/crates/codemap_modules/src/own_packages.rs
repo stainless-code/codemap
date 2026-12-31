@@ -131,6 +131,11 @@ impl OwnPackages {
         })
     }
 
+    /// The same for code of the project.
+    pub(crate) fn own_package_json(&self, folder: &str) -> Option<Rc<Manifest>> {
+        self.nearest_package_json(folder).filter(|_| is_own_code(folder))
+    }
+
     /// Whether a package around the folder names this one, or is it.
     pub(crate) fn knows(&self, folder: &str, name: &str) -> bool {
         folders_up_from(folder).any(|folder| match self.manifest_in(folder) {

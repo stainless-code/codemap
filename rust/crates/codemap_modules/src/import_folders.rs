@@ -239,13 +239,17 @@ impl<'a> Finder<'a> {
             }
             return;
         }
-        let (places, sources) = self.places_of(file, importer, without_query(source));
+        let (places, mut sources) = self.places_of(file, importer, without_query(source));
         // Nothing goes before it.
         let is_settled = |place: &str| {
             is_indexed
                 && target.is_some_and(|target| importer.takes_first(place, target))
                 && !self.resolver.has_module_suffixes(file)
         };
+        // `#name` leads to the file that its line names, or to the source behind it.
+        if source.starts_with('#') && places.iter().any(|place| is_settled(place)) {
+            sources.clear();
+        }
         // A source of a package only counts if there is no second one.
         let open = places.into_iter().filter(|place| !is_settled(place)).chain(sources);
         for place in open {
@@ -289,7 +293,11 @@ impl<'a> Finder<'a> {
         places.extend(framework_names::places_of(self.resolver.packages(), file, source));
         let mut sources = Vec::new();
         if source.starts_with('#') {
-            places.extend(self.resolver.packages().private_import_places(folder, source));
+            let packages = self.resolver.packages();
+            places.extend(packages.private_import_places(folder, source));
+            if let Some(package) = packages.own_package_json(folder) {
+                sources = self.resolver.sources().places_of(&package, source);
+            }
         } else if is_package(source)
             && let Some(package) = self.resolver.packages().package_of_import(file, source)
         {
