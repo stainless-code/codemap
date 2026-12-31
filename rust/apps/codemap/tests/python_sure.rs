@@ -212,6 +212,14 @@ const CASES: &[Sure] = &[
         ("jobs", &["possibly named_in_text"]), ("indexes", &["possibly named_in_text"]), ("lost", &["no no_use_found"]),
         ("Fix", &["possibly named_in_text"]), ("maint/fixers/one.py", &["possibly named_in_text"]), ("maint/fixers/__init__.py", &["possibly named_in_text"]),
     ] },
+    Sure { what: "files for tools and for people", files: &[
+        (".semgrep/rule.py", "def shown(): pass\n"), ("contrib/hook.py", "def hook(): pass\n"), ("contrib/lost.py", "def lost(): pass\n"),
+        ("docs/use.md", "Copy `contrib/hook.py` into the folder.\n"), ("lib/_vendor/dirs/api.py", "def cache(): pass\n"),
+        ("lib/both.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from points import Point\nelse:\n    Point = object\ndef move(p: Point): pass\n"), ("main.py", "import lib.both, lib._vendor.dirs.api\nlib.both.move(1)\n"),
+    ], uses: &[
+        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
+        ("cache", &["unknown called_from_outside"]), ("Point", &["no only_in_own_file"]),
+    ] },
     Sure { what: "benchmarks that asv finds", files: &[
         ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
         ("perf/asv/speed.py", "class Suite:\n    def setup(self): pass\n    def time_it(self): pass\ndef track_size(): return 1\n"), ("perf/other.py", "def lost(): pass\nprint(1)\n"),

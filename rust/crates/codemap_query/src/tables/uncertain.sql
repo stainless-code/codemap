@@ -166,9 +166,26 @@ found(rank, file_path, name, used, why, seen_at) AS (
       WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
     )
   UNION ALL
-  -- People load an example themselves.
+  -- People load an example themselves, and tools what is in their own folder.
   SELECT 7, path, '*', 'possibly', 'called_from_outside', NULL
-  FROM module WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*'
+  FROM module
+  WHERE place GLOB '*/example/*' OR place GLOB '*/examples/*' OR place GLOB '*/.*/*'
+  UNION ALL
+  -- A copy of another package offers more than this project needs.
+  SELECT 5, m.path, e.name, 'unknown', 'called_from_outside', NULL
+  FROM module m CROSS JOIN exports e ON e.file_path = m.path AND e.kind <> 'internal'
+  WHERE m.place GLOB '*/_vendor/*' OR m.place GLOB '*/vendor/*' OR m.place GLOB '*/vendored/*'
+    OR m.place GLOB '*/_vendored/*' OR m.place GLOB '*/third_party/*'
+  UNION ALL
+  -- `Point = Any` where the import of `Point` isn't there. The uses lead to the import.
+  SELECT 5, s.file_path, s.name, 'possibly', 'only_in_own_file',
+    r.file_path || ':' || MIN(r.line_start)
+  FROM module m
+  CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('var', 'const')
+  CROSS JOIN import_specifiers p ON p.file_path = m.path AND p.local_name = s.name
+  CROSS JOIN "references" r ON r.file_path = m.path AND r.name = s.name AND r.is_write = 0
+    AND r.kind <> 'member' AND r.line_start NOT IN (p.line, s.line_start)
+  GROUP BY s.file_path, s.name
   UNION ALL
   -- A script that nobody imports, and that does something when it runs.
   SELECT 6, m.path, '*', 'possibly', 'does_something_itself', NULL

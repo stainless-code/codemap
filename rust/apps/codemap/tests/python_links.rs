@@ -646,7 +646,8 @@ fn what_is_left_out_is_said_in_every_form(root: &Path) {
         assert!(!answer.err.contains("left-out"), "{}", answer.err);
     }
     let all = codemap(root, &["query", "--json", "--summary", "--recipe", "unreached-files"]);
-    assert_eq!(all.out.trim_ascii_end(), r#"{"count":3}"#);
+    let expected = r#"{"count":1,"left_out":{"count":2,"why":{"named_in_text":2},"show_with":"include_uncertain=1"}}"#;
+    assert_eq!(all.out.trim_ascii_end(), expected);
     let params = json!({ "path_prefix": "app/" });
     let args = json!({ "recipe": "exported-functions-without-callers", "params": params });
     let blocks = ask_server(root, "query_recipe", &args);

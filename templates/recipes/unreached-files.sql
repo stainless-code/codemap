@@ -30,6 +30,10 @@ walk(path, used, why, seen_at) AS (
   UNION
   SELECT file_path, used, why, seen_at FROM uncertain_uses WHERE name = '*'
   UNION
+  -- A script of Python that the documentation tells people to run.
+  SELECT path, 'possibly', 'named_in_text', named_in || ':' || line_start
+  FROM file_mentions WHERE is_note = 1 AND path GLOB '*.py'
+  UNION
   SELECT l.to_path,
     iif(l.is_string = 1, 'possibly', w.used),
     iif(l.is_string = 1, 'named_in_text', w.why),
