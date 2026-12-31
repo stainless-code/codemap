@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 59;
+export const SCHEMA_VERSION = 62;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -866,7 +866,7 @@ framework_folders(framework, folder, stems, below) AS (
     ('gatsby', '', ' gatsby-browser gatsby-config gatsby-node gatsby-ssr ', 'top'),
     ('gatsby', 'src/api/', NULL, 'all'),
     ('gatsby', 'src/pages/', NULL, 'all'),
-    ('kit', 'src/', ' hooks instrumentation params service-worker ', 'top'),
+    ('kit', 'src/', ' env hooks instrumentation params service-worker ', 'top'),
     ('kit', 'src/params/', NULL, 'all'),
     ('kit', 'src/service-worker/', ' index ', 'top'),
     ('next', 'app/', ' template default loading error global-error not-found forbidden unauthorized sitemap robots manifest icon apple-icon opengraph-image twitter-image ', 'all'),

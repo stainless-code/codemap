@@ -156,7 +156,7 @@ An entry file is one that something loads without an import: in the places below
   | Qwik                   | `src/root`, `src/entry.*`, `src/routes/`                                                                                                            |
   | React Router, Remix    | `app/root`, `app/routes`, `app/routes/`, `app/entry.*`                                                                                              |
   | SolidStart             | `src/app`, `src/entry-client`, `src/entry-server`, `src/routes/`                                                                                    |
-  | SvelteKit              | `src/hooks.*`, `src/params/`, `src/service-worker`, `src/instrumentation.*`                                                                         |
+  | SvelteKit              | `src/env.*`, `src/hooks.*`, `src/params/`, `src/service-worker`, `src/instrumentation.*`                                                            |
   | TanStack Router, Start | `src/routes/`; with Start also `client`, `router`, `server`, `ssr` and `start` in `src/`, all of it also in `app/`                                  |
 
 - Functions of a host: `api/` next to a `vercel.json`, `functions/` next to a `wrangler.*`, `netlify/functions/`, `netlify/edge-functions/` and `supabase/functions/`.

@@ -490,5 +490,50 @@
         "is": ["one/parts/deep/a.tsx"]
       }
     ]
+  },
+  {
+    "name": "a comment of MDX that imports a type names its file",
+    "write": {
+      "package.json": "{\"name\": \"x\", \"main\": \"index.ts\"}",
+      "index.ts": "export const a = 1;\n",
+      "docs/api/page.mdx": "---\ntitle: A\n---\n\n{/* @import {Parts} from '../shared/Parts.js' */}\n\n{/* like ../shared/Old.js */}\n",
+      "docs/shared/Parts.ts": "export interface Parts { a: string }\n",
+      "docs/shared/Old.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["docs/shared/Old.ts"]
+      }
+    ]
+  },
+  {
+    "name": "SvelteKit loads the variables of the environment",
+    "write": {
+      "package.json": "{\"private\": true, \"workspaces\": [\"web\", \"api\"]}",
+      "web/package.json": "{\"name\": \"web\", \"private\": true, \"devDependencies\": {\"@sveltejs/kit\": \"^2.62.0\"}}",
+      "web/src/env.ts": "import { defineEnvVars } from \"@sveltejs/kit/env\";\nimport { host } from \"./host\";\nexport const variables = defineEnvVars({ HOST: host });\n",
+      "web/src/host.ts": "export const host = { public: true };\n",
+      "web/src/lost.ts": "export const a = 1;\n",
+      "web/src/hooks.server.ts": "export const handle = 1;\n",
+      "api/package.json": "{\"name\": \"api\", \"private\": true, \"main\": \"start.ts\"}",
+      "api/start.ts": "import \"./src/run\";\nconsole.log(1);\n",
+      "api/src/run.ts": "console.log(1);\n",
+      "api/src/env.ts": "export const a = 1;\n"
+    },
+    "asks": [
+      {
+        "recipe": "unreached-files",
+        "columns": ["file_path"],
+        "is": ["api/src/env.ts", "web/src/lost.ts"]
+      },
+      {
+        "recipe": "unimported-exports",
+        "params": "path_prefix=web/src/env.ts,include_uncertain=1",
+        "columns": ["name", "used", "why"],
+        "is": ["variables unknown called_from_outside"]
+      }
+    ]
   }
 ]
