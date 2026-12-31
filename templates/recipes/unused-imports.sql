@@ -111,6 +111,11 @@ ordered AS (
   SELECT * FROM marked
   ORDER BY import_id, line, specifier_column_start
 ),
+-- A file that mostly imports what it doesn't use is there to pass that on.
+passing AS MATERIALIZED (
+  SELECT file_path FROM marked WHERE is_python = 1
+  GROUP BY file_path HAVING SUM(is_unused) > 2 AND SUM(is_unused) * 2 > COUNT(*)
+),
 unused AS (
   SELECT import_id, json_group_array(local_name) AS unused_names
   FROM (
@@ -182,7 +187,7 @@ sure AS (
         WHERE a.file_path = judged.file_path AND a.name = '__all__' AND a.scope_local_id = 0
           AND json_valid(a.value)
       ) THEN 'passed_on'
-      WHEN linted IS NOT NULL THEN 'passed_on'
+      WHEN linted IS NOT NULL OR file_path IN (SELECT file_path FROM passing) THEN 'passed_on'
     END AS doubt,
     iif(is_python, NULL, loads) AS edit_loads
   FROM (

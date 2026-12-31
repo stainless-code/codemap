@@ -171,7 +171,10 @@ found(rank, file_path, name, used, why, seen_at) AS (
       SELECT path FROM temp.name_mentions WHERE is_note = 0 AND name IS NOT NULL AND name <> '*'
     )
     AND m.place NOT GLOB '*/conftest.py'
-    AND m.path NOT IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
+    AND NOT (
+      replace(m.path, rtrim(m.path, replace(m.path, '/', '')), '') GLOB '*test*'
+      AND m.path IN (SELECT s.file_path FROM tested t CROSS JOIN symbols s ON s.id = t.id)
+    )
     AND NOT EXISTS (
       SELECT 1 FROM symbols s CROSS JOIN used_at_home u ON u.id = s.id
       WHERE s.file_path = e.file_path AND s.name = e.name AND s.scope_local_id = 0
@@ -379,10 +382,10 @@ found(rank, file_path, name, used, why, seen_at) AS (
   CROSS JOIN decorators d ON d.file_path = m.path AND (d.name = 'fixture' OR d.name GLOB '*.fixture')
   CROSS JOIN symbols s ON s.id = d.target_symbol_id AND s.scope_local_id = 0
   UNION ALL
-  -- `folder = pytest.fixture(lambda tmp_path: tmp_path)`
+  -- `folder = pytest.fixture(lambda tmp_path: tmp_path)`, `np = pytest.importorskip("numpy")`
   SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', NULL
   FROM module m
-  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name IN ('pytest.fixture', 'fixture')
+  CROSS JOIN calls k ON k.file_path = m.path AND k.callee_name IN ('pytest.fixture', 'fixture', 'pytest.importorskip', 'importorskip')
   CROSS JOIN symbols s ON s.file_path = m.path AND s.line_start = k.line_start
     AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
   UNION ALL

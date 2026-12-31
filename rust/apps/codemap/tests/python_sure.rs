@@ -218,9 +218,10 @@ const CASES: &[Sure] = &[
     Sure { what: "names that another language or a notebook asks for", files: &[
         ("box/__init__.py", ""), ("box/_x.py", "_CODES = {}\ndef _gone(): pass\nclass Fare: pass\nclass Taxi: pass\n"), ("src/types.rs", "static CODES: Lazy = Lazy::new(\"box._x\", &[\"_CODES\"]);\n// \"_gone\"\n"),
         ("docs/model.py", "class Shown: pass\nclass Lost: pass\n"), ("docs/index.qmd", "```{python}\nfrom model import Shown\n```\n"), ("docs/use.py", "import model\n"),
-        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\n"),
+        ("test_all.py", "import pytest\nimport box._x\nplace = pytest.fixture(lambda tmp_path: tmp_path)\nnp = pytest.importorskip('numpy')\n"),
+        ("make/shown.py", "import unittest\nclass Basic(unittest.TestCase):\n    def test_a(self): pass\ndef helper(): pass\n"),
     ], uses: &[
-        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]),
+        ("_CODES", &["possibly named_in_text"]), ("_gone", UNUSED), ("Shown", &["possibly named_in_text"]), ("Lost", UNUSED), ("place", &["possibly called_by_test_tool"]), ("np", &["possibly called_by_test_tool"]), ("helper", UNREAD),
     ] },
     Sure { what: "two loaders in a folder, a config that names a class, and a class that takes over a name", files: &[
         ("app/codes/base.py", "def load(): pass\ndef lost(): pass\n"), ("app/codes/plain.py", "def load(): pass\n"), ("test_all.py", "from app.codes import base, plain\nfrom app import words\nimport tests.helpers\nwords.Locale()\n"),
@@ -491,6 +492,14 @@ fn an_import_can_be_there_for_what_it_does() {
         ("shapes_in.py", "class Map:\n    from json import dumps as shown\n"),
         ("{{app}}/web.py", "from json import dumps\n"),
         ("broken.py", "from json import dumps\ndef (:\n"),
+        (
+            "types_for_all.py",
+            "from typing import Any, Dict, List\nfrom json import dumps\nprint(dumps(1))\n",
+        ),
+        (
+            "closed2/__init__.py",
+            "__all__ = []\ntry:\n    if 1 > 0:\n        __all__ += ['dumps']\nexcept ValueError: pass\nif 1 > 0:\n    from json import dumps, loads\n",
+        ),
         ("test_loads.py", "def test_it():\n    \"\"\"It loads.\"\"\"\n    import registry\n"),
         ("tests/functional/odd.py", "from json import dumps\ndef test_a(): pass\n"),
         ("closed/__init__.py", "from json import dumps, loads\n__all__ = ['loads']\n"),
@@ -519,6 +528,7 @@ fn an_import_can_be_there_for_what_it_does() {
     let certain = [
         r#"app.py ["quiet"] no -"#,
         r#"closed/__init__.py ["dumps"] no -"#,
+        r#"closed2/__init__.py ["loads"] no -"#,
         r#"compat.py ["dumps"] no -"#,
         r#"conftest.py ["plain"] no -"#,
         r#"generic.py ["List"] no -"#,
@@ -536,12 +546,12 @@ fn an_import_can_be_there_for_what_it_does() {
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
     let left_out =
-        r#""count":8,"why":{"passed_on":3,"test_data":3,"runs_when_loaded":1,"syntax_error":1}"#;
+        r#""count":9,"why":{"passed_on":4,"test_data":3,"runs_when_loaded":1,"syntax_error":1}"#;
     assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 22);
-    assert_eq!(rows[17], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
+    assert_eq!(rows.len(), 24);
+    assert!(rows.contains(&r#"tests/fixtures/noqa.py ["quiet"] possibly -"#.to_owned()), "{rows:#?}");
 }
 
 #[test]
