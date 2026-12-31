@@ -402,7 +402,14 @@ function lostImports(
   });
 }
 
-const kinds = { moved: 0, refused: 0, names: 0, left: 0, notTheSame: 0 };
+const kinds = {
+  moved: 0,
+  refused: 0,
+  names: 0,
+  left: 0,
+  notTheSame: 0,
+  noWayBack: 0,
+};
 const times: number[] = [];
 let before = importsNow();
 for (let done = 0; done < Number(count); done++) {
@@ -488,8 +495,13 @@ for (let done = 0; done < Number(count); done++) {
   if (done % Number(indexEvery) === 0) checkIndex(what);
 
   const back = move(to, from);
-  if (!back.applied)
-    fault(`back: ${what}`, [JSON.stringify(back).slice(0, 500)]);
+  if (!back.applied) {
+    // The old place of a file that Git tracks although a rule ignores it.
+    if (back.error?.includes("Git ignores")) kinds.noWayBack++;
+    else fault(`back: ${what}`, [JSON.stringify(back).slice(0, 500)]);
+    git("reset", "-q", "--hard");
+    git("clean", "-fdq", "-e", ".codemap");
+  }
   if (outside() !== atFirst) {
     kinds.notTheSame++;
     const lostOnTheWay = lostImports(
