@@ -315,6 +315,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "codemap_crates"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_disk",
+ "codemap_rust",
+ "indexmap",
+ "rusqlite",
+ "rustc-hash 2.1.5",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "codemap_css"
 version = "0.0.0"
 dependencies = [
