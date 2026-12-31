@@ -57,18 +57,13 @@ struct Directives {
     replaced: Vec<Place>,
 }
 
-/// Whether a file has one of the names that decide where imports in Go lead.
-pub fn is_go_manifest(path: &str) -> bool {
-    matches!(name_of(path), "go.mod" | "go.work")
-}
-
 /// The part of a manifest that decides where imports lead, as a text to compare.
 pub(crate) fn what_counts(text: &str) -> String {
     format!("{:?}", directives_of(text))
 }
 
 impl GoModules {
-    /// `manifests` are all files that [`is_go_manifest`] takes.
+    /// `manifests` are all files that `codemap_text::is_go_manifest` takes.
     pub fn new(root: &Path, manifests: &[String]) -> Self {
         let root = crate::paths::real_path(root);
         let (mut modules, mut workspaces) = (Vec::new(), Vec::new());
@@ -289,7 +284,7 @@ mod tests {
         let manifests: Vec<String> = files
             .iter()
             .map(|(path, _)| (*path).to_owned())
-            .filter(|path| is_go_manifest(path))
+            .filter(|path| codemap_text::is_go_manifest(path))
             .collect();
         let modules = GoModules::new(folder.path(), &manifests);
         (folder, modules)

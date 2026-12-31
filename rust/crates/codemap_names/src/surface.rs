@@ -27,6 +27,9 @@ pub(crate) enum Names {
 pub(crate) struct FileChange {
     pub(crate) path: String,
     pub(crate) names: Names,
+    /// Names at the top of a file in Go. The other files of its package have them, too,
+    /// so nothing else here counts for them but `are_types_changed`.
+    pub(crate) of_package: Option<FxHashSet<String>>,
     /// Exports that come from somewhere else now, are new, or are gone.
     pub(crate) moved: FxHashSet<String>,
     /// Exports that weren't there before, or that led to no declaration.
@@ -67,6 +70,8 @@ struct Symbol {
     id: i64,
     name: String,
     kind: String,
+    /// The type of a method or a field that stands beside its type, as in Go.
+    beside: Option<String>,
     is_exported: bool,
     is_default_export: bool,
     scope: i64,
@@ -102,6 +107,8 @@ struct Declarations {
     symbols: Vec<Symbol>,
     scopes: Vec<Scope>,
     bases: Vec<Base>,
+    /// Of a file in Go. Nothing for the other languages.
+    package: Option<String>,
 }
 
 /// All of a declaration that others can see, without its lines.
@@ -151,7 +158,7 @@ struct Surface {
 const SYMBOLS: &str = "
     SELECT id, name, kind, signature, is_exported, is_default_export, scope_local_id,
            class_scope_id, body_line_count, IIF(kind = 'enum', members, value), value_type,
-           name_column_end - name_column_start
+           name_column_end - name_column_start, parent_name, return_type
     FROM symbols WHERE file_path = ? ORDER BY id";
 const SCOPES: &str = "
     SELECT local_id, parent_local_id, kind, owner_symbol_name
@@ -171,6 +178,7 @@ impl Symbol {
         Self {
             id,
             name: name.to_owned(),
+            beside: None,
             is_exported,
             is_default_export,
             scope,
@@ -193,21 +201,24 @@ impl Symbol {
 
 impl Declarations {
     fn stored(db: &Connection, path: &str) -> rusqlite::Result<Self> {
+        let is_go = is_go(path);
         let symbols = db
             .prepare_cached(SYMBOLS)?
             .query_map([path], |row| {
                 let texts = [row.text(1)?, row.text(2)?, row.text(3)?];
                 let numbers = [row.get(6)?, row.get(11)?];
+                let value_type = row.get(10)?;
                 Ok(Symbol {
+                    beside: if is_go { row.get(12)? } else { None },
                     class_scope: row.get(7)?,
                     has_body: row.get::<_, Option<i64>>(8)?.is_some(),
                     value: row.get(9)?,
-                    value_type: row.get(10)?,
+                    value_type: if is_go { row.get(13)? } else { None }.or(value_type),
                     ..Symbol::new(row.get(0)?, texts, [row.get(4)?, row.get(5)?], numbers)
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let scopes = db
+        let scopes: Vec<Scope> = db
             .prepare_cached(SCOPES)?
             .query_map([path], |row| {
                 Ok(Scope {
@@ -231,11 +242,12 @@ impl Declarations {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        Ok(Self { symbols, scopes, bases })
+        Ok(Self { package: package_of(path, &scopes), symbols, scopes, bases })
     }
 
     /// Of rows that aren't stored yet.
-    fn new(rows: &Rows) -> Self {
+    fn new(path: &str, rows: &Rows) -> Self {
+        let is_go = is_go(path);
         let symbols = rows
             .read(
                 Table::Symbols,
@@ -253,6 +265,8 @@ impl Declarations {
                     "name_column_start",
                     "name_column_end",
                     "members",
+                    "parent_name",
+                    "return_type",
                 ],
             )
             .map(|row| {
@@ -265,7 +279,8 @@ impl Declarations {
                     class_scope: row[6].number(),
                     has_body: row[7].number().is_some(),
                     value: value.map(str::to_owned),
-                    value_type: text(9).map(str::to_owned),
+                    beside: text(13).filter(|_| is_go).map(str::to_owned),
+                    value_type: text(14).filter(|_| is_go).or(text(9)).map(str::to_owned),
                     ..Symbol::new(0, texts, flags, [number(5), number(11) - number(10)])
                 }
             })
@@ -302,7 +317,7 @@ impl Declarations {
                 qualified_name: qualified_name.text().map(str::to_owned),
             })
             .collect();
-        Self { symbols, scopes, bases }
+        Self { package: package_of(path, &scopes), symbols, scopes, bases }
     }
 
     /// Those at the top that are only types.
@@ -378,11 +393,15 @@ impl Surface {
                 Some(scope) if !symbol.is_container() => scope,
                 _ => symbol.scope,
             };
-            let Some((place, top)) = places.find(scope, &symbol.name) else { continue };
+            let beside = symbol.beside.as_ref().filter(|_| scope == 0);
+            let beside = beside.map(|parent| (format!("/{parent}"), parent.clone()));
+            let found =
+                places.find(scope, &symbol.name).map(|(place, top)| (place.to_owned(), top));
+            let Some((place, top)) = beside.or(found) else { continue };
             // `box[KEY]()` and `box[Key.Open]()` go by it.
             let is_constant = matches!(&*symbol.kind, "const" | "enum") && symbol.is_exported;
             let shape = Shape::Symbol {
-                place: place.to_owned(),
+                place: place.clone(),
                 name: symbol.name.clone(),
                 kind: symbol.kind.clone(),
                 flags: [
@@ -400,7 +419,7 @@ impl Surface {
             let group = surface.group(&top, places.is_ambient);
             group.shapes.push(shape.clone());
             group.is_namespace |= symbol.kind == "namespace";
-            let key = (place.to_owned(), symbol.name.clone());
+            let key = (place, symbol.name.clone());
             let declared = surface.declared.entry(key).or_insert_with(|| Declared {
                 top,
                 shapes: Vec::new(),
@@ -408,10 +427,12 @@ impl Surface {
             });
             declared.shapes.push(shape);
             declared.members.push(index);
-            if let Some(value_type) = &symbol.value_type
-                && let Ok(value_type) = serde_json::from_str(value_type)
-            {
-                add_names_in(&value_type, &mut surface.mentioned);
+            if let Some(value_type) = &symbol.value_type {
+                if declarations.package.is_some() {
+                    surface.mentioned.extend(names_in_go(value_type));
+                } else if let Ok(value_type) = serde_json::from_str(value_type) {
+                    add_names_in(&value_type, &mut surface.mentioned);
+                }
             }
             if symbol.is_exported || symbol.is_default_export {
                 surface.exported.insert(symbol.name.clone());
@@ -428,6 +449,9 @@ impl Surface {
             surface.group(&top, places.is_ambient).shapes.push(shape);
             let written = base.qualified_name.as_ref().unwrap_or(&base.simple_name);
             surface.mentioned.insert(first_part(written).to_owned());
+            if declarations.package.is_some() {
+                surface.mentioned.extend(names_in_go(written));
+            }
         }
         surface
     }
@@ -437,6 +461,26 @@ impl Surface {
             .entry(top.to_owned())
             .or_insert_with(|| Group { shapes: Vec::new(), is_namespace: is_ambient })
     }
+}
+
+fn is_go(path: &str) -> bool {
+    path.ends_with(".go")
+}
+
+fn package_of(path: &str, scopes: &[Scope]) -> Option<String> {
+    is_go(path).then(|| {
+        let file = scopes.iter().find(|scope| scope.id == 0);
+        file.and_then(|scope| scope.owner.clone()).unwrap_or_default()
+    })
+}
+
+/// All that can be a name of the package, or one of another: `store.Store`.
+fn names_in_go(text: &str) -> impl Iterator<Item = String> {
+    let words = text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.')));
+    words.filter(|word| !word.is_empty()).map(|word| {
+        let end = word.match_indices('.').nth(1).map_or(word.len(), |(dot, _)| dot);
+        word[..end].to_owned()
+    })
 }
 
 fn first_part(name: &str) -> &str {
@@ -539,7 +583,7 @@ impl Replacement {
     /// `next` has the rows that come in place of those in the index.
     pub(crate) fn plan(db: &Connection, path: &str, next: &Rows) -> rusqlite::Result<Self> {
         let stored = Declarations::stored(db, path)?;
-        let next = Declarations::new(next);
+        let next = Declarations::new(path, next);
         let before = Before {
             path: path.to_owned(),
             surface: Surface::of(&stored),
@@ -548,8 +592,10 @@ impl Replacement {
         };
         let after = Surface::of(&next);
         let old = &before.surface;
+        let in_same_package = stored.package == next.package;
+        let is_same = |a: &Group, b: &Group| in_same_package && a.shapes == b.shapes;
         let changed_groups: FxHashSet<String> =
-            changed_keys(&old.groups, &after.groups, |a, b| a.shapes == b.shapes).collect();
+            changed_keys(&old.groups, &after.groups, is_same).collect();
         let is_namespace = |top: &str| {
             [old, &after]
                 .iter()
@@ -637,6 +683,7 @@ impl Replacement {
             || is_namespace_default && !self.changed_groups.is_empty();
         Ok(FileChange {
             path: self.before.path.clone(),
+            of_package: is_go(&self.before.path).then(|| self.changed_groups.clone()),
             names: if is_seen_everywhere { Names::All } else { Names::These(names) },
             moved,
             new,
