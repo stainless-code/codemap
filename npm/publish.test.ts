@@ -92,7 +92,9 @@ describe.skipIf(process.platform === "win32")("publishing", () => {
     isSlow = true;
     const one = release();
     await publish(one);
-    expect(order).toEqual([...PLATFORMS, PACKAGE]);
+    // Side by side, so any of them can be the first one.
+    expect(order.slice(0, -1).toSorted()).toEqual(PLATFORMS.toSorted());
+    expect(order.at(-1)).toBe(PACKAGE);
     expect(one.said.join("\n")).toContain("waiting for npm: ");
     expect([...published.values()].map(({ tag }) => tag)).toEqual([
       "next",
@@ -119,7 +121,7 @@ describe.skipIf(process.platform === "win32")("publishing", () => {
     const one = publish({ ...release(), longestMs: 0 });
     expect(one).rejects.toThrow("npm still doesn't serve");
     await one.catch(() => {});
-    expect(order).toEqual(PLATFORMS);
+    expect(order.toSorted()).toEqual(PLATFORMS.toSorted());
   });
 
   test("a platform is missing, or has another version", () => {
