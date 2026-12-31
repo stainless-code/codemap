@@ -135,6 +135,40 @@ fn an_import_that_only_the_template_uses_is_used() {
     );
 }
 
+/// `a` was in the list of unused exports, as if that were certain.
+#[test]
+fn a_component_behind_a_namespace_is_used() {
+    let folder = shop();
+    let root = folder.path();
+    let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
+    write("form.ts", "export const Item = {};\nexport const Row = {};\n");
+    write(
+        "Page.vue",
+        "<script setup>\nimport * as Form from './form'\n</script>\n<template><Form.Item>1</Form.Item></template>\n",
+    );
+    let answer = codemap(root, &["query", "--recipe", "unimported-exports"]);
+    assert!(answer.contains("'Row'") && !answer.contains("'Item'"), "{answer}");
+    codemap(root, &["rename", "Item", "Field", "--yes"]);
+    let page = fs::read_to_string(root.join("Page.vue")).unwrap();
+    assert!(page.contains("<Form.Field>1</Form.Field>"), "{page}");
+}
+
+/// Plugins find components by their folder, so what only such a one imports is in use.
+#[test]
+fn a_component_that_nobody_imports_starts_a_chain() {
+    let folder = shop();
+    let root = folder.path();
+    let write = |file: &str, text: &str| fs::write(root.join(file), text).unwrap();
+    write("card.ts", "export const card = 1;\n");
+    write("lost.ts", "export const lost = 1;\n");
+    write(
+        "Card.vue",
+        "<script setup>\nimport { card } from './card'\n</script>\n<template>{{ card }}</template>\n",
+    );
+    let answer = codemap(root, &["query", "--recipe", "unreached-files"]);
+    assert!(answer.contains("lost.ts") && !answer.contains("card.ts"), "{answer}");
+}
+
 /// Its name is that of its file.
 #[test]
 fn a_component_is_not_renamed() {
