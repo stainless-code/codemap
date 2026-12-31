@@ -686,7 +686,7 @@ pub(super) fn name_between(
 /// `export ` in front of these declarations.
 pub(super) fn add_keyword(code: &Code, statements: &[usize], edits: &mut Edits) {
     for at in statements {
-        edits.insert(keyword_place(code, code.statements[*at]), "export ");
+        edits.insert_once(keyword_place(code, code.statements[*at]), "export ");
     }
 }
 

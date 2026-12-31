@@ -377,6 +377,18 @@ fn a_new_import_can_replace_one_with_a_comment() {
 }
 
 #[test]
+fn a_statement_with_two_names_gets_one_export() {
+    let files = [(
+        "src/a.ts",
+        "const { a, b } = { a: 1, b: 2 };\nexport const sum = () => a + b;\nexport const more = () => a - b;\n",
+    )];
+    let done = moved(&files, "src/a.ts#sum", "src/new.ts");
+    assert!(done.read("src/a.ts").starts_with("export const { a, b } ="));
+    let done = moved(&files, "src/a.ts#a,b", "src/new.ts");
+    assert_eq!(done.read("src/new.ts"), "export const { a, b } = { a: 1, b: 2 };\n");
+}
+
+#[test]
 fn react_without_an_import_is_the_same_one() {
     let react = "declare namespace React { type Node = string; const version: string; }\nexport = React;\nexport as namespace React;\n";
     let files = [

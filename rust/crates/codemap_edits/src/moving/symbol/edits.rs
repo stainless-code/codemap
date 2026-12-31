@@ -22,6 +22,13 @@ impl Edits {
         self.replace(at..at, text);
     }
 
+    /// Two names of one statement need the same text in front of it.
+    pub(super) fn insert_once(&mut self, at: usize, text: &str) {
+        if !self.0.iter().any(|claim| claim.place == (at..at) && claim.after == text) {
+            self.insert(at, text);
+        }
+    }
+
     pub(super) fn remove(&mut self, place: Range<usize>) {
         self.replace(place, "");
     }
