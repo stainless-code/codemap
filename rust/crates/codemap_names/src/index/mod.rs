@@ -119,6 +119,9 @@ impl Index {
         texts: &mut Texts,
         files: &FxHashSet<File>,
     ) -> rusqlite::Result<()> {
+        if self.loaded.is_whole {
+            return Ok(());
+        }
         let new: Vec<File> = {
             let mut loaded = self.loaded.files.borrow_mut();
             files.iter().copied().filter(|&file| loaded.insert(file)).collect()
@@ -128,5 +131,22 @@ impl Index {
         }
         let chosen = Chosen::only(new.iter().map(|&file| texts.path(file)));
         self.read(db, texts, &chosen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An update of many files loads all of them, and then asks for its own.
+    #[test]
+    fn a_whole_index_reads_no_file_again() -> rusqlite::Result<()> {
+        let db = Connection::open_in_memory()?;
+        codemap_db::create_tables(&db)?;
+        let mut texts = Texts::new();
+        let mut index = Index::load(&db, &mut texts)?;
+        db.execute_batch("DROP TABLE symbols")?;
+        let file = texts.file("a.ts");
+        index.add(&db, &mut texts, &FxHashSet::from_iter([file]))
     }
 }

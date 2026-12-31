@@ -20,15 +20,15 @@ An import comes out as `undefined`, or a file can't be moved without ten others.
 codemap query --recipe circular-imports
 ```
 
-In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, 15 files of `packages/element` are in one group. These are three of the rows, with two of the columns:
+In [excalidraw](https://github.com/excalidraw/excalidraw) at commit `c2afe49`, 15 files of `packages/element` are in one group. These are three of the rows, with three of the columns:
 
-| `file_path` | `path` |
-| --- | --- |
-| `packages/element/src/binding.ts` | `binding.ts -> collision.ts -> binding.ts` |
-| `packages/element/src/stickyNote.ts` | `stickyNote.ts -> textElement.ts -> stickyNote.ts` |
-| `packages/element/src/viewport.ts` | `viewport.ts -> bounds.ts -> frame.ts -> selection.ts -> viewport.ts` |
+| `file_path` | `line_start` | `path` |
+| --- | --- | --- |
+| `packages/element/src/binding.ts` | 34 | `binding.ts -> collision.ts -> binding.ts` |
+| `packages/element/src/stickyNote.ts` | 26 | `stickyNote.ts -> textElement.ts -> stickyNote.ts` |
+| `packages/element/src/viewport.ts` | 8 | `viewport.ts -> bounds.ts -> frame.ts -> selection.ts -> viewport.ts` |
 
-There is one row for each file, and `path` is the shortest way from it back to itself. An arrow means "imports". The folders are left out here.
+There is one row for each file, and `path` is the shortest way from it back to itself. An arrow means "imports", and `line_start` is the line of the first one. The folders are left out here.
 
 - **`cycle_id`** is the same for files that reach each other. A large group holds many cycles, so it seldom goes away with one cut.
 - **`kind`** is `static` when the files load each other. It is `lazy` when the way needs an `import()`, which runs later.

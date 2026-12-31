@@ -57,3 +57,21 @@ WHERE p.is_open = 1
     WHERE length(o.folder) > length(p.folder)
       AND substr(f.path, 1, length(o.folder)) = o.folder
   );
+
+-- One that names no entry, because another tool builds it: Angular, Bazel. Then these
+-- files are the likely ones, and what they pass on has a reason of its own.
+INSERT OR IGNORE INTO temp.uncertain_uses
+SELECT e.file_path, e.name, 'possibly', 'called_from_outside', p.declared_in
+FROM (
+  SELECT rtrim(declared_in, replace(declared_in, '/', '')) AS folder, declared_in
+  FROM package_entries
+  GROUP BY declared_in
+  HAVING COUNT(*) = 1 AND MAX(is_private) = 0
+) p
+CROSS JOIN (SELECT '' AS dir UNION ALL SELECT 'src/') d
+CROSS JOIN (
+  SELECT 'index' AS name UNION ALL SELECT 'main' UNION ALL SELECT 'mod'
+  UNION ALL SELECT 'public-api' UNION ALL SELECT 'public_api'
+) n
+CROSS JOIN (SELECT '.ts' AS ending UNION ALL SELECT '.tsx' UNION ALL SELECT '.js' UNION ALL SELECT '.mjs') x
+CROSS JOIN exports e ON e.file_path = p.folder || d.dir || n.name || x.ending;

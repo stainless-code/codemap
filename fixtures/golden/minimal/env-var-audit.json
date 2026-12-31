@@ -2,11 +2,17 @@
   {
     "env_var": "CODEMAP_FIXTURE_API_KEY",
     "uses": 1,
-    "files": 1
+    "files": 1,
+    "read_from": "process",
+    "first_use": "src/env.ts:2",
+    "declared_at": null
   },
   {
     "env_var": "NODE_ENV",
     "uses": 1,
-    "files": 1
+    "files": 1,
+    "read_from": "process",
+    "first_use": "src/env.ts:3",
+    "declared_at": null
   }
 ]
