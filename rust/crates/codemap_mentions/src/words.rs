@@ -122,7 +122,7 @@ fn add_modules(db: &Connection, meanings: &mut Meanings) -> rusqlite::Result<()>
 }
 
 /// `ParentApp` and `page_size`, but not `remove`, `Name` or `DEBUG`.
-fn is_distinctive(name: &str) -> bool {
+pub(crate) fn is_distinctive(name: &str) -> bool {
     let inner = name.trim_matches('_');
     let has_upper_inside = inner.chars().skip(1).any(char::is_uppercase);
     inner.contains('_') || has_upper_inside && inner.contains(char::is_lowercase)

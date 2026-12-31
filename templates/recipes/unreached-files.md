@@ -34,9 +34,10 @@ A file is reached when a chain of imports or names leads to it from a file that 
 
 - **`file_path`** and **`line_count`** say which file, and how much code it holds.
 - **`used`**, **`why`** and **`seen_at`** say how sure that is, with the words that [`unimported-exports`](unimported-exports.md) explains. Only files with `used` = `no` are listed, unless you pass `include_uncertain=1`, and the answer says how many others there are. The others are:
-  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`.
+  - **`named_in_text`:** code has the path in a string, and nobody can tell what it does with it, such as `editFile("src/a.ts")`. Also the end of a path, as in `resolve(appDir, "plugins/router")`, and a name such as `"entry.async"` or `"dev-only"` in code that puts paths together. In another package, a file counts only if the name stands in the `join` or `resolve` itself.
   - **`import_leads_nowhere`:** an import that nobody could follow has this path at its end.
   - **`loaded_by_computed_name`:** code loads a path that is only known when it runs, as in `import(path)`, and it, or a file that it imports, looks for this file name: `name === "contract.ts"`, `".route.ts"` or `"**/*.route.ts"`. Files with an ordinary name such as `index.ts` or `types.ts` count only in a folder that the same code names.
+  - **`looks_like_config`:** the file is beside a `package.json` and only gives away one object, as in `export default defineConfig({ … })`. Tools look there for their config, each for its own name.
   - **`test_data`:** the file is in a folder such as `fixtures`, `testdata` or `__mock__`, which tests read as files.
   - **`loaded_by_computed_name`** and **`called_from_outside`:** files of Python that code loads by a name that it puts together, such as `import_module(f"plugins.{name}")`, and modules that others can import from an installed package.
   - What only these files load.
