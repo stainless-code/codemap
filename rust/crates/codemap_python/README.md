@@ -136,16 +136,18 @@ In mixed projects, without Python and with it, one run each:
 
 A proposal, as of 31 December 2026. Python is behind the setting `python`. This is what [the bar for a language](../../../docs/plans/rust.md#when-a-language-is-done) asks, and what is there.
 
-| The bar                                    | Measured                                                                                                                         | Holds             |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `impact`: 98 % right                       | A judge who didn't build it compared 336 uses: none was missing without a word. 100 new names are next                           | So far            |
-| `affected`: no test missing without a word | 1,519 of 1,519 tests                                                                                                             | Yes               |
-| Lists of unused code: 95 % right           | 10 projects that no rule was made for: 673 of 673 unused imports, but only 303 of 361 other rows. The causes of all 58 are fixed | **Not yet shown** |
-| How much the lists miss                    | Of the names that are written nowhere else, `unimported-exports` showed 189 and kept back about 250 as `possibly` or `unknown`   | Known             |
-| An update is a new index                   | 282 random steps with written types in six projects, and 608 before, half of them updates: no difference                         | Yes               |
-| It costs nothing where it isn't used       | See above                                                                                                                        | Yes               |
+| The bar                                    | Measured                                                                                                                                                                                                                        | Holds  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `impact`: 98 % right                       | A judge who didn't build it compared 336 uses: none was missing without a word. 100 new names are next                                                                                                                          | So far |
+| `affected`: no test missing without a word | 1,519 of 1,519 tests                                                                                                                                                                                                            | Yes    |
+| Lists of unused code: 95 % right           | Somebody else read them in 10 projects that no rule was made for: 305 of 313 rows of `unimported-exports`, 165 of 166 of `exported-functions-without-callers` and 228 of 228 unused imports. `unreached-files` had no row there | Yes    |
+| How much the lists miss                    | Of the names that are written nowhere else, `unimported-exports` showed 189 and kept back about 250 as `possibly` or `unknown`                                                                                                  | Known  |
+| An update is a new index                   | 282 random steps with written types in six projects, and 608 before, half of them updates: no difference                                                                                                                        | Yes    |
+| It costs nothing where it isn't used       | See above                                                                                                                                                                                                                       | Yes    |
 
-**What doesn't hold yet.** The lists were 84 % right in the last round. Whether the fixes are enough, only ten new projects can say.
+**How the lists got there.** The first round, in ten other projects, found 62 of 361 rows wrong, from four causes. In the same projects it is 7 of 306 now: one project loads its modules from code that stands in long texts. The 9 wrong rows of the second round had three causes, and those are fixed too: a `setup.py` inside its own package, a name such as `wrapper` in a config that counted as the `app` that a server runs, and a fixture with a second name.
+
+**What isn't shown yet.** The 100 names for `impact`. `unreached-files` has given only three rows in the twenty projects, all right, so its number says little.
 
 **What would change for people:**
 
@@ -155,7 +157,7 @@ A proposal, as of 31 December 2026. Python is behind the setting `python`. This 
 
 ## What is next
 
-1. The outside judge's 100 names for `impact`, and ten new projects for the lists.
+1. The outside judge's 100 names for `impact`.
 2. **What the lists hide.** The largest groups: 81 names in scripts that nobody imports, and 77 whose module a text names, 58 of them by one line in the settings of mypy. They are `possibly`, which is true, only less useful. A script can be read by a tool that asks for a name, so a rule for them has to be compared with new projects first. A module that is handed on (`setattr(server, …)`) hides everything in it, too.
 3. **`changes`, `apply` and the migrations** don't read Python yet, and say so.
 

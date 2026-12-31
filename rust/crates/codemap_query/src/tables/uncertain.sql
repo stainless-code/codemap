@@ -400,12 +400,12 @@ found(rank, file_path, name, used, why, seen_at) AS (
     AND k.line_start BETWEEN s.line_start AND s.line_end
   GROUP BY s.file_path, s.name
   UNION ALL
-  -- `database = factories.postgresql_proc()`, and a test that takes `database`
+  -- `database = factories.postgresql_proc()` or `database = shared_database`, and a test
+  -- that takes `database`
   SELECT 3, s.file_path, s.name, 'possibly', 'called_by_test_tool', p.file_path || ':' || MIN(p.line_start)
   FROM module m
   CROSS JOIN test_files t ON t.path = m.path
   CROSS JOIN symbols s ON s.file_path = m.path AND s.scope_local_id = 0 AND s.kind IN ('const', 'var')
-  CROSS JOIN calls k ON k.file_path = m.path AND k.line_start = s.line_start
   CROSS JOIN function_params p ON p.file_path = m.path AND p.name = s.name
   GROUP BY s.file_path, s.name
   UNION ALL
