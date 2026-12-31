@@ -46,11 +46,13 @@ fn patterns(text: &str, site: &Site, rename: &Rename) -> Option<Option<Patterns>
     if is_shorthand && is_attribute {
         return Some(Some((written.to_owned(), format!("{written}=\"{new_name}\""))));
     }
-    if written == old_name || !before.ends_with(['<', '/']) && !written.starts_with("v-") {
+    let is_tag = before.ends_with(['<', '/']);
+    let is_directive = written.starts_with("v-");
+    if written == old_name || !is_tag && !is_directive {
         return None;
     }
     let new = with_hyphens(new_name);
-    let new = if written.starts_with("v-") {
+    let new = if is_directive {
         new.starts_with("v-").then_some(new)
     } else {
         // `<dialog>` would be the element, not the component `Dialog`.
