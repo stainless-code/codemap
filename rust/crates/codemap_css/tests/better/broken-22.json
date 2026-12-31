@@ -1,8 +1,1 @@
-[
-  {
-    "name": "kground",
-    "value": "url(\"foo'bar.svg\")",
-    "scope": ":root",
-    "line_number": 1
-  }
-]
+[]

@@ -28,12 +28,15 @@ pub struct LeftOut {
 }
 
 /// What the values of `why` say behind a number.
-const REASONS: [(&str, &str); 10] = [
+const REASONS: [(&str, &str); 13] = [
     ("called_by_test_tool", "that the test tool calls by itself"),
     ("called_from_outside", "that something outside of the code calls or may call"),
     ("called_on_unknown_object", "that an object may have of which nobody knows the class"),
+    ("enum_used_as_whole", "of enums that code uses as a whole, such as `Object.values(State)`"),
     ("has_decorator", "that a decorator gets and may keep"),
     ("import_leads_nowhere", "that an import asks for whose file isn't there"),
+    ("in_file_with_imports_only", "of enums in files of which codemap reads only the imports"),
+    ("in_public_package", "that a public package offers to others"),
     ("loaded_by_computed_name", "in files that code loads by a computed name"),
     ("member", "that are members, whose uses codemap doesn't follow"),
     ("named_in_text", "that a string or a config names"),
@@ -85,7 +88,8 @@ pub(super) fn open_loads(question: &Question, db: &Connection) -> rusqlite::Resu
 
 pub(super) fn left_out(question: &Question, db: &Connection) -> rusqlite::Result<Option<LeftOut>> {
     let is_off = question.value(SWITCH) == Some(&Value::Integer(0));
-    if !is_off || !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
+    let is_about_python = question.bundled_id() != "unread-enum-members";
+    if !is_off || is_about_python && !has_rows(db, "SELECT 1 FROM uncertain_uses")? {
         return Ok(None);
     }
     let params = question.recipe.map_or(&[][..], |recipe| recipe.params());

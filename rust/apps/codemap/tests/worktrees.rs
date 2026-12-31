@@ -55,7 +55,8 @@ impl Repository {
     }
 
     fn at(&self, path: &str) -> PathBuf {
-        dunce::canonicalize(self.folder.path()).unwrap().join(path)
+        let folder = dunce::canonicalize(self.folder.path()).unwrap();
+        path.split('/').fold(folder, |folder, name| folder.join(name))
     }
 
     /// Its function is called `in` and the last part of the path.

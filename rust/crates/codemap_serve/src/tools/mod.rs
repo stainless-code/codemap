@@ -42,7 +42,7 @@ const TOOLS: &str = include_str!("tools.json");
 const OWN_TOOLS: &str = include_str!("own-tools.json");
 
 const ABOUT_ROOT: &str =
-    "Full path of the git worktree to answer for, if it isn't the folder of the server.";
+    "Full path of another git worktree to answer for.";
 
 static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     let read = |list| {

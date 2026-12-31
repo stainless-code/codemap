@@ -6,7 +6,7 @@ use lightningcss::declaration::DeclarationBlock;
 use lightningcss::error::ParserError;
 use lightningcss::printer::{Printer, PrinterOptions};
 use lightningcss::properties::Property;
-use lightningcss::properties::custom::CustomProperty;
+use lightningcss::properties::custom::{CustomProperty, CustomPropertyName};
 use lightningcss::rules::keyframes::KeyframesName;
 use lightningcss::rules::{CssRule, Location};
 use lightningcss::selector::{Component, SelectorList};
@@ -164,15 +164,20 @@ impl<'a> Reader<'a> {
             let Property::Custom(property) = declaration else {
                 continue;
             };
-            let name = property.name.as_ref();
-            if name.is_empty() {
+            if !is_variable(property) {
                 continue;
             }
+            let name = property.name.as_ref();
             let place = self.place_of(property);
             self.theme_places.entry(name.to_owned()).or_default().push_back(place.clone());
             self.push_variable(property, "@theme", place);
         }
     }
+}
+
+/// The parser also calls a property custom that it doesn't know, such as `content`.
+fn is_variable(property: &CustomProperty) -> bool {
+    matches!(property.name, CustomPropertyName::Custom(_))
 }
 
 fn is_value(text: &str, property: &CustomProperty) -> bool {
@@ -224,7 +229,9 @@ impl<'i> Visitor<'i, Theme<'i>> for Reader<'_> {
     ) -> Result<(), Infallible> {
         let DeclarationBlock { important_declarations, declarations } = block;
         for property in important_declarations.iter_mut().chain(declarations) {
-            if let Property::Custom(custom) = property {
+            if let Property::Custom(custom) = property
+                && is_variable(custom)
+            {
                 self.read_variable(custom);
             }
             property.visit_children(self)?;

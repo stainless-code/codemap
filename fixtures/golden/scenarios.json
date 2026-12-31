@@ -561,6 +561,19 @@
       "recipe": "files-by-coverage"
     },
     {
+      "id": "unread-enum-members",
+      "prompt": "Enum members that no code reads by name",
+      "recipe": "unread-enum-members"
+    },
+    {
+      "id": "files-by-untested-churn",
+      "prompt": "Files that change often, are complex and have little coverage",
+      "recipe": "files-by-untested-churn",
+      "preSetup": [
+        { "kind": "seed-file-churn", "path": "file-churn-seed.json" }
+      ]
+    },
+    {
       "id": "exports-by-coverage",
       "prompt": "Exported functions ordered by measured coverage, lowest first",
       "recipe": "exports-by-coverage"

@@ -18,6 +18,7 @@ crates/codemap_glob     finds files by patterns
 crates/codemap_impact   who calls what, the way from one function to another, what is around a symbol
 crates/codemap_index    a full run: reads all files and fills the index
 crates/codemap_js       TypeScript and JavaScript, and the scripts in Vue, Svelte, Astro and MDX
+crates/codemap_lockfiles which packages differ between two lock files
 crates/codemap_mentions which texts name a file that nothing imports
 crates/codemap_modules  where imports lead, packages, cycles, re-exports
 crates/codemap_names    which name means what, and who calls whom
