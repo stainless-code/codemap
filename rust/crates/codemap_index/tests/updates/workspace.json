@@ -227,5 +227,23 @@
   ],
   "app/use-rules.ts": [
     "import type { Docs, Inner } from \"./typings/rules\";\nexport class Rule implements Docs, Inner {}"
+  ],
+  "app/typed/greet.js": [
+    "export function greet() {}",
+    "export function greet() {}\nexport const Kind = 1;",
+    "export * from \"./rest.js\";"
+  ],
+  "app/typed/greet.d.ts": [
+    "export type Kind = string;\nexport declare function greet(): Kind;",
+    "export interface Other {}\nexport declare function greet(): Other;",
+    "// a comment\nexport type Kind = string;\nexport declare function greet(): Kind;"
+  ],
+  "app/typed/rest.js": ["export const rest = 1;"],
+  "app/typed/use.ts": [
+    "import { greet, type Kind, type Other } from \"./greet.js\";\nexport class Own implements Other { kind: Kind = greet(); }"
+  ],
+  "app/typed/barrel.ts": ["export { Kind as Sort } from \"./greet.js\";"],
+  "app/typed/far.ts": [
+    "import { Sort } from \"./barrel\";\nexport const far: Sort = \"\";"
   ]
 }

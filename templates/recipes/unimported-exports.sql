@@ -70,6 +70,16 @@ passed_on AS MATERIALIZED (
         )
     )
 ),
+-- The `helper.d.ts` beside a `helper.js`.
+declarations(path, script) AS MATERIALIZED (
+  SELECT d.path, s.path
+  FROM files d
+  CROSS JOIN files s ON s.path IN (
+    substr(d.path, 1, length(d.path) - 5) || '.js', substr(d.path, 1, length(d.path) - 5) || '.jsx',
+    substr(d.path, 1, length(d.path) - 6) || '.mjs', substr(d.path, 1, length(d.path) - 6) || '.cjs'
+  )
+  WHERE d.path GLOB '*.d.ts' OR d.path GLOB '*.d.[mc]ts'
+),
 -- Nobody imports them. What loads such a file by its name can read all of it,
 -- except that a test tool reads nothing.
 unread_files AS MATERIALIZED (
@@ -80,6 +90,9 @@ unread_files AS MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM test_suites t WHERE t.file_path = f.path)
     -- `import("./types")` in a comment of JavaScript is no import to `dependencies`.
     AND f.path NOT IN (SELECT module FROM module_object_uses WHERE file_path != module)
+    AND f.path NOT IN (
+      SELECT d.path FROM declarations d CROSS JOIN dependencies i ON i.to_path = d.script
+    )
     AND f.path NOT IN (SELECT path FROM other_languages)
 ),
 -- Who reads a name of a file, also through barrels. The name '*' is all of them.
@@ -169,6 +182,9 @@ reads(path, name, reader, place) AS (
   FROM exports e
   WHERE e.is_re_export = 1 AND e.file_path IN (SELECT path FROM unread_files)
   GROUP BY e.file_path
+  UNION
+  SELECT d.path, r.name, r.reader, r.place
+  FROM reads r CROSS JOIN declarations d ON d.script = r.path
   UNION
   SELECT x.source_path, x.source_name, r.reader, r.place
   FROM reads r

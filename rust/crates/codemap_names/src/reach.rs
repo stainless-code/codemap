@@ -4,7 +4,7 @@ use codemap_db::rows::Rows;
 use rusqlite::{Connection, params, params_from_iter};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::index::is_quoted_module;
+use crate::index::{is_quoted_module, scripts_beside};
 use crate::sql::Chosen;
 use crate::surface::{FileChange, Names, Replacement};
 
@@ -74,6 +74,9 @@ impl<'db> Changes<'db> {
         let changes: Vec<FileChange> =
             self.replaced.iter().map(|one| one.compare(db)).collect::<Result<_, _>>()?;
         let mut seen_by_all: Paths = self.come_or_gone.iter().chain(relinked).cloned().collect();
+        // Who asks a `.js` for a type gets it from the `.d.ts`.
+        let changed = changes.iter().map(|change| &change.path).chain(&self.come_or_gone);
+        seen_by_all.extend(changed.flat_map(|path| scripts_beside(path)));
         let mut seen_by_name: FxHashMap<&str, &Paths> = FxHashMap::default();
         let mut modules: Paths = Paths::default();
         let mut barrels = None;
