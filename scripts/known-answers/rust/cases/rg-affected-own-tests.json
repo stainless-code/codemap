@@ -1,0 +1,12 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests can a change of crates/cli/src/human.rs reach? Its own tests are in the same file.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": ["affected", "crates/cli/src/human.rs", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": ["crates/cli/src/human.rs", "crates/core/flags/defs.rs"],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; followed step by step"
+}

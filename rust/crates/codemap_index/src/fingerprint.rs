@@ -84,7 +84,7 @@ pub(crate) fn read(
 }
 
 fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
-    let Previews { python, go } = config.previews;
+    let Previews { python, go, rust } = config.previews;
     let languages = python.then_some(&PYTHON).into_iter().chain(go.then_some(&GO));
     let languages: Vec<&'static Language> = languages.collect();
     let project = Project {
@@ -96,11 +96,17 @@ fn with_settings<T>(config: &Config, read: impl FnOnce(&Settings) -> T) -> T {
     };
     let boundaries: Vec<_> = config.boundaries.iter().map(boundary).collect();
     let rules: Vec<_> = config.rules.iter().map(rule).collect();
+    let names: Vec<&str> = languages
+        .iter()
+        .map(|language| language.name)
+        .chain(rust.then_some(codemap_rust::LANGUAGE))
+        .collect();
     read(&Settings {
         schema_version: SCHEMA_VERSION,
         project,
         include: &config.include,
         skip_bundled_files: config.skip_bundled_files,
+        languages: &names,
         boundaries: &boundaries,
         rules: &rules,
         entry_files: &config.entry_files,

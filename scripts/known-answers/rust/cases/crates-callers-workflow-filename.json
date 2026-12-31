@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `extract_workflow_filename` (crates/crates_io_trustpub/src/github/workflows.rs)?",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "extract_workflow_filename",
+      "--in",
+      "crates/crates_io_trustpub/src/github/workflows.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/crates_io_trustpub/src/github/claims.rs#GitHubClaims.workflow_filename",
+    "crates/crates_io_trustpub/src/github/workflows.rs#test_extract_workflow_filename"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

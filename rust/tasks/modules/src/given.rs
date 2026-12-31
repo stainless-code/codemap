@@ -74,6 +74,7 @@ impl Given {
             project,
             include: &self.include,
             skip_bundled_files: self.skip_bundled_files,
+            languages: &[],
             boundaries: &boundaries,
             rules: &rules,
             entry_files: &self.entry_files,

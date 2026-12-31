@@ -12,6 +12,7 @@ mod may_be;
 mod members;
 mod names;
 mod patterns;
+mod publishing;
 mod scan;
 mod script_names;
 mod strings;
@@ -32,6 +33,7 @@ pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 pub use members::find_methods_by_name;
 use names::Names;
+pub use publishing::{Publishing, find_publishing};
 pub use script_names::{ScriptName, Way, find_script_names};
 pub use words::{WordMention, find_word_mentions};
 

@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `nothing_affected` (crates/codemap_impact/src/affected/mod.rs)?",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "nothing_affected",
+      "--in",
+      "crates/codemap_impact/src/affected/mod.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "apps/codemap/src/affected.rs#answer",
+    "crates/codemap_impact/src/affected/mod.rs#answer",
+    "crates/codemap_serve/src/tools/graph.rs#answer_affected"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

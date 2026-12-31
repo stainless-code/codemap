@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use crate::bound::How;
 use crate::offers::{listed_names, offers_of};
 use crate::walk::{Around, AroundKind, Walk};
-use codemap_facts::{Export, INTERNAL, ImportedName, Reference, Symbol};
+use codemap_facts::{Export, INTERNAL, ImportKind, ImportedName, Reference, Symbol};
 
 /// What the search for a name finds in the function around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +29,10 @@ impl<'a> Walk<'a> {
             return Search::Variable;
         }
         // A decorator, a default and an annotation don't see what the function binds.
-        let is_outside = self.is_outside && here.bound.how(name).is_some();
-        let first = self.around.len() - 1 - usize::from(self.is_outside);
+        // Nor does `List = List` in a class see what it is about to bind.
+        let is_outside = self.is_outside || self.new_member == Some(name);
+        let first = self.around.len() - 1 - usize::from(is_outside);
+        let is_outside = is_outside && here.bound.how(name).is_some();
         let start = if is_outside { self.around[first].scope } else { here.scope };
         match self.binder(name, first) {
             Some(around)
@@ -302,7 +304,7 @@ impl<'a> Walk<'a> {
     fn add_loaded_modules(&self, exports: &mut Vec<Export<'a>>) {
         for import in &self.facts.imports {
             let Cow::Borrowed(source) = import.source else { continue };
-            if import.is_lazy || import.is_type_only {
+            if import.kind == ImportKind::Lazy || import.is_type_only {
                 continue;
             }
             let Some(module) = in_own_package(self.path, source) else { continue };

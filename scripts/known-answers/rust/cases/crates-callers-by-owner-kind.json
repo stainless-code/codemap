@@ -1,0 +1,33 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `CrateOwner::by_owner_kind` (crates/crates_io_database/src/models/owner.rs)? One call is in the arguments of a macro of another package.",
+  "project": "crates.io",
+  "ask": {
+    "codemap": [
+      "impact",
+      "CrateOwner.by_owner_kind",
+      "--in",
+      "crates/crates_io_database/src/models/owner.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/crates_io_database/src/models/team.rs#Team.owning",
+    "crates/crates_io_database/src/models/user.rs#PublicUser.owning",
+    "crates/crates_io_database/src/models/user.rs#User.owning",
+    "src/controllers/crate_owner_invitation.rs#update_crate_owner_invitation",
+    "src/controllers/krate/search.rs#FilterParams.make_query",
+    "src/controllers/user/email_notifications.rs#update_email_notifications",
+    "src/controllers/user/me.rs#authenticated_user",
+    "src/controllers/user/other.rs#get_user_stats"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

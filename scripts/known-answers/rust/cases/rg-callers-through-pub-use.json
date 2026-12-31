@@ -1,0 +1,27 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `stdout_buffered_block` (crates/cli/src/wtr.rs)? The crate offers it with `pub use`, and `grep` offers the crate as `cli`.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "stdout_buffered_block",
+      "--in",
+      "crates/cli/src/wtr.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/cli/src/wtr.rs#stdout",
+    "crates/core/flags/hiargs.rs#HiArgs.stdout"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

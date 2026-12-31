@@ -279,7 +279,11 @@ unimported AS (
    AND s.recipe_id = 'unimported-exports'
    AND s.line_number = 0
   WHERE ifnull(d.is_imported, 0) = 0
-    AND e.kind <> 'internal'
+    AND (
+      e.kind <> 'internal'
+      -- `_limit = 3` in Python, which is only for its own file
+      OR e.is_re_export = 0 AND e.name GLOB '_[^_]*' AND e.file_path GLOB '*.py'
+    )
     AND NOT (e.name = '*' AND e.file_path IN (SELECT path FROM other_languages))
     -- Declarations of Python for code in another file.
     AND e.file_path NOT GLOB '*.pyi'
@@ -324,7 +328,7 @@ asked_for AS MATERIALIZED (
 marked AS MATERIALIZED (
   SELECT
     u.*,
-    ifnull((
+    coalesce((
       SELECT MIN(r.line_start)
       FROM symbols s
       -- Few uses lead to one name, but a file has many references.
@@ -335,7 +339,8 @@ marked AS MATERIALIZED (
         AND s.name = u.local_name
         AND s.parent_name IS NULL
         AND r.file_path = s.file_path
-        AND r.is_write = 0
+        -- `global _lock` and `_lock = open(path)` in a function of Python keep it alive.
+        AND (r.is_write = 0 OR r.scope_local_id > 0 AND u.file_path GLOB '*.py')
         AND r.line_start NOT BETWEEN s.line_start AND s.line_end
         AND NOT EXISTS (
           SELECT 1 FROM exports e
@@ -352,13 +357,26 @@ marked AS MATERIALIZED (
       CROSS JOIN decorators d ON d.target_symbol_id = s.id
       WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind = 'class'
         AND s.parent_name IS NULL AND u.is_re_export = 0
+    ), (
+      -- `_, width = size()` in Python: the one that is used needs the others.
+      SELECT MIN(r.line_start)
+      FROM symbols s
+      CROSS JOIN symbols o ON o.file_path = s.file_path AND o.line_start = s.line_start
+        AND o.name <> s.name AND o.kind IN ('const', 'var') AND o.scope_local_id = 0
+      CROSS JOIN bindings b ON b.resolved_symbol_id = o.id
+      CROSS JOIN "references" r ON r.id = b.reference_id AND r.is_write = 0
+      WHERE s.file_path = u.file_path AND s.name = u.local_name AND s.kind IN ('const', 'var')
+        AND s.scope_local_id = 0 AND u.file_path GLOB '*.py'
     )) AS own_use,
     u.file_path IN (SELECT path FROM other_languages) AS is_other_language,
     -- In Python, the line in `__all__` is what `export` is in TypeScript.
     EXISTS (
       SELECT 1 FROM symbols a
       WHERE a.file_path = u.file_path AND a.name = '__all__' AND a.scope_local_id = 0
-        AND u.name IN (SELECT value FROM json_each(iif(json_valid(a.value), a.value, '[]')))
+        -- SQLite may read this before the lines above.
+        AND u.name IN (
+          SELECT value FROM json_each(iif(a.name = '__all__' AND json_valid(a.value), a.value, '[]'))
+        )
     ) AS is_in_all,
     c.used AS uncertain,
     c.why AS uncertain_why,
@@ -435,5 +453,6 @@ FROM ranked r
 CROSS JOIN params p
 WHERE (p.include_uncertain = 1 OR r.rank < 2)
   AND (p.include_known_uses = 1 OR r.rank NOT IN (1, 4))
+  AND NOT (r.kind = 'internal' AND r.rank = 4)
 ORDER BY r.rank, r.file_path, r.name, r.re_export_source
 LIMIT (SELECT row_limit FROM params)

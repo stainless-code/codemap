@@ -92,6 +92,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "borsh"
+version = "1.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a1f4a482976d8fcdf7c3077aace5d52caadd1a736cd79dbceeb339a934c6706"
+dependencies = [
+ "bytes",
+ "cfg_aliases",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -112,6 +122,12 @@ name = "bytecount"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175812e0be2bccb6abe50bb8d566126198344f707e304f45c648fd8f2cc0365e"
+
+[[package]]
+name = "bytes"
+version = "1.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "castaway"
@@ -137,6 +153,12 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chacha20"
@@ -186,7 +208,7 @@ dependencies = [
  "dunce",
  "rayon",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
  "tempfile",
@@ -238,7 +260,7 @@ dependencies = [
  "codemap_text",
  "indexmap",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -251,7 +273,7 @@ dependencies = [
  "codemap_db",
  "codemap_text",
  "rayon",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
 ]
@@ -269,7 +291,7 @@ dependencies = [
  "indexmap",
  "junction",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
  "sha2",
@@ -285,7 +307,7 @@ dependencies = [
  "codemap_text",
  "dunce",
  "percent-encoding",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -300,7 +322,7 @@ dependencies = [
  "cssparser",
  "lightningcss",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
 ]
@@ -320,7 +342,7 @@ name = "codemap_disk"
 version = "0.0.0"
 dependencies = [
  "dunce",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "tempfile",
  "unicode-normalization",
@@ -349,7 +371,7 @@ dependencies = [
  "rayon",
  "regex",
  "rusqlite",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustix",
  "schemars",
  "serde",
@@ -383,7 +405,7 @@ dependencies = [
  "codemap_facts",
  "codemap_text",
  "gosyn",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
  "stacker",
 ]
@@ -408,7 +430,7 @@ dependencies = [
  "indexmap",
  "regex",
  "rusqlite",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -432,12 +454,13 @@ dependencies = [
  "codemap_names",
  "codemap_project",
  "codemap_python",
+ "codemap_rust",
  "codemap_text",
  "dunce",
  "indexmap",
  "memory-stats",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustix",
  "schemars",
  "serde",
@@ -455,10 +478,11 @@ dependencies = [
  "indexmap",
  "memchr",
  "oxc",
+ "oxc-htmlish-parser",
  "oxc_data_structures",
  "oxc_estree",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
  "sha2",
@@ -470,7 +494,7 @@ name = "codemap_loads"
 version = "0.0.0"
 dependencies = [
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
 ]
 
@@ -479,7 +503,7 @@ name = "codemap_lockfiles"
 version = "0.0.0"
 dependencies = [
  "indexmap",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
 ]
 
@@ -497,7 +521,7 @@ dependencies = [
  "rayon",
  "regex",
  "rusqlite",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "tempfile",
 ]
 
@@ -515,7 +539,7 @@ dependencies = [
  "oxc_resolver",
  "regress",
  "rusqlite",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -534,7 +558,7 @@ dependencies = [
  "codemap_text",
  "indexmap",
  "rusqlite",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
 ]
 
@@ -567,7 +591,7 @@ dependencies = [
  "memchr",
  "rayon",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -585,7 +609,7 @@ dependencies = [
  "fancy-regex",
  "oxc",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -604,7 +628,7 @@ dependencies = [
  "ruff_python_ast",
  "ruff_python_parser",
  "ruff_text_size",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
  "stacker",
 ]
@@ -629,7 +653,7 @@ dependencies = [
  "codemap_text",
  "indexmap",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
@@ -645,11 +669,26 @@ dependencies = [
  "codemap_project",
  "codemap_text",
  "regex",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "codemap_rust"
+version = "0.0.0"
+dependencies = [
+ "codemap_db",
+ "codemap_facts",
+ "codemap_text",
+ "ra_ap_parser",
+ "ra_ap_syntax",
+ "rowan",
+ "rustc-hash 2.1.5",
+ "serde_json",
+ "stacker",
 ]
 
 [[package]]
@@ -667,6 +706,7 @@ dependencies = [
  "codemap_project",
  "codemap_python",
  "codemap_recipes",
+ "codemap_rust",
  "codemap_text",
  "indexmap",
  "memchr",
@@ -675,7 +715,7 @@ dependencies = [
  "regex",
  "regex-automata",
  "regex-syntax",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustix",
  "schemars",
  "serde",
@@ -752,7 +792,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_project",
  "notify",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustix",
  "tempfile",
 ]
@@ -807,6 +847,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "countme"
+version = "3.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636"
+
+[[package]]
 name = "cow-utils"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -819,6 +865,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "crossbeam-channel"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1"
+dependencies = [
+ "crossbeam-utils",
 ]
 
 [[package]]
@@ -1346,6 +1401,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jod-thread"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a037eddb7d28de1d0fc42411f501b53b75838d313908078d6698d064f3029b24"
+
+[[package]]
 name = "js-sys"
 version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1494,6 +1555,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "memory-stats"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1516,12 +1586,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "miow"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "536bfad37a309d62069485248eeaba1e8d9853aaf951caaeaed0585a95346f08"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "modules"
 version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_modules",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
  "serde_json",
 ]
@@ -1532,7 +1611,7 @@ version = "0.0.0"
 dependencies = [
  "codemap_db",
  "codemap_names",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde_json",
 ]
 
@@ -1686,6 +1765,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxc-htmlish-parser"
+version = "0.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "916a71f1410e4dcee493107de83bceb6dc97c137e412860fadd9ecd328a408f4"
+dependencies = [
+ "cow-utils",
+ "memchr",
+ "oxc_allocator",
+]
+
+[[package]]
 name = "oxc_allocator"
 version = "0.155.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1695,7 +1785,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "oxc_data_structures",
  "oxc_estree",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "serde",
 ]
 
@@ -1823,7 +1913,7 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "oxc_syntax",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "seq-macro",
 ]
 
@@ -1840,7 +1930,7 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "phf 0.14.0",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "unicode-id-start",
 ]
 
@@ -1859,7 +1949,7 @@ dependencies = [
  "nodejs-built-in-modules",
  "once_cell",
  "percent-encoding",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "rustix",
  "self_cell",
  "serde",
@@ -1889,7 +1979,7 @@ dependencies = [
  "oxc_span",
  "oxc_str",
  "oxc_syntax",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "self_cell",
  "smallvec",
 ]
@@ -1955,7 +2045,7 @@ dependencies = [
  "phf 0.11.3",
  "phf_codegen 0.11.3",
  "precomputed-hash",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "smallvec",
 ]
 
@@ -2194,6 +2284,77 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
+name = "ra-ap-rustc_lexer"
+version = "0.180.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b905d81feeb517b3e36cdfe7100ce92e77419b14ef687d044c811a1cd9d5bcb3"
+dependencies = [
+ "memchr",
+ "unicode-ident",
+ "unicode-properties",
+]
+
+[[package]]
+name = "ra_ap_edition"
+version = "0.0.374"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "288bf48a6ffa2be80bf661601732a4cbb6cee6dccb027a1e3d48ab5a58940033"
+
+[[package]]
+name = "ra_ap_parser"
+version = "0.0.374"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112b98a91af940069a62863f480b3fe794981a695454bde677a5d2c7a8702b8f"
+dependencies = [
+ "drop_bomb",
+ "ra-ap-rustc_lexer",
+ "ra_ap_edition",
+ "ra_ap_stdx",
+ "rustc-literal-escaper",
+ "tracing",
+ "winnow 0.7.15",
+]
+
+[[package]]
+name = "ra_ap_stdx"
+version = "0.0.374"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4539c39390dd608672e330e81c1a6a34a9a19e1c4cc118611b6b64dad07ed2c4"
+dependencies = [
+ "crossbeam-channel",
+ "crossbeam-utils",
+ "itertools 0.15.0",
+ "jod-thread",
+ "libc",
+ "miow",
+ "thin-vec",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ra_ap_syntax"
+version = "0.0.374"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5ae414f309a4f0fe0b958867c445370b6f6e4536a037dae3ec161bd52352a2"
+dependencies = [
+ "either",
+ "itertools 0.15.0",
+ "ra-ap-rustc_lexer",
+ "ra_ap_parser",
+ "ra_ap_stdx",
+ "rowan",
+ "rustc-hash 2.1.5",
+ "rustc-literal-escaper",
+ "smallvec",
+ "smol_str",
+ "tracing",
+ "triomphe",
+ "unicode-ident",
+ "unicode-properties",
+]
+
+[[package]]
 name = "rand"
 version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2312,6 +2473,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rowan"
+version = "0.18.0-alpha.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaea44c3d95fde0fcd2f4207a3de502924cc484eecdf76af64895afd4207dec5"
+dependencies = [
+ "countme",
+ "hashbrown 0.14.5",
+ "memoffset",
+ "rustc-hash 1.1.0",
+ "text-size",
+]
+
+[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2337,7 +2511,7 @@ dependencies = [
  "ruff_python_trivia",
  "ruff_source_file",
  "ruff_text_size",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "thin-vec",
  "thiserror",
 ]
@@ -2358,7 +2532,7 @@ dependencies = [
  "ruff_python_trivia",
  "ruff_text_size",
  "ruff_unicode_names2",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "static_assertions",
  "thin-vec",
  "unicode-ident",
@@ -2376,7 +2550,7 @@ dependencies = [
  "memchr",
  "ruff_source_file",
  "ruff_text_size",
- "rustc-hash",
+ "rustc-hash 2.1.5",
  "unicode-ident",
  "unicode-normalization",
 ]
@@ -2436,9 +2610,21 @@ dependencies = [
 
 [[package]]
 name = "rustc-hash"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
+
+[[package]]
+name = "rustc-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
+name = "rustc-literal-escaper"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bfe6f213fb658c8fb95baabd5420393438cf5a98d707f5dd701d9197c705f71e"
 
 [[package]]
 name = "rustix"
@@ -2666,6 +2852,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8e2fb0f499abb4d162f2bedad68f5ef91a1682b5a03596ddb67efd37768d100"
 
 [[package]]
+name = "smol_str"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
+dependencies = [
+ "borsh",
+ "serde_core",
+]
+
+[[package]]
 name = "sqlite-wasm-rs"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2793,6 +2989,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "text-size"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
+
+[[package]]
 name = "textwrap"
 version = "0.16.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2866,7 +3068,7 @@ dependencies = [
  "serde_spanned",
  "toml_datetime",
  "toml_parser",
- "winnow",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -2884,7 +3086,7 @@ version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
- "winnow",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -2914,6 +3116,12 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "triomphe"
+version = "0.1.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
 
 [[package]]
 name = "typenum"
@@ -2983,6 +3191,12 @@ checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
 dependencies = [
  "tinyvec",
 ]
+
+[[package]]
+name = "unicode-properties"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-segmentation"
@@ -3341,6 +3555,12 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+
+[[package]]
+name = "winnow"
+version = "0.7.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
 
 [[package]]
 name = "winnow"

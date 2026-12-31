@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `Flag::doc_variable` (crates/core/flags/mod.rs)? They have a `&dyn Flag`, so nobody knows which of the 108 flags answers.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Flag.doc_variable",
+      "--in",
+      "crates/core/flags/mod.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/core/flags/defs.rs#non_switches_have_variable_names",
+    "crates/core/flags/doc/help.rs#generate_long_flag",
+    "crates/core/flags/doc/help.rs#generate_short_flag",
+    "crates/core/flags/doc/man.rs#generate_flag"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

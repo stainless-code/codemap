@@ -44,14 +44,17 @@ const DEFAULT_INCLUDE: [&str; 23] = [
     "!**/secrets.toml",
 ];
 
-/// Only with the settings `python` and `go`.
+/// Only with the settings `python`, `go` and `rust`.
 const PYTHON_INCLUDE: &str = "**/*.{py,pyi}";
 const GO_INCLUDE: &str = "**/*.go";
+const RUST_INCLUDE: &str = "**/*.rs";
 /// Where Python keeps installed packages and what it makes itself.
 const PYTHON_EXCLUDE: [&str; 6] =
     ["__pycache__", ".venv", "venv", "site-packages", ".tox", ".mypy_cache"];
 /// Copies of the packages that a project in Go uses.
 const GO_EXCLUDE: [&str; 1] = ["vendor"];
+/// Where Cargo builds, and copies of the packages that a project uses.
+const RUST_EXCLUDE: [&str; 2] = ["target", "vendor"];
 
 pub const DEFAULT_EXCLUDE: [&str; 13] = [
     "node_modules",
@@ -81,27 +84,36 @@ const HALF_LIFE_DAYS: f64 = 90.0;
 pub struct Previews {
     pub python: bool,
     pub go: bool,
+    pub rust: bool,
 }
 
 impl Previews {
-    pub const ALL: Self = Self { python: true, go: true };
+    pub const ALL: Self = Self { python: true, go: true, rust: true };
 
     fn of(user: &UserConfig) -> Self {
-        Self { python: user.python == Some(true), go: user.go == Some(true) }
+        Self {
+            python: user.python == Some(true),
+            go: user.go == Some(true),
+            rust: user.rust == Some(true),
+        }
     }
 
     fn include(self) -> impl Iterator<Item = &'static str> {
-        let python = self.python.then_some(PYTHON_INCLUDE);
-        python.into_iter().chain(self.go.then_some(GO_INCLUDE))
+        let all = [(self.python, PYTHON_INCLUDE), (self.go, GO_INCLUDE), (self.rust, RUST_INCLUDE)];
+        all.into_iter().filter(|(is_on, _)| *is_on).map(|(_, include)| include)
     }
 
     fn exclude(self) -> impl Iterator<Item = &'static str> {
-        let python = if self.python { &PYTHON_EXCLUDE[..] } else { &[] };
-        python.iter().chain(if self.go { &GO_EXCLUDE[..] } else { &[] }).copied()
+        let all = [
+            (self.python, &PYTHON_EXCLUDE[..]),
+            (self.go, &GO_EXCLUDE[..]),
+            (self.rust, &RUST_EXCLUDE[..]),
+        ];
+        all.into_iter().filter(|(is_on, _)| *is_on).flat_map(|(_, names)| names).copied()
     }
 
     pub const fn is_any(self) -> bool {
-        self.python || self.go
+        self.python || self.go || self.rust
     }
 }
 
@@ -307,6 +319,7 @@ pub struct UserConfig {
     python: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     go: Option<bool>,
+    rust: Option<bool>,
     #[serde(skip_serializing_if = "TsconfigPath::is_not_set")]
     tsconfig_path: TsconfigPath,
     clones: UserClones,

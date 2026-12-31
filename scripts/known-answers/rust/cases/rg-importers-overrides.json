@@ -1,0 +1,26 @@
+{
+  "kind": "dependents",
+  "question": "Which files name something that crates/ignore/src/overrides.rs declares, by `use` or by a path, also through a re-export? A `mod` line and a call of a method don't count.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=crates/ignore/src/overrides.rs,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "crates/core/flags/hiargs.rs",
+    "crates/core/search.rs",
+    "crates/ignore/benches/workloads.rs",
+    "crates/ignore/src/dir.rs",
+    "crates/ignore/src/incremental.rs",
+    "crates/ignore/src/walk.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

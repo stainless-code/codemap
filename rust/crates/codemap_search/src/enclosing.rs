@@ -102,6 +102,7 @@ enum Language {
     /// These only if the index has files of them.
     Python,
     Go,
+    Rust,
 }
 
 impl<'db> Enclosing<'db> {
@@ -118,6 +119,7 @@ impl<'db> Enclosing<'db> {
         Ok(match name {
             Some("Python") => Some(Language::Python),
             Some("Go") => Some(Language::Go),
+            Some("Rust") => Some(Language::Rust),
             _ => None,
         })
     }
@@ -136,6 +138,7 @@ impl<'db> Enclosing<'db> {
             Language::Script => from_text(path, text),
             Language::Python => from_outline(codemap_python::outline(text, path)),
             Language::Go => from_outline(codemap_go::outline(text, path)),
+            Language::Rust => from_outline(codemap_rust::outline(text)),
         });
         Ok(declarations.map(|declarations| Containers::new(declarations, text)))
     }

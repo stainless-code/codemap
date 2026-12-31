@@ -1,0 +1,31 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `unconstrained` (tokio/src/task/coop/unconstrained.rs)? One call is in `std::pin::pin!(…)` of another crate.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "unconstrained",
+      "--in",
+      "tokio/src/task/coop/unconstrained.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio-util/src/task/join_queue.rs#JoinQueue.try_poll_handle",
+    "tokio/src/task/join_set.rs#JoinSet.try_join_next",
+    "tokio/src/task/join_set.rs#JoinSet.try_join_next_with_id",
+    "tokio/tests/async_send_sync.rs#(top)",
+    "tokio/tests/process_issue_8042.rs#child_stdin_rearms_after_pipe_is_full",
+    "tokio/tests/rt_common.rs#coop_unconstrained"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

@@ -346,7 +346,8 @@ fn find_passed_on(
 ) -> rusqlite::Result<Vec<(UseWithoutCall, bool)>> {
     let ids = steps.iter().map(|WalkStep { ids, holder, .. }| match holder.as_deref() {
         Some("") => PassedOnIds { ids: &[], unnamed_ids: ids },
-        // Of members, only those of Go are bound where they are a value.
+        // Of members, only methods that are a value there are bound: `h.list` in Go, and
+        // `items = _items` in a class of Python.
         _ => PassedOnIds { ids, unnamed_ids: &[] },
     });
     rows(db, &PASSED_ON, [json(&ids.collect::<Vec<_>>())], |row| {

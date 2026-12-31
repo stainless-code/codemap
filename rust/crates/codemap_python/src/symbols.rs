@@ -79,7 +79,15 @@ impl<'a> Walk<'a> {
         self.ask_for_fixtures(function, is_test);
         // A function in a default is over, so nothing is outside any more.
         let was_outside = std::mem::replace(&mut self.is_outside, false);
+        // `def test_it_loads(): import shop.pay` tests the import.
+        let only_imports = is_test
+            && function.body.iter().all(|one| {
+                matches!(one, Stmt::Import(_) | Stmt::ImportFrom(_))
+                    || matches!(one, Stmt::Expr(text) if text.value.is_string_literal_expr())
+            });
+        self.kept += u32::from(only_imports);
         self.visit_body(&function.body);
+        self.kept -= u32::from(only_imports);
         self.is_outside = was_outside;
         let around = self.pop();
         let facts = self.facts.symbols[symbol].function.as_mut().expect("it was just added");

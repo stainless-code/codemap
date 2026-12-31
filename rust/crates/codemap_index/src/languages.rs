@@ -74,6 +74,8 @@ struct Css;
 struct Python;
 /// Only with the setting `go`.
 struct Go;
+/// Only with the setting `rust`.
+struct Rust;
 
 /// The first one that takes a file reads it. The others are read as text.
 const LANGUAGES: [&dyn Language; 3] = [&Script, &Css, &ScriptParts];
@@ -86,7 +88,8 @@ pub(crate) fn language_of(
 ) -> (Option<&'static dyn Language>, &'static str) {
     let python = previews.python.then_some(&Python as &'static dyn Language);
     let go = previews.go.then_some(&Go as &'static dyn Language);
-    for language in LANGUAGES.into_iter().chain(python).chain(go) {
+    let rust = previews.rust.then_some(&Rust as &'static dyn Language);
+    for language in LANGUAGES.into_iter().chain(python).chain(go).chain(rust) {
         if let Some(name) = language.name_of(path, first_line) {
             return (Some(language), name);
         }
@@ -215,6 +218,21 @@ impl Language for Go {
     fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
         let SourceFile { source, path, .. } = file;
         codemap_go::add_imports_and_tests(source, path, rows, place, &file.packages());
+    }
+}
+
+impl Language for Rust {
+    fn name_of(&self, path: &str, _: &str) -> Option<&'static str> {
+        codemap_rust::is_rust(path).then_some(codemap_rust::LANGUAGE)
+    }
+
+    fn extract(&self, file: &SourceFile, rows: &mut Rows) -> Extracted {
+        let place = (file.add_to)(rows, false);
+        codemap_rust::extract(file.source, rows, place, file.wants_clone_tokens).into()
+    }
+
+    fn add_imports_and_tests(&self, file: &SourceFile, rows: &mut Rows, place: Cell) {
+        codemap_rust::add_imports_and_tests(file.source, rows, place);
     }
 }
 

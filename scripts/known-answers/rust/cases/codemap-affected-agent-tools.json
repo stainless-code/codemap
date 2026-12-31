@@ -1,0 +1,15 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests can a change of crates/codemap_agents/src/tools.rs reach?",
+  "project": "codemap",
+  "ask": {
+    "codemap": ["affected", "crates/codemap_agents/src/tools.rs", "--json"]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "apps/codemap/src/apply/moving.rs",
+    "apps/codemap/src/servers/mod.rs"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand; followed step by step"
+}
