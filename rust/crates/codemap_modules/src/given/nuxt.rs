@@ -60,18 +60,21 @@ pub(super) fn apps(configs: &[String]) -> Vec<App> {
 /// `path` starts at the root of the app or layer. `has_app_folder` says whether
 /// its sources are in `app/`, as they are since version 4.
 pub(super) fn gives(path: &str, has_app_folder: bool) -> Option<Gives<'_>> {
+    let is_ignored = [".spec.", ".test.", ".stories.", ".d."];
+    if is_ignored.iter().any(|part| name_of(path).contains(part)) {
+        return None;
+    }
     let is_code = CODE.contains(&extension(path));
     if is_code && path.starts_with("server/utils/") {
         return Some(Gives::Exports(&[Side::Server]));
     }
     let is_scanned = |rest: &str| {
         // Files in the folder itself, and the `index` of each folder in it.
-        is_code
-            && !path.ends_with(".d.ts")
-            && match rest.split_once('/') {
-                None => true,
-                Some((_, file)) => !file.contains('/') && stem(file) == "index",
-            }
+        let is_top = match rest.split_once('/') {
+            None => true,
+            Some((_, file)) => !file.contains('/') && stem(file) == "index",
+        };
+        is_code && is_top
     };
     let in_shared = path.strip_prefix("shared/utils/").or(path.strip_prefix("shared/types/"));
     if in_shared.is_some_and(is_scanned) {
@@ -204,7 +207,12 @@ mod tests {
         assert!(exports("composables/useCart.ts", false) && exports("utils/money.js", false));
         assert!(exports("app/composables/cart/index.ts", true));
         assert!(exports("shared/utils/a.ts", true) && exports("server/utils/db/a.ts", false));
-        for path in ["composables/cart/deep.ts", "app/utils/a/b/index.ts", "utils/readme.md"] {
+        for path in [
+            "composables/cart.test.ts",
+            "composables/cart/deep.ts",
+            "app/utils/a/b/index.ts",
+            "utils/readme.md",
+        ] {
             assert!(!exports(path, path.starts_with("app/")), "{path}");
         }
         // With an `app/`, a folder beside it is something else.

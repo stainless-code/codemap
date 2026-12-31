@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls the method `ClassTemplateInvocationContext.getAdditionalExtensions` of this interface (junit-jupiter-api/src/main/java/org/junit/jupiter/api/extension/ClassTemplateInvocationContext.java), with tests? A call of a class that implements it isn't one of the interface.",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "impact",
+      "ClassTemplateInvocationContext.getAdditionalExtensions",
+      "--in",
+      "junit-jupiter-api/src/main/java/org/junit/jupiter/api/extension/ClassTemplateInvocationContext.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/ClassTemplateInvocationTestDescriptor.java#ClassTemplateInvocationTestDescriptor.createInvocationRegistry"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

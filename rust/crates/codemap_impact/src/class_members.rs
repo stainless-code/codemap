@@ -7,6 +7,7 @@ use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 use rustc_hash::FxHashMap;
 
+use crate::go_types;
 use crate::sql::rows;
 
 /// A class or an interface, by the scope of its body.
@@ -193,6 +194,9 @@ impl<'db> ClassMembers<'db> {
 
     /// The members of classes and interfaces above that `symbol_id` replaces.
     pub fn replaced_by(&self, file_path: &str, symbol_id: i64) -> rusqlite::Result<Replaced> {
+        if codemap_text::has_go_ending(file_path) {
+            return go_types::replaced_by(self.db, symbol_id);
+        }
         let file = self.load(file_path)?;
         let Some((class_scope, member)) = file.named.get(&symbol_id) else {
             return Ok(Replaced { may_replace_others: true, ..Replaced::default() });
@@ -252,7 +256,7 @@ impl<'db> ClassMembers<'db> {
     pub(crate) fn has_more_versions(&self, member: i64, count: u32) -> rusqlite::Result<bool> {
         let mut statement = self.db.prepare_cached(OWN_VERSIONS)?;
         let classes: u32 = statement.query_row(params![member, count + 1], |row| row.get(0))?;
-        Ok(classes > count)
+        Ok(classes > count || go_types::fitting_types(self.db, member, count + 1)? > count)
     }
 
     /// The versions in classes below that someone calls.

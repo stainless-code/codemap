@@ -1,0 +1,19 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in gson/src/main/java/com/google/gson/JsonStreamParser.java reach, over any number of uses?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "affected",
+      "gson/src/main/java/com/google/gson/JsonStreamParser.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java",
+    "gson/src/test/java/com/google/gson/functional/ReadersWritersTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

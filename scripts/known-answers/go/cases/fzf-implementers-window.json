@@ -9,7 +9,7 @@
       "--recipe",
       "type-descendants",
       "--params",
-      "symbol_name=Window,file_path=src/tui/tui.go,kind=interface,max_depth=1,row_limit=-1"
+      "symbol_name=Window,file_path=src/tui/tui.go,max_depth=1"
     ]
   },
   "unit": "functions",

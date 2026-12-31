@@ -1,0 +1,28 @@
+{
+  "kind": "structure",
+  "question": "Which methods of `TestDescriptor` have no body?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.parent_name = 'TestDescriptor' AND s.kind = 'method' AND s.body_line_count IS NULL"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:50",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:65",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:90",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:101",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:106",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:113",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:125",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:175",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:183",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:194",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:248",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/TestDescriptor.java:338"
+  ],
+  "found": "javac 17's parser"
+}

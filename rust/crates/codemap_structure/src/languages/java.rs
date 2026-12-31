@@ -1,0 +1,61 @@
+use crate::grammar::{Grammar, Head, Role};
+
+pub(crate) static GRAMMAR: Grammar = Grammar {
+    tree: || tree_sitter_java::LANGUAGE.into(),
+    roles: &[
+        ("class_declaration", Role::Type("class")),
+        ("interface_declaration", Role::Type("interface")),
+        ("annotation_type_declaration", Role::Type("interface")),
+        ("enum_declaration", Role::Type("enum")),
+        ("record_declaration", Role::Type("record")),
+        ("method_declaration", Role::Function("method")),
+        ("annotation_type_element_declaration", Role::Function("method")),
+        ("constructor_declaration", Role::Function("method")),
+        ("compact_constructor_declaration", Role::Function("method")),
+        ("field_declaration", Role::Fields("property")),
+        ("constant_declaration", Role::Fields("property")),
+        ("enum_constant", Role::Field("property")),
+        ("variable_declarator", Role::Declarator),
+        ("formal_parameter", Role::Param),
+        ("spread_parameter", Role::RestParam),
+        ("annotation", Role::Annotation),
+        ("marker_annotation", Role::Annotation),
+        ("lambda_expression", Role::Lambda),
+        ("method_invocation", Role::Call),
+        ("object_creation_expression", Role::Creation),
+        ("if_statement", Role::If),
+        ("for_statement", Role::Loop),
+        ("enhanced_for_statement", Role::Loop),
+        ("while_statement", Role::Loop),
+        ("do_statement", Role::Loop),
+        ("switch_expression", Role::Switch),
+        ("switch_label", Role::Case),
+        ("catch_clause", Role::Catch),
+        ("ternary_expression", Role::Choice),
+        ("break_statement", Role::Jump),
+        ("continue_statement", Role::Jump),
+        ("binary_expression", Role::Operation),
+        ("line_comment", Role::Comment),
+        ("block_comment", Role::Comment),
+        ("identifier", Role::Name),
+        ("type_identifier", Role::Name),
+        ("string_literal", Role::Text),
+        ("character_literal", Role::Text),
+        ("decimal_integer_literal", Role::Number),
+        ("hex_integer_literal", Role::Number),
+        ("octal_integer_literal", Role::Number),
+        ("binary_integer_literal", Role::Number),
+        ("decimal_floating_point_literal", Role::Number),
+        ("hex_floating_point_literal", Role::Number),
+    ],
+    logic: &["&&", "||"],
+    doc: "/**",
+    is_public,
+    default_case: "default",
+};
+
+/// What an interface has is public, unless it says something else.
+fn is_public(head: Head) -> bool {
+    let has = |word| head.text.split_ascii_whitespace().any(|one| one == word);
+    has("public") || (head.parent_kind == Some("interface") && !has("private"))
+}

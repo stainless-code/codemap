@@ -1,0 +1,20 @@
+{
+  "kind": "structure",
+  "question": "Which methods of the package `stream` have a cognitive complexity of 30 or more?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.cognitive_complexity >= 30 AND s.file_path LIKE 'gson/src/main/java/com/google/gson/stream/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.doPeek",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.peekNumber",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java#JsonReader.nextNonWhitespace",
+    "gson/src/main/java/com/google/gson/stream/JsonWriter.java#JsonWriter.isValidJsonNumber"
+  ],
+  "found": "PMD 7.31.0"
+}

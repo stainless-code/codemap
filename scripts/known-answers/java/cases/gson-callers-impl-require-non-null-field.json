@@ -1,0 +1,45 @@
+{
+  "kind": "callers",
+  "question": "Who calls `Impl.requireNonNullField` (gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "Impl.requireNonNullField",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    [
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.localDateTime",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.localDateTime.read",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#localDateTime.read"
+    ],
+    [
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.offsetDateTime",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.offsetDateTime.read",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#offsetDateTime.read"
+    ],
+    [
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.offsetTime",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.offsetTime.read",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#offsetTime.read"
+    ],
+    [
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.zonedDateTime",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#Impl.zonedDateTime.read",
+      "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java#zonedDateTime.read"
+    ]
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

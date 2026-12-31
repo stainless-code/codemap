@@ -1,0 +1,20 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in junit-jupiter-api/src/main/java/org/junit/jupiter/api/condition/DisabledForJreRange.java reach, over any number of uses?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "affected",
+      "junit-jupiter-api/src/main/java/org/junit/jupiter/api/condition/DisabledForJreRange.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "documentation/src/test/java/example/ConditionalTestExecutionDemo.java",
+    "jupiter-tests/src/test/java/org/junit/jupiter/api/condition/DisabledForJreRangeConditionTests.java",
+    "jupiter-tests/src/test/java/org/junit/jupiter/api/condition/DisabledForJreRangeIntegrationTests.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

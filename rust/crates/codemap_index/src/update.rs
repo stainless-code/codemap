@@ -1,7 +1,6 @@
 //! Writes only what has changed since the last run.
 
 use std::fs;
-use std::sync::Arc;
 use std::time::Instant;
 
 use codemap_db::rusqlite::{self, Connection};
@@ -24,7 +23,7 @@ use crate::full::{store_facts, write_new};
 use crate::inspect::{self, Snapshot, Unusable};
 use crate::part::Part;
 use crate::phases::Phase;
-use crate::python::PythonProject;
+use crate::projects::Projects;
 use crate::read_ahead::ReadAhead;
 use crate::report::Stored;
 use crate::run::{Indexed, Mode, Problem, REQUESTED};
@@ -123,9 +122,9 @@ fn write(
     let Snapshot { listed_at, commit, inputs, mut fingerprint, stored, is_moved, mut changes } =
         snapshot;
 
-    let python = fingerprint::python(config, &inputs.python_manifests);
-    if let Some(python) = &python {
-        let again = python.files_to_read_again(db, &changes, is_of_commit)?;
+    let projects = Projects::new(config, |language| inputs.manifests_of(language).to_vec());
+    let again = projects.files_to_read_again(db, &changes, is_of_commit)?;
+    if !again.is_empty() {
         if is_of_commit {
             write_down(&config.root, &again)?;
         }
@@ -135,9 +134,9 @@ fn write(
     let texts = copies::texts_of(db, config, changes.paths())?;
     let mut names = NameChanges::new(db);
     let Replaced { read, added, deleted, files, links } =
-        replace_files(db, config, &changes, python.as_ref(), &mut names, session)?;
-    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved)
-        .with_python(python.as_ref().map(|python| Arc::clone(&python.modules)));
+        replace_files(db, config, &changes, &projects, &mut names, session)?;
+    let modules = Modules::of_commit(&config.root, fingerprint::tsconfig(config), &moved);
+    let modules = projects.known_to(modules);
     modules.resolve_imports_of(db, &read)?;
     let mut import_folders = changes.import_folders;
     let moves = Moves {
@@ -166,7 +165,7 @@ fn write(
         link(db, &modules, names.reach(&relinked.changed)?, &edited, session)?;
     }
     if !read.is_empty() || !deleted.is_empty() {
-        copies::read_shared(db, config, python.as_ref(), &texts)?;
+        copies::read_shared(db, config, &projects, &texts)?;
         copies::find(db, &config.clones, session)?;
     }
 
@@ -237,7 +236,7 @@ fn replace_files(
     db: &Connection,
     config: &Config,
     changes: &Changes,
-    python: Option<&Arc<PythonProject>>,
+    projects: &Projects,
     names: &mut NameChanges,
     session: &mut Session,
 ) -> Result<Replaced, Problem> {
@@ -255,7 +254,7 @@ fn replace_files(
     let mut read = Vec::new();
     let mut links = FxHashMap::default();
     let mut store = FileStore::new(db)?;
-    let mut files = read_files(db, config, &changes.changed, python, session, |path, rows| {
+    let mut files = read_files(db, config, &changes.changed, projects, session, |path, rows| {
         let is_known = known.contains(path);
         let Some(rows) = rows else {
             if is_known {

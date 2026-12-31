@@ -1,19 +1,23 @@
+use std::collections::BTreeMap;
+
 use codemap_text::{js, locale_compare};
 use indexmap::IndexMap;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::language::Target;
 use crate::libraries::Libraries;
-use crate::python::Target;
 use crate::resolver::Resolver;
 use crate::specifier::is_in_node_modules;
 
 /// How many are named, those that fail most often.
 const SHOWN: usize = 5;
 const KEY: &str = "resolution_coverage";
-/// The same for scripts and for Python, with the setting `python`.
+/// The same for each language, by its name, and [`SCRIPTS`] for JavaScript. Only
+/// in a project with another language.
 pub const BY_LANGUAGE: &str = "resolution_coverage_by_language";
+pub const SCRIPTS: &str = "scripts";
 
 /// How many imports lead somewhere: the value of `resolution_coverage` in `meta`.
 #[derive(Clone, Debug, Default)]
@@ -123,19 +127,20 @@ impl Coverage {
         resolver: &Resolver,
         libraries: &Libraries,
     ) -> rusqlite::Result<Self> {
-        let [mut all, mut scripts, mut python] = <[Counter; 3]>::default();
+        let mut all = Counter::default();
+        let mut by_language: BTreeMap<&str, Counter> = BTreeMap::new();
         let mut statement = db.prepare(IMPORTS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let (file, source) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
             let target = row.get_ref(2)?.as_str_or_null()?;
-            let of_language =
-                if resolver.follows_python(file) { &mut python } else { &mut scripts };
+            let language = resolver.language_of(file);
+            let language = language.map_or(SCRIPTS, |modules| modules.language().name);
             let leads = match target {
                 Some(target) if is_in_node_modules(target) => Leads::ToPackage,
                 Some(_) if row.get(3)? => Leads::ToFile,
                 Some(_) => Leads::Outside,
-                None => match resolver.python_target(file, source) {
+                None => match resolver.target_in_language(file, source) {
                     // It is there, and there is no file to lead to.
                     Some(Target::Folder) => continue,
                     Some(Target::Package | Target::StandardLibrary) => Leads::ToPackage,
@@ -144,13 +149,16 @@ impl Coverage {
                 },
             };
             all.add(source, &leads);
-            of_language.add(source, &leads);
+            by_language.entry(language).or_default().add(source, &leads);
         }
         let all = all.finish();
         codemap_db::set_meta(db, KEY, &js::stringify(&all.for_storage()))?;
-        if resolver.python.is_some() {
-            let both = [scripts, python].map(|one| one.finish().for_storage());
-            codemap_db::set_meta(db, BY_LANGUAGE, &js::stringify(&both))?;
+        if !resolver.languages.is_empty() {
+            let by_language: BTreeMap<&str, ResolutionCoverage> = by_language
+                .into_iter()
+                .map(|(language, counter)| (language, counter.finish().for_storage()))
+                .collect();
+            codemap_db::set_meta(db, BY_LANGUAGE, &js::stringify(&by_language))?;
         }
         Ok(all)
     }

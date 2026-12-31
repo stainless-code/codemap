@@ -47,6 +47,7 @@ impl<'a> Walk<'a> {
         self.mark_call(call);
         self.push_call(call);
         // `func() { … }()` runs at once, so it is no level of its own.
+        self.goes_on = true;
         self.expression(&call.func);
         let is_part_of_test = self.open_subtest(call);
         self.expressions(&call.args);
@@ -100,7 +101,7 @@ impl<'a> Walk<'a> {
     fn receiver_of(&self, called: &Expression) -> Option<String> {
         match called {
             Expression::Selector(selector) if self.package_of(&selector.x).is_none() => {
-                self.way_to(&selector.x).map(|way| way.as_ref().to_owned())
+                self.way_to_object(&selector.x)
             }
             Expression::Paren(inner) => self.receiver_of(&inner.expr),
             _ => None,

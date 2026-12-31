@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Who calls `TreeTypeAdapter.delegate` (gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "TreeTypeAdapter.delegate",
+      "--in",
+      "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java#TreeTypeAdapter.getSerializationDelegate",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java#TreeTypeAdapter.read",
+    "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java#TreeTypeAdapter.write"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

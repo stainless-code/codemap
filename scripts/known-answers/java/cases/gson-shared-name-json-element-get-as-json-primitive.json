@@ -1,0 +1,32 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonElement.getAsJsonPrimitive` (gson/src/main/java/com/google/gson/JsonElement.java), with tests? Other types have a method with this name too.",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonElement.getAsJsonPrimitive",
+      "--in",
+      "gson/src/main/java/com/google/gson/JsonElement.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/bind/JsonElementTypeAdapter.java#JsonElementTypeAdapter.write",
+    "gson/src/main/java/com/google/gson/internal/bind/MapTypeAdapterFactory.java#Adapter.keyToString",
+    "gson/src/test/java/com/google/gson/JsonPrimitiveTest.java#JsonPrimitiveTest.testEqualsAndHashCodeAcrossNumberTypes",
+    "gson/src/test/java/com/google/gson/LongSerializationPolicyTest.java#LongSerializationPolicyTest.testDefaultLongSerialization",
+    "gson/src/test/java/com/google/gson/LongSerializationPolicyTest.java#LongSerializationPolicyTest.testStringLongSerialization",
+    "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java#JsonTreeTest.assertContains",
+    "gson/src/test/java/com/google/gson/internal/bind/JsonElementTypeAdapterTest.java#JsonElementTypeAdapterTest.largeNumber"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

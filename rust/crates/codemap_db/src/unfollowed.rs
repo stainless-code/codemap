@@ -29,8 +29,15 @@ struct Language {
     is_moved: bool,
 }
 
-const LANGUAGES: [Language; 3] = [
-    Language { name: "go", shown: "Go", endings: &["go"], is_followed: false, is_moved: false },
+const LANGUAGES: [Language; 4] = [
+    Language { name: "go", shown: "Go", endings: &["go"], is_followed: true, is_moved: false },
+    Language {
+        name: "java",
+        shown: "Java",
+        endings: &["java"],
+        is_followed: false,
+        is_moved: false,
+    },
     Language {
         name: "python",
         shown: "Python",
@@ -55,6 +62,18 @@ impl FileCounts {
     /// The same for all files that aren't scripts.
     pub fn others_below(db: &Connection, prefix: &str) -> rusqlite::Result<Option<Self>> {
         Self::below(db, OTHER_LANGUAGES, prefix)
+    }
+
+    /// Those of one language.
+    pub fn of_language_below(
+        db: &Connection,
+        language: &str,
+        prefix: &str,
+    ) -> rusqlite::Result<Option<Self>> {
+        let found = Self::others_below(db, prefix)?;
+        let shown = name_of(language);
+        let found = found.and_then(|all| all.0.into_iter().find(|(name, _)| *name == shown));
+        Ok(found.map(|one| Self(vec![one])))
     }
 
     fn below(db: &Connection, paths: &str, prefix: &str) -> rusqlite::Result<Option<Self>> {

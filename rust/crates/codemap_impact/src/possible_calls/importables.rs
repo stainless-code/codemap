@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+use codemap_modules::followed_files;
 use indexmap::{IndexMap, IndexSet};
 use rusqlite::{Connection, params};
 use rustc_hash::FxHashMap;
@@ -143,16 +144,16 @@ pub(super) fn find_conditional_imports(
 
 /// <https://nuxt.com/docs/guide/concepts/auto-imports> and
 /// <https://github.com/unplugin/unplugin-auto-import>
-const IMPORTS_BY_ITSELF: &str = r#"
+const IMPORTED_BY_PLUGIN: &str = "
   SELECT 1
   FROM json_each(?) folder
-  WHERE EXISTS (
-      SELECT 1 FROM json_each('["ts","js","mts","mjs","cts","cjs"]') ending
-      CROSS JOIN files f ON f.path = folder.value || 'nuxt.config.' || ending.value)
-    OR EXISTS (
-      SELECT 1 FROM declared_packages d
-      WHERE d.declared_in = folder.value || 'package.json'
-        AND d.package = 'unplugin-auto-import')"#;
+  CROSS JOIN declared_packages d
+    ON d.declared_in = folder.value || 'package.json' AND d.package = 'unplugin-auto-import'";
+const IMPORTED_BY_NUXT: &str = r#"
+  SELECT 1
+  FROM json_each(?) folder
+  CROSS JOIN json_each('["ts","js","mts","mjs","cts","cjs"]') ending
+  CROSS JOIN files f ON f.path = folder.value || 'nuxt.config.' || ending.value"#;
 
 /// Whether a tool adds the imports, so that none has to be in the code.
 pub(super) fn may_be_imported_by_itself(
@@ -169,7 +170,16 @@ pub(super) fn may_be_imported_by_itself(
         |row| row.get(0),
     )?;
     let folders: BTreeSet<_> = files.iter().flat_map(|file| folders_above(file)).collect();
-    has_rows(db, IMPORTS_BY_ITSELF, [json(&folders)])
+    if has_rows(db, IMPORTED_BY_PLUGIN, [json(&folders)])? {
+        return Ok(true);
+    }
+    if !has_rows(db, IMPORTED_BY_NUXT, [json(&folders)])? {
+        return Ok(false);
+    }
+    let followed = followed_files(db)?;
+    let others = files.iter().filter(|file| !followed.contains(*file));
+    let folders: BTreeSet<_> = others.flat_map(|file| folders_above(file)).collect();
+    has_rows(db, IMPORTED_BY_NUXT, [json(&folders)])
 }
 
 /// `a/b/`, `a/` and nothing for `a/b/c.ts`: what a path in them starts with.

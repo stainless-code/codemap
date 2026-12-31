@@ -1,0 +1,25 @@
+{
+  "kind": "imports",
+  "question": "Which files name a type or a member that gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java declares, in the same package or in another one, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "gson/src/main/java/com/google/gson/GsonBuilder.java",
+    "gson/src/main/java/com/google/gson/LongSerializationPolicy.java",
+    "gson/src/main/java/com/google/gson/internal/bind/DefaultDateTypeAdapter.java",
+    "gson/src/main/java/com/google/gson/internal/bind/JavaTimeTypeAdapterFactory.java",
+    "gson/src/main/java/com/google/gson/internal/bind/MapTypeAdapterFactory.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

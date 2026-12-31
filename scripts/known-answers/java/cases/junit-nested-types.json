@@ -1,0 +1,21 @@
+{
+  "kind": "structure",
+  "question": "Which types stand in `NamespacedHierarchicalStore`?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.parent_name = 'NamespacedHierarchicalStore' AND s.kind IN ('class', 'interface', 'enum', 'record')"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#NamespacedHierarchicalStore.CompositeKey",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#NamespacedHierarchicalStore.StoredValue",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#NamespacedHierarchicalStore.EvaluatedValue",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#NamespacedHierarchicalStore.DeferredSupplier",
+    "junit-platform-engine/src/main/java/org/junit/platform/engine/support/store/NamespacedHierarchicalStore.java#NamespacedHierarchicalStore.CloseAction"
+  ],
+  "found": "javac 17's parser"
+}

@@ -1,0 +1,21 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java reach, over any number of uses?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "affected",
+      "proto/src/main/java/com/google/gson/protobuf/ProtoTypeAdapter.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "proto/src/test/java/com/google/gson/protobuf/functional/ProtosWithAnnotationsAndJsonNamesTest.java",
+    "proto/src/test/java/com/google/gson/protobuf/functional/ProtosWithAnnotationsTest.java",
+    "proto/src/test/java/com/google/gson/protobuf/functional/ProtosWithComplexAndRepeatedFieldsTest.java",
+    "proto/src/test/java/com/google/gson/protobuf/functional/ProtosWithPrimitiveTypesTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

@@ -3911,6 +3911,16 @@
           "type": "string",
           "const": "file_not_imported",
           "description": "Nothing in the index imports its file, so something else may load it."
+        },
+        {
+          "type": "string",
+          "const": "test_tool",
+          "description": "It finds the function by its name."
+        },
+        {
+          "type": "string",
+          "const": "unused_lists",
+          "description": "The lists of unused code know a reason, which is `who`."
         }
       ]
     },
@@ -5564,6 +5574,12 @@
             }
           ]
         },
+        "syntax_error_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "A part that can't be read starts here, in the function or right next to it. So\n`symbol` may be wrong."
+        },
         "before": {
           "type": "array",
           "items": {
@@ -5855,6 +5871,12 @@
             "string",
             "null"
           ]
+        },
+        "syntax_error_line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "A part that can't be read starts here, in the definition or right next to\nit. So its lines and its signature may be wrong."
         },
         "source": {
           "type": "string"
