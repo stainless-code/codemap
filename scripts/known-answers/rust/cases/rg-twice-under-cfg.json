@@ -1,0 +1,25 @@
+{
+  "kind": "structure",
+  "question": "On which lines does crates/ignore/src/pathutil.rs declare a function that it has several times, one for each system?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT file_path, line_start FROM symbols WHERE kind = 'function' AND file_path = 'crates/ignore/src/pathutil.rs' AND name IN (SELECT name FROM symbols WHERE kind = 'function' AND file_path = 'crates/ignore/src/pathutil.rs' GROUP BY name HAVING count(*) > 1)"
+    ]
+  },
+  "unit": "lines",
+  "with_tests": true,
+  "answer": [
+    "crates/ignore/src/pathutil.rs:100",
+    "crates/ignore/src/pathutil.rs:116",
+    "crates/ignore/src/pathutil.rs:148",
+    "crates/ignore/src/pathutil.rs:168",
+    "crates/ignore/src/pathutil.rs:20",
+    "crates/ignore/src/pathutil.rs:25",
+    "crates/ignore/src/pathutil.rs:57",
+    "crates/ignore/src/pathutil.rs:62"
+  ],
+  "found": "syn 3.0.14"
+}

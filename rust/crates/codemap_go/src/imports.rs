@@ -1,6 +1,6 @@
 //! `import`. Which folder a path leads to is decided elsewhere.
 
-use codemap_facts::{Import, ImportedName};
+use codemap_facts::{Import, ImportKind, ImportedName};
 use gosyn::ast;
 
 use crate::names::Package;
@@ -52,7 +52,7 @@ impl Walk<'_> {
         self.facts.imports.push(Import {
             source: source.into(),
             names: names.to_string(),
-            is_lazy: false,
+            kind: ImportKind::Import,
             is_type_only: false,
             line_start,
             line_end,

@@ -1,0 +1,21 @@
+{
+  "kind": "imports",
+  "question": "Which files name something of the package `memchr`, by `use` or by a path?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT DISTINCT file_path FROM imports WHERE source = 'memchr' OR source LIKE 'memchr::%'"
+    ]
+  },
+  "unit": "files",
+  "with_tests": true,
+  "answer": [
+    "crates/ignore/src/incremental.rs",
+    "crates/ignore/src/pathutil.rs",
+    "crates/matcher/src/interpolate.rs",
+    "crates/searcher/src/lines.rs"
+  ],
+  "found": "git grep, read by hand"
+}

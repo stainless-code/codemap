@@ -1,6 +1,6 @@
 WITH
 targets AS MATERIALIZED (
-  SELECT s.* FROM json_each(?) target CROSS JOIN symbols s ON s.id = target.value
+  {targets}
 ),
 wanted(name) AS MATERIALIZED (SELECT DISTINCT name FROM targets),
 files_naming_the_owner(file_path) AS MATERIALIZED (

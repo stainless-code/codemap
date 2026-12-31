@@ -35,6 +35,7 @@ specifiers AS (
       OR isp.kind = 'namespace' AND isp.imported_name != isp.local_name AND f.language = 'python'
     )
     AND isp.file_path NOT IN (SELECT path FROM import_only_files)
+    AND isp.file_path NOT IN (SELECT path FROM structure_only_files)
     AND i.source != '__future__'
     -- pytest looks for fixtures among the names of a file, also imported ones.
     AND NOT EXISTS (

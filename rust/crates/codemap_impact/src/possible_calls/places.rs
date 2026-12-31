@@ -7,8 +7,10 @@ use serde::Serialize;
 
 use super::names::{FEW, MAX_COUNTED, UsesOfNames};
 use super::{CallerNode, Callers, Counts, StepCall, WalkStep};
+use crate::answer::LINES_NAMED;
 use crate::place::Place;
 use crate::sql::{has_rows, json, rows};
+use crate::words::by_count;
 
 const MAX_PLACES: usize = 10;
 const MAX_CHARS_OF_MORE_PLACES: u32 = 4500;
@@ -17,9 +19,14 @@ const MAX_FUNCTIONS: usize = 3;
 
 #[derive(Clone, Debug, JsonSchema, Serialize)]
 pub struct PossibleCalls {
+    /// Functions.
     pub total: usize,
     /// Those that may call the target itself.
     pub direct: usize,
+    #[serde(skip)]
+    pub(crate) lines: usize,
+    #[serde(skip)]
+    pub(crate) direct_lines: usize,
     pub places: Vec<PossibleCallPlace>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub more_places: Vec<String>,
@@ -32,8 +39,24 @@ pub struct PossibleCallPlace {
     pub callee_name: String,
     #[serde(flatten)]
     pub place: Place,
+    /// Other lines of the same function that may call it, too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_lines: Vec<u32>,
     pub calls: usize,
     pub may_call: Vec<String>,
+}
+
+impl PossibleCallPlace {
+    /// ` (also lines 4, 5)`
+    pub(crate) fn also(&self) -> String {
+        let others = &self.more_lines[..self.more_lines.len().min(LINES_NAMED)];
+        let named: Vec<_> = others.iter().map(u32::to_string).collect();
+        match self.more_lines.len() - named.len() {
+            _ if named.is_empty() => String::new(),
+            0 => format!(" (also line{} {})", by_count(named.len(), "", "s"), named.join(", ")),
+            more => format!(" (also lines {} and {more} more)", named.join(", ")),
+        }
+    }
 }
 
 /// All calls of one caller that are written the same way.
@@ -46,7 +69,8 @@ pub(super) struct PlaceRow {
     calls: usize,
     /// Those that aren't in the list of callers.
     open_calls: usize,
-    first_open_line: Option<u32>,
+    /// From the top.
+    open_lines: Vec<u32>,
     is_test: bool,
 }
 
@@ -163,7 +187,12 @@ pub(super) fn find_rows(
             callee_name: row.get(4)?,
             calls: row.get(5)?,
             open_calls: row.get(6)?,
-            first_open_line: row.get(7)?,
+            open_lines: {
+                let mut lines: Vec<u32> =
+                    serde_json::from_str(row.get_ref(7)?.as_str()?).unwrap_or_default();
+                lines.sort_unstable();
+                lines
+            },
             is_test: row.get(8)?,
         })
     })
@@ -202,7 +231,10 @@ pub(super) fn rank(
         })
         .collect();
     ranked.sort_by(|(a_rank, a), (b_rank, b)| {
-        a_rank.cmp(b_rank).then(a.first_open_line.cmp(&b.first_open_line)).then(a.step.cmp(&b.step))
+        a_rank
+            .cmp(b_rank)
+            .then(a.open_lines.first().cmp(&b.open_lines.first()))
+            .then(a.step.cmp(&b.step))
     });
 
     let mut callers: IndexMap<CallerNode, (Rank, PossibleCallPlace)> = IndexMap::new();
@@ -216,17 +248,20 @@ pub(super) fn rank(
         if seen_for_step.insert((written.clone(), &*step.name)) {
             *placed_calls.entry(step.name.clone()).or_default() += row.calls;
         }
-        let Some(line_start) = row.first_open_line.filter(|_| !known.is_target(&caller)) else {
+        if row.open_lines.is_empty() || known.is_target(&caller) {
             continue;
-        };
+        }
         let is_new = seen.insert(written);
         let label = step.label();
         match callers.entry(caller) {
             indexmap::map::Entry::Vacant(caller) => {
+                let mut lines = row.open_lines;
+                let line_start = lines.remove(0);
                 let place = PossibleCallPlace {
                     caller_name: row.caller_name,
                     callee_name: row.callee_name,
                     place: Place { file_path: row.file_path, line_start },
+                    more_lines: lines,
                     calls: row.open_calls,
                     may_call: vec![label],
                 };
@@ -236,6 +271,10 @@ pub(super) fn rank(
                 let (_, known) = known.get_mut();
                 if is_new {
                     known.calls += row.open_calls;
+                    let first = known.place.line_start;
+                    known.more_lines.extend(row.open_lines.iter().filter(|line| **line != first));
+                    known.more_lines.sort_unstable();
+                    known.more_lines.dedup();
                 }
                 if known.may_call.len() < MAX_FUNCTIONS && !known.may_call.contains(&label) {
                     known.may_call.push(label);
@@ -249,10 +288,15 @@ pub(super) fn rank(
     });
     let total = places.len();
     let direct = places.iter().filter(|(rank, _)| !rank.is_behind_target).count();
+    let lines_in = |places: &[(Rank, PossibleCallPlace)]| -> usize {
+        places.iter().map(|(_, place)| 1 + place.more_lines.len()).sum()
+    };
+    // The direct ones come first.
+    let (lines, direct_lines) = (lines_in(&places), lines_in(&places[..direct]));
     let mut places: Vec<_> = places.into_iter().map(|(_, place)| place).collect();
     let more = places.split_off(total.min(MAX_PLACES));
     let (more_places, _) = name_places(more.iter().map(|more| &more.place));
-    (PossibleCalls { total, direct, places, more_places }, placed_calls)
+    (PossibleCalls { total, direct, lines, direct_lines, places, more_places }, placed_calls)
 }
 
 /// `store.save` for a member of `Store`.

@@ -1,0 +1,24 @@
+{
+  "kind": "tests",
+  "question": "Which tests are in crates/cli/src/human.rs?",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT name, file_path, line_start FROM test_suites WHERE file_path = 'crates/cli/src/human.rs' AND kind = 'test'"
+    ]
+  },
+  "unit": "names",
+  "answer": [
+    "invalid_empty",
+    "invalid_non_digit",
+    "invalid_overflow",
+    "invalid_suffix",
+    "suffix_g",
+    "suffix_k",
+    "suffix_m",
+    "suffix_none"
+  ],
+  "found": "syn 3.0.14"
+}

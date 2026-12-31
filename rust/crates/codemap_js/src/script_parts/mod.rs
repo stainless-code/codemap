@@ -2,6 +2,7 @@
 //! the file. Everything else becomes spaces.
 
 mod html;
+mod markup;
 mod mdx;
 
 use codemap_text::js;
@@ -45,7 +46,11 @@ impl PartKind {
                 ScriptCode { code: keep_places(source, &mdx::parts(source)), lang: Lang::Jsx }
             }
             Self::Svelte | Self::Vue => {
-                let Scripts { parts, lang } = html::top_level_scripts(source);
+                let Scripts { mut parts, lang } = html::top_level_scripts(source);
+                if self == Self::Svelte {
+                    parts.extend(markup::imports(source));
+                    parts.sort_by_key(|part| part.start);
+                }
                 ScriptCode { code: keep_places(source, &parts), lang }
             }
         }

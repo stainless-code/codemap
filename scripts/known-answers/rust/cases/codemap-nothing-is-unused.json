@@ -1,0 +1,18 @@
+{
+  "kind": "unused exports",
+  "question": "Which functions of our crates does nobody call? The compiler finds none, with `dead_code` as an error and every crate private.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "exported-functions-without-callers",
+      "--params",
+      "path_prefix=crates/,row_limit=-1"
+    ]
+  },
+  "unit": "names",
+  "answer": [],
+  "found": "rustc 1.101 with -D warnings, and a search for each name"
+}

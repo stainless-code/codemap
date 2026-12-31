@@ -1,0 +1,28 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `FastRand::new` (tokio/src/util/rand.rs)? It is handed on as `FastRand::new`, without a call.",
+  "project": "tokio",
+  "ask": {
+    "codemap": [
+      "impact",
+      "FastRand.new",
+      "--in",
+      "tokio/src/util/rand.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "tokio/src/runtime/context.rs#thread_rng_n",
+    "tokio/src/runtime/context/runtime.rs#EnterRuntimeGuard.drop",
+    "tokio/src/runtime/context/runtime.rs#enter_runtime"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}

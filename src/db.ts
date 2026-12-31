@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 65;
+export const SCHEMA_VERSION = 67;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -310,7 +310,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       source TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy')),
+      kind TEXT NOT NULL DEFAULT 'import' CHECK (kind IN ('import', 'require', 'lazy', 'mod')),
       resolved_path TEXT,
       specifiers TEXT NOT NULL,
       is_type_only INTEGER NOT NULL DEFAULT 0,
@@ -648,7 +648,7 @@ export function createTables(db: CodemapDatabase) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       target_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
-      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function')),
+      target_kind TEXT NOT NULL CHECK (target_kind IN ('class','method','property','parameter','accessor','function','struct','enum','union','variant','trait','type','const','static','module','macro')),
       name TEXT NOT NULL,
       line INTEGER NOT NULL,
       column_start INTEGER NOT NULL,

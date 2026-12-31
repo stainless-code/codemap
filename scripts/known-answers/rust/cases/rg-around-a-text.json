@@ -1,0 +1,28 @@
+{
+  "kind": "text",
+  "question": "Which function is around each line in crates/ with the text `current_dir()`? In a constant or at the top there is none.",
+  "project": "ripgrep",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--text",
+      "current_dir()",
+      "SELECT file_path, symbol_name AS name, line_start FROM hits WHERE file_path LIKE 'crates/%.rs' AND symbol_name IS NOT NULL"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/core/flags/hiargs.rs#State.new",
+    "crates/core/flags/hiargs.rs#current_dir",
+    "crates/ignore/src/dir.rs#multi_root_custom_ignore_order_independent",
+    "crates/ignore/src/dir.rs#multi_root_gitignore_order_independent",
+    "crates/ignore/src/gitignore.rs#Gitignore.global",
+    "crates/ignore/src/walk.rs#Walk.next",
+    "crates/ignore/src/walk.rs#WalkBuilder.add_ignore",
+    "crates/ignore/src/walk.rs#WalkBuilder.build_ignore",
+    "crates/ignore/src/walk.rs#WalkBuilder.get_or_set_current_dir"
+  ],
+  "found": "the text of the files, with the functions of syn"
+}

@@ -2,11 +2,13 @@
 
 mod enum_member;
 pub(crate) mod groups;
+mod member;
 pub(crate) mod notes;
 mod package;
 mod python;
 mod reach;
 mod text;
+mod type_member;
 mod unfollowed;
 
 use std::cmp::Reverse;
@@ -21,6 +23,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::affected::{name_places, possible_loads_of};
+use crate::by_framework::offered_by_nuxt;
 use crate::conditions::conditional_imports_of;
 use crate::coverage::ResolutionCoverage;
 use crate::folders::{FOLDERS_NAMED, group_by_folder};
@@ -30,7 +33,7 @@ use crate::place::Place;
 use crate::possible_calls::{
     NotChecked, OpenCalls, PossibleCalls, find_possible_calls, find_unread_imports,
 };
-use crate::properties::{PropertyUses, find_property_uses};
+use crate::properties::{PropertyUses, Wanted, find_property_uses};
 use crate::sql::{has_rows, is_false, is_zero, json, rows as read_rows};
 use crate::still_named::StillNamed;
 use crate::subtypes::find_unresolved_subtypes;
@@ -52,7 +55,7 @@ const DEFAULT_SHOWN: usize = 50;
 const WALKED_AT_LEAST: usize = 500;
 /// So few direct callers need no overview by folder.
 const FEW_ROWS: usize = 10;
-const LINES_NAMED: usize = 5;
+pub(crate) const LINES_NAMED: usize = 5;
 
 /// What to ask. All but the target can stay as it is.
 #[derive(Clone, Copy, Debug, Default)]
@@ -204,6 +207,9 @@ pub fn find_impact(
         if let Some(impact) = enum_member::answer(db, project, question)? {
             return Ok(impact);
         }
+        if let Some(impact) = type_member::answer(db, project, question)? {
+            return Ok(impact);
+        }
         if let Some(impact) = package::answer(db, project, question)? {
             return Ok(impact);
         }
@@ -249,7 +255,7 @@ fn answer(
         callers.iter().flat_map(|callers| callers.file_of_target.keys().copied()).collect();
     let is_open_property = target.property_kind.is_some() && !target.is_private;
     let property_uses = (callers.is_some() && is_open_property)
-        .then(|| find_property_uses(db, &target_ids, most, &places_of_calls(&rows)))
+        .then(|| find_property_uses(db, Wanted::Ids(&target_ids), most, &places_of_calls(&rows)))
         .transpose()?;
     let is_graph_broken = rows.is_empty() && walk.warning.is_some();
     let has_no_caller = callers.is_some() && DirectRows::among(&rows).callers() == 0;
@@ -702,6 +708,9 @@ fn check_importers(
                 "{} may load this file too, by a name that is only known when the code runs.",
                 name_places(&loads)
             ));
+        }
+        if offered_by_nuxt(db, &[file])?.is_some() {
+            notes.push(notes::OFFERED_BY_NUXT.to_owned());
         }
         let imports = conditional_imports_of(db, std::slice::from_ref(file))?;
         notes.extend(notes::conditional_importers_note(&imports));

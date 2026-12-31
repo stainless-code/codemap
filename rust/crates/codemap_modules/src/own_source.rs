@@ -62,7 +62,8 @@ impl OwnSources {
                 || self.compiled_from(package, path).iter().any(|source| source != path))
     }
 
-    /// Only if there is no doubt: one file.
+    /// Only if there is no doubt: one file. `subpath` is an entry of `exports`, such
+    /// as `./part`, or of `imports`, such as `#part`.
     pub(crate) fn source_of(
         &self,
         package: &Manifest,
@@ -154,12 +155,14 @@ impl OwnSources {
 
     /// Every file that an entry of the package could lead to, there or not.
     pub(crate) fn places_of(&self, package: &Manifest, subpath: &str) -> Vec<String> {
-        let exports = package.fields.get("exports").filter(|exports| is_truthy(exports));
+        let field = if is_private(subpath) { "imports" } else { "exports" };
+        let exports = package.fields.get(field).filter(|entries| is_truthy(entries));
         let (files, star) = match exports {
             Some(exports) => {
                 let (entry, star) = entry_of(exports, subpath);
                 (entry.map_or_else(Vec::new, texts), star)
             }
+            None if is_private(subpath) => (Vec::new(), ""),
             None if subpath == "." => {
                 let fields =
                     [package.fields.get("main"), package.fields.get("module"), package.types()];
@@ -193,6 +196,11 @@ impl OwnSources {
         }
         Vec::new()
     }
+}
+
+/// `#name` is an entry of `imports`, which the package has for itself.
+fn is_private(subpath: &str) -> bool {
+    subpath.starts_with('#')
 }
 
 /// By the usual places: `dist/esm/a.js` and `src/a.ts`. Without extensions.
@@ -241,6 +249,15 @@ fn targets_of(package: &Manifest, subpath: &str, conditions: &[&str]) -> Targets
             && (ends_with_one(&path, &COMPILED) || extension(&path).is_empty()))
         .then_some(path)
     };
+    if is_private(subpath) {
+        // Without `./`, it is another package.
+        let is_file =
+            |target: &&Value| target.as_str().is_some_and(|target| target.starts_with("./"));
+        let (entry, star) =
+            package.field("imports").map_or((None, ""), |imports| entry_of(imports, subpath));
+        let code = entry.and_then(|entry| select_target(entry, conditions, false));
+        return Targets { code: path_of(code.filter(is_file), star), ..Targets::default() };
+    }
     let Some(exports) = package.field("exports") else {
         if subpath != "." {
             let subpath = Value::from(subpath);
@@ -266,7 +283,11 @@ fn targets_of(package: &Manifest, subpath: &str, conditions: &[&str]) -> Targets
 }
 
 /// `Some(null)` means that the package forbids it.
-fn select_target<'a>(entry: &'a Value, conditions: &[&str], for_types: bool) -> Option<&'a Value> {
+pub(crate) fn select_target<'a>(
+    entry: &'a Value,
+    conditions: &[&str],
+    for_types: bool,
+) -> Option<&'a Value> {
     match entry {
         Value::String(_) | Value::Null => Some(entry),
         Value::Array(items) => {

@@ -36,7 +36,7 @@ It never ends the process: the stack is made large enough before a file is read.
 | `load_patterns.rs`                                      | `import.meta.glob` and `require.context`                   |
 | `body_hash.rs`                                          | the hash of a function: oxc writes ESTree, but in our text |
 | `parse.rs`, `depth.rs`                                  | parsing like the npm package, and the stack for it         |
-| `script_parts/`, `imports_walk.rs`                      | the scripts in other files                                 |
+| `script_parts/`, `imports_walk.rs`                      | the scripts in other files, and imports in Svelte's markup |
 
 Raise `oxc` only together with `oxc-parser` in `package.json`.
 
@@ -79,7 +79,9 @@ Better than the TypeScript version. `rust/tasks/wanted.ts` has a rule for each, 
 - **A default class without a name has members.** There, the methods of `export default class {}` are no symbols, `this` in them has no class, and its base is missing.
 - **Each component of a statement counts.** There, `const A = () => <a />, B = () => <b />` has only `B`, with the hooks of both.
 - **A member can be called `0`:** `type A = { 0: string; 1: string }`. There, it is missing in `type_members`.
+- **A union of objects has members:** `type Result = { ok: string } | { error: string }` has two rows in `type_members`. There, only a single object and an intersection have some.
 - **An empty frontmatter ends at once.** There, in MDX, it reaches to the next `---`, and imports in between are lost.
+- **Imports in the markup of a Svelte file count:** `{#await import("./Map.svelte")}` and `load={() => import("./Map.svelte")}`. There, only those in its scripts do, so `affected` misses a test that needs `Map.svelte`. In immich and open-webui, 17 importers of 436 components were missing. Vue and Astro have none of these in 1,669 files. A type such as `import("./Map.svelte").Place` in a script still doesn't count.
 - **What Docusaurus runs is code.** In MDX, it takes away the fence `mdx-code-block` and runs what is inside, so the imports there count. The TypeScript version skips every fence.
 - **Only its own name closes an element** in Vue and Svelte. There, the name is a pattern, so `</fooXbar>` closes `<foo.bar>`, and what follows counts as the top of the file.
 - **An empty script moves nothing.** There, `<script /><script src="./b">` puts the import one column too far to the right.

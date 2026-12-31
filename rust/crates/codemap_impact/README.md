@@ -70,6 +70,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` finds who imports a file that isn't indexed:** a picture, a query, a file that `include` leaves out, or the folder of a submodule. After an edit of `logo.svg`, the TypeScript version says "No test file imports `logo.svg`", although `header.ts` imports it and `header.test.ts` tests that.
 
+- **A file that Nuxt gives to all others leaves the answer open too,** such as `composables/useCart.ts`: `useCart()` needs no import, so nobody sees who uses it (`by_framework.rs`). `affected` says so, with `"unresolved"`, and `impact` on the file as well. The TypeScript version says "No test file imports …" as if that were certain.
 - **``import(`./pages/${name}.ts`)`` leaves the answer open.** If the change concerns a file that it may load, `affected` names the place, and `summary.terminated_by` is `"unresolved"`. The TypeScript version says `"exhausted"`, and a CI that runs only the list then misses tests.
 
 - **`import.meta.glob("./pages/*.ts")` and `require.context(…)` import the files that fit,** for `affected`, for `impact` on a file and for the nearest test in `changes`. A new page counts without an edit of the file with the pattern. If a part of the pattern is only known when the code runs, the place is named as above. So it is with an alias that has a name, as in `@pages/*.ts`: only the settings of a build tool say where it leads. If a folder `pages` has files that fit, the pattern may load those, else any file of the package that fits the rest. `@/pages/*.ts` is taken for `src` or the folder of the package. The TypeScript version says "No test file imports it".
@@ -78,6 +79,7 @@ cargo run --profile fast -p codemap_impact --example module_object_uses <index.d
 
 - **`affected` always has the whole project.** The TypeScript version first reads only the files around a change and then answers with `"coverage": "partial"`. Here it is always `"full"`.
 
+- **`impact Shape.width` finds the uses of a member of a `type`,** as it does for an interface (`answer/type_member.rs`). These members are no symbols, only rows in `type_members`. The TypeScript version says `No indexed file defines "Shape.width".` Of 63 projects, 55 have such members, 55,000 in all.
 - **`impact` on a constant, a type or an enum says which imports it can't follow,** as it does for a function: `Uses may be missing: 3 files import its name from a path that leads to no file, first …`. The TypeScript version says only `codemap knows of no use of it`.
 - **`affected` names imports through an alias that nobody can follow,** if they may mean a file that the change reaches. SvelteKit and Nuxt write the tsconfig with `$lib` or `~` when somebody installs the dependencies. In a fresh checkout of huggingface/chat-ui, 2,510 imports lead nowhere, and for `src/lib/APIClient.ts` the TypeScript version just says that no test file imports it. Here `summary.terminated_by` is `unresolved`, and the answer adds:
 

@@ -1,0 +1,29 @@
+{
+  "kind": "callers",
+  "question": "Which functions, tests too, call or use `lines_in_files` (crates/codemap_search/src/text/format.rs)? Most calls are in `format!(…)`.",
+  "project": "codemap",
+  "ask": {
+    "codemap": [
+      "impact",
+      "lines_in_files",
+      "--in",
+      "crates/codemap_search/src/text/format.rs",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "100000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "with_tests": true,
+  "answer": [
+    "crates/codemap_search/src/text/format.rs#not_shown",
+    "crates/codemap_search/src/text/format.rs#nothing",
+    "crates/codemap_search/src/text/format.rs#to_text",
+    "crates/codemap_search/src/text/format.rs#total"
+  ],
+  "found": "rust-analyzer 0.3.3170 (all references, without cargo, build scripts and macros of packages), compared with a search for the word and read by hand"
+}
