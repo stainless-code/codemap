@@ -67,6 +67,10 @@ impl Watch {
         self.bell.close();
     }
 
+    pub(crate) fn has_ended(&self) -> bool {
+        self.bell.is_closed()
+    }
+
     /// Goes on until somebody ends it, or nobody can watch any more.
     pub(crate) fn follow(&self, index: &Index, settings: &Settings, follow: &Follow) {
         let Follow { quiet, label, is_silent, ends_without } = follow;

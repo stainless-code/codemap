@@ -54,6 +54,14 @@ struct State {
 impl State {
     const NEW: Self =
         Self { run: None, ended: 0, outcome: Ok(Ok(String::new())), is_stopped: false };
+
+    /// Ends the run that is going on, and gives its number.
+    fn kill(&mut self) -> Option<u32> {
+        let mut run = self.run.take()?;
+        drop(run.child.kill());
+        drop(run.child.wait());
+        Some(run.child.id())
+    }
 }
 
 /// What the last run said, or the reason that it gave for not doing its work.
@@ -111,10 +119,14 @@ impl Helper {
                 return Err(Failure::cancelled());
             }
             if let Some(place) = self.needs.as_ref().filter(|place| !place.exists()) {
+                let reason = format!("codemap: {} is gone.", place.display());
+                if state.kill().is_some() {
+                    state.outcome = Ok(Err(reason.clone()));
+                    state.ended += 1;
+                }
                 drop(state);
-                self.stop();
-                let place = place.display();
-                return Err(Failure::new(400, format!("codemap: {place} is gone.")));
+                self.shared.has_ended.notify_all();
+                return Err(Failure::new(400, reason));
             }
             if !has_begun && state.ended == before {
                 if state.run.is_some() {
@@ -179,11 +191,7 @@ impl Helper {
     pub(crate) fn stop(&self) -> Option<u32> {
         let mut state = self.shared.state();
         state.is_stopped = true;
-        let run = state.run.take().map(|mut run| {
-            drop(run.child.kill());
-            drop(run.child.wait());
-            run.child.id()
-        });
+        let run = state.kill();
         drop(state);
         self.shared.has_ended.notify_all();
         run

@@ -267,6 +267,9 @@ impl Worktrees {
         if state.has_ended {
             return Err(Failure::cancelled());
         }
+        // Somebody may have deleted it, and made another one there.
+        let has_ended = |kept: &mut Kept| kept.checkout.index.watch.has_ended();
+        let mut unused: Vec<_> = state.kept.extract_if(.., has_ended).collect();
         let is_it = |kept: &&mut Kept| kept.checkout.settings.place.root == about.place.root;
         let known = state.kept.iter_mut().find(is_it).map(|kept| {
             kept.calls += 1;
@@ -281,10 +284,10 @@ impl Worktrees {
             state.kept.push(Kept { checkout: kept, top, calls, last });
             checkout
         };
-        let surplus = state.take_surplus();
+        unused.extend(state.take_surplus());
         self.look_after(&mut state);
         drop(state);
-        end_all(&surplus);
+        end_all(&unused);
         Ok(Visit { worktrees: self, checkout })
     }
 
@@ -325,36 +328,48 @@ impl Worktrees {
     pub(crate) fn end(&self) {
         let mut state = self.state();
         state.has_ended = true;
-        let kept: Vec<_> = state.kept.drain(..).map(|kept| kept.checkout).collect();
+        let kept = std::mem::take(&mut state.kept);
         drop(state);
         end_all(&kept);
     }
 }
 
-fn end_all(checkouts: &[Arc<Checkout>]) {
-    for checkout in checkouts {
+fn end_all(kept: &[Kept]) {
+    for Kept { checkout, top, .. } in kept {
         checkout.end();
+        if !top.join(".git").exists() {
+            tidy(top, &checkout.settings.place.state_dir);
+        }
     }
+}
+
+/// Git leaves the folder of a deleted worktree if a run has written into it
+/// meanwhile. Only what is ours goes, and then the folders that are empty.
+fn tidy(top: &Path, state_dir: &Path) {
+    state::remove_written(state_dir);
+    let above = state_dir.ancestors().skip(1).take_while(|folder| folder.starts_with(top));
+    // Up to the first one with something in it.
+    above.map(std::fs::remove_dir).take_while(Result::is_ok).for_each(drop);
 }
 
 impl State {
     /// Those that nobody has asked about for so long, and those that are gone.
-    fn take_unused(&mut self, idle: Duration) -> Vec<Arc<Checkout>> {
+    fn take_unused(&mut self, idle: Duration) -> Vec<Kept> {
         let is_unused = |kept: &mut Kept| {
             let root = &kept.checkout.settings.place.root;
             (kept.calls == 0 && kept.last.elapsed() >= idle)
                 || !kept.top.join(".git").exists()
                 || !root.is_dir()
         };
-        self.kept.extract_if(.., is_unused).map(|kept| kept.checkout).collect()
+        self.kept.extract_if(.., is_unused).collect()
     }
 
-    fn take_surplus(&mut self) -> Vec<Arc<Checkout>> {
+    fn take_surplus(&mut self) -> Vec<Kept> {
         let mut surplus = Vec::new();
         while self.kept.len() > MOST {
             let unused = self.kept.iter().enumerate().filter(|(_, kept)| kept.calls == 0);
             let Some((oldest, _)) = unused.min_by_key(|(_, kept)| kept.last) else { break };
-            surplus.push(self.kept.remove(oldest).checkout);
+            surplus.push(self.kept.remove(oldest));
         }
         surplus
     }
@@ -408,5 +423,25 @@ mod tests {
         let names = names(&state);
         assert_eq!(names.len(), MOST);
         assert_eq!(names[..3], ["0", "1", "4"]);
+    }
+
+    #[test]
+    fn what_a_run_left_in_a_deleted_worktree_goes_too() {
+        let folders = tempdir().unwrap();
+        let leave = |name: usize, files: &[&str]| {
+            let kept = kept(&folders, name);
+            std::fs::remove_dir(kept.top.join(".git")).unwrap();
+            std::fs::create_dir_all(kept.top.join(".codemap/audit-cache/a")).unwrap();
+            for file in files {
+                std::fs::write(kept.top.join(".codemap").join(file), "").unwrap();
+            }
+            let top = kept.top.clone();
+            end_all(&[kept]);
+            top
+        };
+        assert!(!leave(0, &[".gitignore", "index.db", "index.db.codemap-new-wal"]).exists());
+        let written = leave(1, &["index.lock", "config.json"]).join(".codemap");
+        let left = std::fs::read_dir(written).unwrap().map(|entry| entry.unwrap().file_name());
+        assert_eq!(left.collect::<Vec<_>>(), ["config.json"]);
     }
 }

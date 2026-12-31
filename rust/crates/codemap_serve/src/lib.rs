@@ -31,5 +31,6 @@ pub use watch::{WatchOptions, run as run_watch};
 /// them, which is no failure.
 fn log(line: impl std::fmt::Display) {
     use std::io::Write;
-    drop(writeln!(std::io::stderr(), "{line}"));
+    // In one piece, because several threads write.
+    drop(std::io::stderr().write_all(format!("{line}\n").as_bytes()));
 }

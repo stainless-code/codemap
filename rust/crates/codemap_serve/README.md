@@ -47,7 +47,7 @@ An agent works in one worktree, and its server was started in another. So every 
 - **A `config.ts` runs only with `root`,** too. If just a path leads there, what its text says counts, or else the settings from before, or else the defaults, and the answer says so.
 - **With a state folder outside of the project** (`--state-dir`), a server answers only for its own worktree, because the others have no place for their index there.
 
-A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it.
+A worktree gets its watcher with the first question, and a new index starts with a copy of the nearest one. After 10 minutes without a question, both the watcher and the memory go, and no more than 16 worktrees are kept. One that is deleted goes within 2 seconds, and the log doesn't mention it. If a run was just writing there, Git can't delete the folder. Then what codemap wrote goes, and the folder if nothing else is in it.
 
 **At most two index runs at once,** for all worktrees together (`runs.rs`). A run that a question waits for begins before one from a watcher.
 
