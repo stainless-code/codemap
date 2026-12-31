@@ -18,6 +18,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/http-server.test.ts
 
+- http-server — health + tools catalog > GET /tools returns the catalog with annotation hints: There is a new tool, `move`.
 - http-server — POST /tool/{other tools} > affected on an unindexed repo answers from a scoped index: `affected` on a server makes a whole index, so the summary says `full`.
 - http-server — POST /tool/{other tools} > affected summary header carries an anchor count, not every anchor path: `affected` on a server makes a whole index, so the summary says `full`.
 - http-server — POST /tool/{other tools} > affected selects a declared testReads test over HTTP: `affected` on a server makes a whole index, so the summary says `full`.
@@ -38,6 +39,8 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/application/mcp-server.test.ts
 
+- MCP server — unknown arguments > refuses one on every tool and names the arguments that the tool has: There is a new tool, `move`.
+- MCP server — tool allowlist > registers ToolAnnotations on every default tool: There is a new tool, `move`.
 - MCP server — show > show with query and source returns the source of the matches: The file has changed since the index and has no such symbol. Rust says so, and TypeScript shows what stands in its old lines.
 - MCP server — show > show with source flags stale: true when on-disk content drifts from indexed hash: The test puts `A` into the index as a function, and the file has a constant `A`. So Rust finds no function `A`, and says so instead of showing the line.
 
@@ -64,6 +67,7 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 
 ### src/cli/cmd-affected-package-fallback.test.ts
 
+- codemap affected with an `exports` map > uses the source folder of a subpath: Without a build, `"lib"` leads to the source that its own condition names, `src/v3/index.ts`. So a change in `src/v4` doesn't reach the test that imports only `"lib"`.
 - codemap affected agrees with a full index > on imports without the extension of the file: `import "../src/theme"` doesn't lead to `theme.css`, because no tool tries that ending by default. The other three endings of the test are found.
 - codemap affected with an `exports` map > answers from a partial index that must not change: `affected` makes no index, so there is no partial index to answer from.
 
@@ -156,6 +160,18 @@ An entry is the full name of the test, a colon and the reason. Nobody adds one a
 ### src/application/clone-index.test.ts
 
 - clone detection is opt-in > recomputes clone groups after a minTokens change even when scoped/idle runs intervened (round 2 item 1): After a changed setting, `--files` makes a whole new index too, so no file keeps what the old setting gave.
+
+### src/application/server-start.test.ts
+
+- codemap mcp while the first index run is going on > answers initialize, the tool list and plain resources, then the waiting call: There is a new tool, `move`.
+
+### src/cli/cmd-recipes.test.ts
+
+- codemap recipes > returns every recipe as its MCP resource has it: There is a new recipe, `remove-export-keyword`, which the TypeScript version doesn't have.
+
+### src/cli/cmd-rename-report.test.ts
+
+- codemap rename lists what it leaves alone > only what an unbuilt package entry can hold: `"own"` leads to `a.ts`, which the condition `source` names, so the use in `use.ts` is renamed and no longer only named.
 
 ## Looks into the TypeScript process
 

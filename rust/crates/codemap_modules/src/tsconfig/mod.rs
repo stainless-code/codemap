@@ -543,14 +543,16 @@ impl Mapping {
     /// pattern.
     pub(crate) fn names_of(&self, path: &str) -> Vec<(&str, String)> {
         let mut names = Vec::new();
+        // On Windows, a path can have both kinds of slashes.
+        let path = with_slashes(path);
         for (pattern, targets) in &self.paths {
             let Some((before, after)) = pattern.split_once('*') else { continue };
             for target in targets {
+                let target = with_slashes(target);
                 let star = target
                     .split_once('*')
                     .and_then(|(start, end)| path.strip_prefix(start)?.strip_suffix(end));
                 if let Some(star) = star.filter(|star| !star.is_empty()) {
-                    let star = with_slashes(star);
                     names.push((pattern.as_str(), format!("{before}{star}{after}")));
                 }
             }
