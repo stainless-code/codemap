@@ -55,22 +55,24 @@ impl<'a> Walk<'a> {
                 is_own
             }
             Expr::Call(call) => {
-                let makes_names = match &*call.func {
+                // The first argument of `setattr` is the module.
+                let own_arguments = match &*call.func {
                     Expr::Attribute(method) => {
-                        method.attr.id == "update" && self.has_own(&method.value)
+                        (method.attr.id == "update" && self.has_own(&method.value)).then_some(0)
                     }
-                    Expr::Name(function) => {
-                        function.id == "setattr"
-                            && call.arguments.args.first().is_some_and(is_own_module)
-                    }
-                    _ => false,
+                    Expr::Name(function) => (function.id == "setattr"
+                        && call.arguments.args.first().is_some_and(is_own_module))
+                    .then_some(1),
+                    _ => None,
                 };
-                if makes_names {
-                    call.arguments.args.iter().skip(1).for_each(|value| self.visit_expr(value));
+                if let Some(first) = own_arguments {
+                    let named = call.arguments.keywords.iter().map(|keyword| &keyword.value);
+                    let values = call.arguments.args.iter().skip(first).chain(named);
+                    values.for_each(|value| self.visit_expr(value));
                 } else if self.has_own(expression) {
                     self.mark(COMPUTED, expression.range(), Some(self.text(expression.range())));
                 }
-                makes_names
+                own_arguments.is_some()
             }
             Expr::Subscript(_) if is_own_module(expression) => {
                 self.mark(COMPUTED, expression.range(), Some(self.text(expression.range())));

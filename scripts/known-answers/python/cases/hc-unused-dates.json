@@ -9,10 +9,13 @@
       "--recipe",
       "unimported-exports",
       "--params",
-      "path_prefix=hc/lib/date.py,row_limit=-1"
+      "path_prefix=hc/lib/date.py,row_limit=-1,include_uncertain=1"
     ]
   },
   "unit": "names",
   "answer": ["Unit", "SECOND", "MINUTE", "HOUR", "DAY", "WEEK"],
-  "found": "basedpyright 1.40.3 (all references), read by hand"
+  "found": "basedpyright 1.40.3 (all references), read by hand",
+  "changed": [
+    "Since 2026-12-31, names that only their own file uses, and names of a package that others can install, are only counted by default. So this asks with `include_uncertain=1`."
+  ]
 }

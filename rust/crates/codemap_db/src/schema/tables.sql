@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS files (
     CREATE TABLE IF NOT EXISTS runtime_markers (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
-      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names')),
+      kind TEXT NOT NULL CHECK (kind IN ('console','debugger','throw','process-env','import-meta-env','main','sys-path','own-names','kept-import')),
       line_start INTEGER NOT NULL,
       column_start INTEGER NOT NULL,
       column_end INTEGER NOT NULL,
@@ -876,6 +876,47 @@ built_in(path) AS (
       OR '/' || f.path GLOB '*_test.[jt]sx'
       OR '/' || f.path GLOB '*_test.m[jt]s'
       OR EXISTS (SELECT 1 FROM test_suites ts WHERE ts.file_path = f.path);
+
+    -- What a test reads as a file. In Python that is also each file in a folder of tests
+    -- that no test gets to by an import.
+    CREATE VIEW IF NOT EXISTS test_data_files AS
+    WITH RECURSIVE data(path) AS (
+      SELECT path FROM files
+      WHERE '/' || path GLOB '*/fixtures/*' OR '/' || path GLOB '*/__fixtures__/*'
+        OR '/' || path GLOB '*/__testfixtures__/*' OR '/' || path GLOB '*/test[-_]fixtures/*'
+        OR '/' || path GLOB '*/testdata/*' OR '/' || path GLOB '*/test[-_]data/*'
+        OR '/' || path GLOB '*/__testdata__/*' OR '/' || path GLOB '*/__mock__/*'
+    ),
+    in_tests(path) AS (
+      SELECT path FROM files
+      WHERE language = 'python' AND ('/' || path GLOB '*/tests/*' OR '/' || path GLOB '*/test/*')
+    ),
+    in_use(path) AS (
+      SELECT path FROM in_tests t
+      WHERE '/' || path GLOB '*/conftest.py' OR '/' || path GLOB '*/test_*.py' OR path GLOB '*_test.py'
+        OR EXISTS (SELECT 1 FROM test_suites s WHERE s.file_path = t.path)
+        OR EXISTS (
+          SELECT 1 FROM dependencies d
+          WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM in_tests)
+        )
+      UNION
+      SELECT d.to_path FROM in_use u CROSS JOIN dependencies d ON d.from_path = u.path
+      UNION
+      -- Python runs the package around a module first.
+      SELECT rtrim(
+          iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path),
+          replace(iif(path GLOB '*/__init__.py', substr(path, 1, length(path) - 12), path), '/', '')
+        ) || '__init__.py'
+      FROM in_use
+    )
+    SELECT t.path FROM data t
+    WHERE NOT EXISTS (
+      SELECT 1 FROM dependencies d
+      WHERE d.to_path = t.path AND d.from_path NOT IN (SELECT path FROM data)
+    )
+    UNION
+    SELECT path FROM in_tests
+    WHERE path NOT IN (SELECT path FROM in_use);
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS

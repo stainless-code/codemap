@@ -161,7 +161,6 @@ describe("circular-imports", () => {
       "static/b.ts": `export * from "./c"; export const b = 1;`,
       "static/c.ts": `import { a } from "./a"; import "./d"; export const c = () => a;`,
       "static/d.ts": `import { c } from "./c"; export const d = () => c;`,
-      // Another line brings only types from the same file.
       "lines/again.ts": `import type { Way } from "./way";\nimport { way } from "./way";\nexport const again = () => way as Way;`,
       "lines/way.ts": `import { again } from "./again";\nexport type Way = 1;\nexport const way = () => again;`,
       "lines/late.ts": `import type { Part } from "./parts";\nexport const late = () => import("./parts") as Part;`,

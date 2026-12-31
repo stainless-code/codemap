@@ -79,17 +79,25 @@ pub(super) fn find(
 ) -> rusqlite::Result<Setups> {
     let mut setups = Setups::default();
     let mut found: IndexMap<&str, (String, u32)> = IndexMap::new();
+    let mut configs_with_parts = Vec::new();
     for config in configs(paths) {
-        let folder = package_around(config, paths);
         // A config can come from several files.
         let sql = "SELECT to_path FROM dependencies WHERE from_path = ? ORDER BY 1";
         let mut parts: Vec<String> = rows(db, sql, [config], |row| row.get(0))?;
         parts.insert(0, config.clone());
-        let mut loaded: Option<(String, u32)> = None;
-        for part in &parts {
+        configs_with_parts.push((package_around(config, paths), parts));
+    }
+    let looked = codemap_disk::map(&configs_with_parts, |(folder, parts)| {
+        let texts = parts.iter().enumerate().map(|(at, part)| {
             let text = Text::read(root, part);
-            setups.open_ends.extend(text.open_end());
-            let nearest = text.loads(part == config, folder, reached);
+            (text.open_end(), text.loads(at == 0, folder, reached))
+        });
+        texts.collect::<Vec<_>>()
+    });
+    for ((folder, _), looked) in configs_with_parts.iter().zip(looked) {
+        let mut loaded: Option<(String, u32)> = None;
+        for (open_end, nearest) in looked {
+            setups.open_ends.extend(open_end);
             loaded = loaded.into_iter().chain(nearest).min_by_key(|(_, depth)| *depth);
         }
         let Some(loaded) = loaded else { continue };

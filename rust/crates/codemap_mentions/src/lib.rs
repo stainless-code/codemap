@@ -3,9 +3,11 @@
 
 mod commands;
 mod comments;
+mod configs;
 mod dotted;
 mod includes;
 mod looked_for;
+mod may_be;
 mod names;
 mod patterns;
 mod scan;
@@ -23,6 +25,7 @@ use rusqlite::Connection;
 use rustc_hash::FxHashSet;
 
 use comments::Comments;
+pub use configs::find_configs;
 pub use dotted::{NameMention, find_name_mentions};
 pub use looked_for::{LookedFor, find_looked_for};
 use names::Names;
@@ -116,6 +119,7 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         for place in &mut places {
             place.is_string = strings::is_only_a_name(text, place.at, named_in);
         }
+        places.extend(may_be::names(text, named_in, names));
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if has_commands {
@@ -228,6 +232,17 @@ mod tests {
         let text = "a: node src/pages/a.ts\nb: node src/pages/a.ts\n";
         let a = |line| ("src/pages/a.ts".to_owned(), line);
         assert_eq!(lines_in(text, "ci.yml"), [a(1), a(2)]);
+    }
+
+    #[test]
+    fn a_string_that_names_one_file_is_one_place() {
+        for text in [
+            "load(\"./pages/a.ts\");",
+            "edit(join(root, \"src/pages/a.ts\"));",
+            "edit(join(root, \"pages/a\"));",
+        ] {
+            assert_eq!(lines_in(text, "src/main.ts"), [("src/pages/a.ts".to_owned(), 1)], "{text}");
+        }
     }
 
     fn used_in(package_json: &str) -> Vec<String> {

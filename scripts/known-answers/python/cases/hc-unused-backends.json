@@ -1,6 +1,6 @@
 {
   "kind": "unused exports",
-  "question": "Which public names of hc/accounts/backends.py does no other file use? hc/settings.py names three of the classes, each in a string.",
+  "question": "Which public names of hc/accounts/backends.py does nothing use, not even the file itself? hc/settings.py names three of the classes, each in a string, and the fourth is their base.",
   "project": "healthchecks",
   "ask": {
     "codemap": [
@@ -13,6 +13,9 @@
     ]
   },
   "unit": "names",
-  "answer": ["BasicBackend"],
-  "found": "basedpyright finds no use of any; hc/settings.py has `EmailBackend`, `ProfileBackend` and `CustomHeaderBackend` in AUTHENTICATION_BACKENDS. `BasicBackend` is only their base"
+  "answer": [],
+  "found": "basedpyright finds no use of any; hc/settings.py has `EmailBackend`, `ProfileBackend` and `CustomHeaderBackend` in AUTHENTICATION_BACKENDS. `BasicBackend` is only their base",
+  "changed": [
+    "Since 2026-12-31, names that only their own file uses, and names of a package that others can install, are only counted by default. It asked for names that no other file uses, and the answer was BasicBackend."
+  ]
 }

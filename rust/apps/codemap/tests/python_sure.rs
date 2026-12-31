@@ -9,6 +9,7 @@ mod project;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use project::codemap;
 use serde_json::Value;
@@ -28,19 +29,25 @@ fn project(files: &[(&str, &str)]) -> (TempDir, PathBuf) {
 const RECIPES: [&str; 3] =
     ["unimported-exports", "exported-functions-without-callers", "unreached-files"];
 
-/// `save no`, for each row of the three lists that has the name or the file.
-fn uses(root: &Path, thing: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for recipe in RECIPES {
-        let params = "include_uncertain=1";
+/// The rows of the three lists, each with the name of its list.
+fn lists(root: &Path) -> Vec<(&'static str, Value)> {
+    let rows_of = |recipe| {
+        let params = "include_uncertain=1,row_limit=-1";
         let answer =
             codemap(root, &["query", "--json", "--recipe", recipe, "--params", params]).out;
         let rows: Vec<Value> = serde_json::from_str(&answer).unwrap();
-        for row in rows {
-            let text = |key: &str| row[key].as_str().unwrap_or_default().to_owned();
-            if text("name") == thing || text("file_path") == thing && recipe == "unreached-files" {
-                found.push(format!("{} {}", text("used"), text("why")));
-            }
+        rows.into_iter().map(move |row| (recipe, row))
+    };
+    RECIPES.into_iter().flat_map(rows_of).collect()
+}
+
+/// `no no_use_found`, for each row that has the name or the file.
+fn uses(lists: &[(&str, Value)], thing: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (recipe, row) in lists {
+        let text = |key: &str| row[key].as_str().unwrap_or_default();
+        if text("name") == thing || text("file_path") == thing && *recipe == "unreached-files" {
+            found.push(format!("{} {}", text("used"), text("why")));
         }
     }
     found.sort();
@@ -58,6 +65,9 @@ struct Sure {
 const PLUG: (&str, &str) = ("plug.py", "def plug():\n    return 7\n");
 const FIXTURE: &str = "import pytest\n@pytest.fixture\ndef special():\n    return 1\n@pytest.fixture\ndef other():\n    return 1\n";
 const COMPUTED: &[&str] = &["possibly named_by_computed_name"];
+/// Nobody imports its file, and it does nothing by itself.
+const UNREAD: &[&str] = &["possibly file_not_imported"];
+const DATA: &[&str] = &["possibly test_data"];
 const OWN: &[&str] = &["in_own_file only_in_own_file"];
 
 #[rustfmt::skip]
@@ -66,7 +76,7 @@ const CASES: &[Sure] = &[
         PLUG, ("lost.py", "def lost(): pass\n"),
         ("tests/test_load.py", "import importlib.util\nfrom pathlib import Path\nspec = importlib.util.spec_from_file_location('plug', Path(__file__).resolve().parent.parent / 'plug.py')\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\ndef test_plug():\n    assert mod.plug() == 7\n"),
     // Nothing follows `mod.plug` back to the file yet, so the whole module counts as handed on.
-    ], uses: &[("plug", &["unknown handed_on"]), ("plug.py", &[]), ("lost", &["no no_use_found"]), ("lost.py", &["no no_use_found"])] },
+    ], uses: &[("plug", &["unknown handed_on"]), ("plug.py", &[]), ("lost", UNREAD), ("lost.py", &["no no_use_found"])] },
     Sure { what: "a loader, a script and a module by name", files: &[
         PLUG, ("tools/run.py", "def go(): pass\n"), ("tools/named.py", "def named(): pass\n"),
         ("tests/test_a.py", "import os, runpy\nfrom importlib.machinery import SourceFileLoader\nHERE = os.path.dirname(__file__)\ndef test_a():\n    path = os.path.join(HERE, '..', 'plug.py')\n    SourceFileLoader('plug', path).load_module()\n    runpy.run_path(f'{HERE}/x.py')\n    runpy.run_path(path_name=os.path.join(HERE, '../tools/run.py'))\n    runpy.run_module('tools.named')\n"),
@@ -74,7 +84,7 @@ const CASES: &[Sure] = &[
     Sure { what: "fixtures by name", files: &[
         ("conftest.py", FIXTURE),
         ("test_a.py", "def test_a(request):\n    assert request.getfixturevalue('special') == 1\n"),
-    ], uses: &[("special", &[]), ("other", &["no no_use_found"])] },
+    ], uses: &[("special", &[]), ("other", &["possibly called_by_test_tool"])] },
     Sure { what: "a mark for a whole file", files: &[
         ("conftest.py", FIXTURE),
         ("test_a.py", "import pytest\npytestmark = [pytest.mark.usefixtures('special')]\ndef test_a(): pass\n"),
@@ -86,25 +96,25 @@ const CASES: &[Sure] = &[
     ], uses: &[("special", COMPUTED), ("other", COMPUTED)] },
     Sure { what: "the own names by a text", files: &[
         ("a.py", "import sys\ndef one(): pass\ndef two(): pass\ndef three(): pass\ndef four(): pass\ndef lost(): pass\nglobals()['one']()\nlocals()['two']()\nprint(globals().get('three'))\ndef run():\n    return getattr(sys.modules[__name__], 'four')()\nrun()\n"),
-    ], uses: &[("one", OWN), ("two", OWN), ("three", OWN), ("four", OWN), ("lost", &["no no_use_found"])] },
+    ], uses: &[("one", OWN), ("two", OWN), ("three", OWN), ("four", OWN), ("lost", UNREAD)] },
     Sure { what: "the own names by a computed one", files: &[
         ("a.py", "def one(): pass\ndef run(name):\n    return globals()[name]()\n"),
         ("b.py", "def two(): pass\n"),
         ("c.py", "def three(): pass\nfor name in ['x']:\n    globals()[name] = 1\n\ndef shown():\n    here = 1\n    return '{here}'.format(**locals())\nshown()\n"),
-    ], uses: &[("one", COMPUTED), ("two", &["no no_use_found"]), ("three", &["no no_use_found"])] },
+    ], uses: &[("one", COMPUTED), ("two", UNREAD), ("three", UNREAD)] },
     Sure { what: "code in a text", files: &[
         ("a.py", "from b import one, two, three, lost\nexec('one()')\nprint(eval('two() + 1'))\nexec('''\nif three.x:\n    three()\n''')\n"),
         ("b.py", "def one(): pass\ndef two(): return 1\ndef three(): pass\ndef lost(): pass\n"),
         ("c.py", "def four(): pass\ndef run(code):\n    exec(code)\n"),
         ("d.py", "def five(): pass\ndef run2(code):\n    exec(code, {})\n"),
-    ], uses: &[("one", &[]), ("two", &[]), ("three", &[]), ("four", COMPUTED), ("five", &["no no_use_found"])] },
+    ], uses: &[("one", &[]), ("two", &[]), ("three", &[]), ("four", COMPUTED), ("five", UNREAD)] },
     Sure { what: "classes that their base notes", files: &[
         ("base.py", "class Plugin:\n    def __init_subclass__(cls): pass\nclass Meta(type): pass\nclass Field(metaclass=Meta): pass\nclass Plain: pass\ndef with_metaclass(m, b): pass\nclass Old(with_metaclass(Meta, object)): pass\n"),
         ("some.py", "from abc import ABCMeta\nfrom base import Plugin, Field, Plain, Old\nclass Six(Old): pass\nclass One(Plugin): pass\nclass Two(One): pass\nclass Three(Field): pass\nclass Four(Plain): pass\nclass Five(metaclass=ABCMeta): pass\n"),
         ("shop/db.py", "from django.db import models\nfrom sqlalchemy.orm import declarative_base, DeclarativeBase\nfrom django.contrib.auth.models import AbstractUser\nclass Article(models.Model): pass\nclass Special(Article): pass\nclass User(AbstractUser): pass\nBase = declarative_base()\nclass Row(Base): pass\nclass New(DeclarativeBase): pass\nclass Row2(New): pass\n"),
     ], uses: &[
         ("One", &["possibly registered_by_base"]), ("Two", &["possibly registered_by_base"]),
-        ("Three", &["possibly registered_by_base"]), ("Six", &["possibly registered_by_base"]), ("Four", &["no no_use_found"]), ("Five", &["no no_use_found"]),
+        ("Three", &["possibly registered_by_base"]), ("Six", &["possibly registered_by_base"]), ("Four", UNREAD), ("Five", UNREAD),
         ("Special", &["possibly registered_by_base"]), ("User", &["possibly registered_by_base"]),
         ("Row", &["possibly registered_by_base"]), ("Row2", &["possibly registered_by_base"]),
     ] },
@@ -117,7 +127,7 @@ const CASES: &[Sure] = &[
     Sure { what: "settings from another file", files: &[
         ("shop/defaults.py", "PAGE_SIZE = 20\nLOST_SIZE = 1\nlower = 2\n"), ("settings.py", "from shop.defaults import *\n"),
         ("shop/views.py", "from django.conf import settings\nprint(settings.PAGE_SIZE, settings.lower)\n"),
-    ], uses: &[("PAGE_SIZE", &["possibly called_on_unknown_object"]), ("LOST_SIZE", &["no no_use_found"]), ("lower", &["no no_use_found"])] },
+    ], uses: &[("PAGE_SIZE", &["possibly called_on_unknown_object"]), ("LOST_SIZE", &["possibly passed_on"]), ("lower", &["no no_use_found"])] },
     Sure { what: "a command in each file of a folder", files: &[
         ("tool/commands/__init__.py", ""), ("tool/commands/a.py", "class Command: pass\ndef helper(): pass\n"),
         ("tool/commands/b.py", "class Command: pass\n"), ("tool/commands/c.py", "class Command: pass\n"),
@@ -125,15 +135,24 @@ const CASES: &[Sure] = &[
     ], uses: &[("Command", &["possibly same_name_in_folder"]), ("helper", &["no no_use_found"])] },
     Sure { what: "what a package offers", files: &[
         ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\n"),
-        ("tool/__init__.py", ""), ("tool/text.py", "__all__ = ['indent', 'join']\ndef indent(): pass\ndef join(): pass\ndef fill(): pass\ndef lost(): pass\ndef make(): pass\ndef made():\n    \"\"\"Use :func:`make` for that.\"\"\"\n"),
-        ("docs/api.md", "Use `tool.text.fill()` for that.\n"), ("tool/use.py", "from .text import join\njoin()\n"),
-    ], uses: &[("indent", &["possibly called_from_outside"]), ("join", &[]), ("fill", &["possibly named_in_text"]), ("make", &["possibly named_in_text"]), ("lost", &["no no_use_found"])] },
+        ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\ndef fill(): pass\nfill()\ndef _own(): pass\n"),
+        ("tool/_db.py", "def lost(): pass\n"), ("tool/use.py", "from .text import *\nfrom ._db import *\njoin()\n"),
+        ("tool/tests/__init__.py", ""), ("tool/tests/helpers.py", "def inner(): pass\ninner()\n"),
+        ("tests/__init__.py", ""), ("tests/helpers.py", "def helper(): pass\nhelper()\n"),
+    ], uses: &[
+        ("indent", &["unknown called_from_outside"]), ("fill", &["unknown called_from_outside"]), ("join", &[]),
+        ("lost", &["possibly called_from_outside"]), ("inner", DATA), ("helper", DATA),
+    ] },
+    Sure { what: "a package that nobody else installs", files: &[
+        ("pyproject.toml", "[build-system]\nrequires = []\n[project]\nname = \"tool\"\nclassifiers = [\"Private :: Do Not Upload\"]\n"),
+        ("tool/__init__.py", ""), ("tool/text.py", "def indent(): pass\ndef join(): pass\n"), ("tool/use.py", "from .text import join\njoin()\n"),
+    ], uses: &[("indent", &["no no_use_found"])] },
     Sure { what: "a word in quotes", files: &[
         ("docs/_ext/mydocs.py", "def setup(app): pass\n"), ("docs/conf.py", "extensions = ['mydocs']\n"),
         ("shop/__init__.py", ""), ("shop/cms_apps.py", "class ParentApp: pass\nclass ChildApp: pass\ndef remove(): pass\n"),
         ("shop/use.py", "from .cms_apps import *\nadd(apphook='ParentApp', how='remove', what='shop')  # 'ChildApp'\n"),
     ], uses: &[
-        ("setup", &["possibly named_in_text"]), ("docs/_ext/mydocs.py", &["possibly named_in_text"]),
+        ("setup", &["unknown called_from_outside"]), ("docs/_ext/mydocs.py", &["possibly named_in_text"]),
         ("ParentApp", &["possibly named_in_text"]), ("ChildApp", &["no no_use_found"]), ("remove", &["no no_use_found"]),
     ] },
     Sure { what: "what a conftest takes with a star", files: &[
@@ -144,8 +163,93 @@ const CASES: &[Sure] = &[
         ("manage.py", "import os\nos.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n"), ("shop/__init__.py", ""),
         ("shop/settings.py", "from .base import *\nDEBUG = True\n"), ("shop/base.py", "from .more import *\nUSE_TZ = True\nhelper = 1\n"), ("shop/more.py", "USE_I18N = True\n"),
     ], uses: &[
-        ("DEBUG", &["possibly named_in_text"]), ("USE_TZ", &["possibly named_in_text"]),
-        ("USE_I18N", &["possibly named_in_text"]), ("helper", &["no no_use_found"]),
+        ("DEBUG", &["possibly named_in_text"]), ("USE_TZ", &["possibly passed_on"]),
+        ("USE_I18N", &["possibly named_in_text"]), ("helper", &["possibly named_in_text"]),
+    ] },
+    Sure { what: "names that pytest and unittest look for", files: &[
+        ("tests/base.py", "import unittest\nclass Shared(unittest.TestCase):\n    def test_a(self): pass\n"),
+        ("tests/test_a.py", "import pytest\nfrom tests.base import Shared\npytestmark = pytest.mark.slow\nother = 1\nclass More(Shared):\n    size = 2\nclass Deep(More): pass\nTestMachine = Deep.TestCase\n"),
+    ], uses: &[
+        ("pytestmark", &["unknown called_by_test_tool"]), ("More", &["unknown called_by_test_tool"]),
+        ("Deep", &["unknown called_by_test_tool"]), ("TestMachine", &["unknown called_by_test_tool"]), ("other", &["no no_use_found"]),
+    ] },
+    Sure { what: "a script that the build runs", files: &[
+        ("pyproject.toml", "[tool.poetry.build]\nscript = \"tools/build.py\"\n[tool.ruff.per-file-ignores]\n\"tools/lost.py\" = [\"T201\"]\n"),
+        ("tools/build.py", "def build(setup): pass\n"), ("tools/lost.py", "def lost(): pass\n"),
+    ], uses: &[("build", &["unknown called_from_outside"]), ("lost", UNREAD)] },
+    Sure { what: "classes below one of an installed package", files: &[
+        ("app/__init__.py", ""), ("app/schema.py", "from enum import Enum\nfrom drf.extensions import Extension\nclass Scheme(Extension): pass\nclass Used(Extension): pass\nclass Plain: pass\nclass Color(Enum): pass\nUsed()\n"),
+        ("app/use.py", "from .schema import *\n"),
+    ], uses: &[
+        ("Scheme", &["possibly registered_by_base"]), ("Used", OWN),
+        ("Plain", &["no no_use_found"]), ("Color", &["no no_use_found"]),
+    ] },
+    Sure { what: "names for whoever loads a file", files: &[
+        ("docs/conf.py", "import sys\nsys.path.insert(0, '.')\nproject = 'a'\nhtml_theme = 'b'\n"),
+        ("shop/__init__.py", ""), ("shop/nodes.py", "def setup(app): pass\ndef lost(): pass\n"),
+        ("shop/app.py", "from .nodes import *\nEXTENSIONS = ['shop.nodes']\nprint(EXTENSIONS)\n"),
+        ("site/base.py", "USE_TZ = True\n"), ("site/dev.py", "from .base import *\nDEBUG = True\n"),
+        ("tests/data/deco.py", "from shop.app import mark\n@mark\ndef one(): pass\ndef two(): pass\n"),
+        ("tests/conftest.py", "import pytest\n@pytest.fixture\ndef browser(): pass\n"),
+        ("run.py", "def dead(): pass\nprint(1)\n"), ("blog.py", "import sys\nsys.path.append('.')\nTHEME = 'x'\n"),
+    ], uses: &[
+        ("html_theme", &["unknown called_from_outside"]), ("setup", &["unknown called_from_outside"]), ("lost", &["possibly named_in_text"]),
+        ("USE_TZ", &["possibly passed_on"]), ("DEBUG", UNREAD), ("two", DATA),
+        ("browser", &["possibly called_by_test_tool"]), ("dead", UNREAD), ("THEME", UNREAD),
+    ] },
+    Sure { what: "extensions of Sphinx and Pyramid", files: &[
+        ("docs/conf.py", "extensions = ['docs.ext.codes']\n"), ("docs/__init__.py", ""), ("docs/ext/__init__.py", ""),
+        ("docs/ext/codes.py", "def setup(app): pass\n"), ("examples/shown.py", "def shown(): pass\n"),
+        ("web.py", "def includeme(config): pass\n"),
+    ], uses: &[
+        ("setup", &["unknown called_from_outside"]), ("includeme", &["unknown called_from_outside"]), ("shown", UNREAD), ("examples/shown.py", &["possibly called_from_outside"]), ("docs/ext/codes.py", &[]), ("docs/ext/__init__.py", &[]),
+    ] },
+    Sure { what: "modules and packages that a text names", files: &[
+        ("shop/__init__.py", ""), ("shop/settings.py", "import os\nload(os.environ.get('SHOP', 'shop.dynamic'))\nPLUGINS = ['shop.plug']\n"),
+        ("shop/dynamic.py", "def jobs(): pass\n"), ("shop/plug/__init__.py", ""), ("shop/plug/search.py", "indexes = []\n"),
+        ("shop/other.py", "def lost(): pass\n"), ("tests/test_a.py", "import shop.dynamic, shop.other, shop.plug.search, shop.settings\ndef test_a(): pass\n"),
+        ("maint/run.py", "main('fixers')\n"), ("maint/fixers/__init__.py", ""), ("maint/fixers/one.py", "class Fix: pass\n"),
+    ], uses: &[
+        ("jobs", &["possibly named_in_text"]), ("indexes", &["possibly named_in_text"]), ("lost", &["no no_use_found"]),
+        ("Fix", &["possibly named_in_text"]), ("maint/fixers/one.py", &["possibly named_in_text"]), ("maint/fixers/__init__.py", &["possibly named_in_text"]),
+    ] },
+    Sure { what: "files for tools and for people", files: &[
+        (".semgrep/rule.py", "def shown(): pass\n"), ("contrib/hook.py", "def hook(): pass\n"), ("contrib/lost.py", "def lost(): pass\n"),
+        ("docs/use.md", "Copy `contrib/hook.py` into the folder.\n"), ("lib/_vendor/dirs/api.py", "def cache(): pass\n"),
+        ("lib/both.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from points import Point\nelse:\n    Point = object\ndef move(p: Point): pass\n"), ("main.py", "import lib.both, lib._vendor.dirs.api\nlib.both.move(1)\n"),
+    ], uses: &[
+        (".semgrep/rule.py", &["possibly called_from_outside"]), ("contrib/hook.py", &["possibly named_in_text"]), ("contrib/lost.py", &["no no_use_found"]),
+        ("cache", &["unknown called_from_outside"]), ("Point", OWN),
+    ] },
+    Sure { what: "a function with two definitions", files: &[
+        ("keys.py", "try:\n    import fast\n    def load(): return fast.load()\nexcept ImportError:\n    def load(): return 1\ndef lost(): pass\n"),
+        ("main.py", "from keys import load\nload()\n"),
+    ], uses: &[("load", &[]), ("lost", &["no no_use_found"])] },
+    Sure { what: "a name in __all__ that only its own file uses", files: &[
+        ("shop/__init__.py", ""), ("shop/text.py", "__all__ = ['join', 'lost', 'taken']\ndef join(): pass\ndef lost(): pass\ndef taken(): pass\nSIZE = 1\nprint(join(), SIZE)\n"),
+        ("main.py", "from shop.text import taken\ntaken()\n"),
+    ], uses: &[("join", &["in_own_file only_in_all"]), ("lost", &["no no_use_found"]), ("taken", &[]), ("SIZE", OWN)] },
+    Sure { what: "benchmarks that asv finds", files: &[
+        ("asv.conf.json", "{\n  // where\n  \"benchmark_dir\": \"./perf/asv\",\n  \"version\": 1\n}\n"),
+        ("perf/asv/speed.py", "class Suite:\n    def setup(self): pass\n    def time_it(self): pass\ndef track_size(): return 1\n"), ("perf/other.py", "def lost(): pass\nprint(1)\n"),
+        ("lib/asv.conf.jsonc", "{}\n"), ("lib/benchmarks/mem.py", "def mem_all(): pass\n"),
+    ], uses: &[
+        ("Suite", &["unknown called_from_outside"]), ("track_size", &["unknown called_from_outside"]), ("perf/asv/speed.py", &[]),
+        ("mem_all", &["unknown called_from_outside"]), ("lost", UNREAD),
+    ] },
+    Sure { what: "files that tests read as data", files: &[
+        ("tests/fixtures/noqa/noqa.py", "import os\nSIZE = 1\nprint(SIZE)\ndef lost(): pass\n"), ("tests/data/a.py", "def data(): pass\nprint(1)\n"), ("tests/pack/one/__init__.py", "from .sub import named\nmore = 1\n"), ("tests/pack/one/sub.py", "def named(): pass\n"), ("tests/__init__.py", "real = 1\n"),
+        ("tests/fixtures/shared.py", "def helper(): pass\ndef dead(): pass\nprint(2)\n"), ("tests/test_a.py", "from tests.fixtures.shared import helper\ndef test_a(): helper()\n"),
+    ], uses: &[
+        ("SIZE", DATA), ("lost", DATA), ("data", DATA), ("more", DATA), ("real", UNREAD), ("tests/fixtures/noqa/noqa.py", &[]), ("dead", &["no no_use_found"]),
+    ] },
+    Sure { what: "a class that its own file names in a text", files: &[
+        ("app/__init__.py", ""), ("app/auth.py", "class Backend: pass\nclass Lost: pass\nBACKENDS = ['app.auth.Backend']\nprint(BACKENDS)\n"), ("app/use.py", "from .auth import *\n"),
+        ("jobs/a.py", "import logging\nlogger = logging.getLogger()\nlogger.info(1)\n"), ("jobs/b.py", "import logging\nlogger = logging.getLogger()\nlogger.info(1)\n"), ("jobs/c.py", "import logging\nlogger = logging.getLogger()\nlogger.info(1)\n"),
+        ("moves/0001.py", "from django.db import migrations\nclass Migration(migrations.Migration): pass\n"),
+    ], uses: &[
+        ("Backend", &["possibly named_in_text"]), ("Lost", &["no no_use_found"]),
+        ("logger", OWN), ("Migration", &["unknown called_from_outside"]),
     ] },
     Sure { what: "a broken file", files: &[
         ("a.py", "def one(): pass\ndef two(:\n    pass\n"),
@@ -158,16 +262,24 @@ const CASES: &[Sure] = &[
 
 #[test]
 fn nothing_is_called_unused_that_something_may_use() {
-    let mut wrong = Vec::new();
-    for case in CASES {
+    let wrong_in = |case: &Sure| {
         let (_folder, root) = project(case.files);
-        for (thing, expected) in case.uses {
-            let found = uses(&root, thing);
-            if found != *expected {
-                wrong.push(format!("{}: {thing}\n- {expected:?}\n+ {found:?}", case.what));
-            }
+        let lists = lists(&root);
+        let compare = |(thing, expected): &(&str, &[&str])| {
+            let found = uses(&lists, thing);
+            (found != *expected)
+                .then(|| format!("{}: {thing}\n- {expected:?}\n+ {found:?}", case.what))
+        };
+        case.uses.iter().filter_map(compare).collect::<Vec<_>>()
+    };
+    let parts = CASES.chunks(CASES.len().div_ceil(4));
+    let wrong: Vec<String> = thread::scope(|scope| {
+        let mut started = Vec::new();
+        for part in parts {
+            started.push(scope.spawn(move || part.iter().flat_map(wrong_in).collect::<Vec<_>>()));
         }
-    }
+        started.into_iter().flat_map(|part| part.join().unwrap()).collect()
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
@@ -220,19 +332,56 @@ fn an_import_can_be_there_for_what_it_does() {
             "import logging\nLOG = logging.getLogger()\nif __name__ == '__main__':\n    LOG.info(1)\n",
         ),
         ("own.py", "import quiet\ndef get(name):\n    return globals()[name]\n"),
+        (
+            "test_gone.py",
+            "import pytest, warnings\ndef test_a(self):\n    with pytest.raises(ImportError):\n        import quiet\n    with self.assertWarns(Warning) as seen, open('a'):\n        from fx import plain\n    with warnings.catch_warnings():\n        if seen:\n            import registry\n    with open('b'):\n        import quiet as lost\n",
+        ),
+        ("tests/fixtures/noqa.py", "import quiet\n"),
+        (
+            "kept2.py",
+            "import registry  # ruff: ignore[unused-import]\nimport quiet  # not needed any more\n",
+        ),
+        ("kept3.py", "# ruff: noqa: F401\nimport registry\n"),
+        ("kept4.py", "# pylint: disable=W0611\nimport registry\n"),
+        ("kept5.py", "import registry  # pylint: disable=cyclic-import, unused-import\n"),
+        ("lint.py", "import registry  # pylint: disable=cyclic-import\n"),
+        ("used.py", "import quiet, registry\nglobals().update(quiet.LOG, a=registry.handlers)\n"),
+        ("pack/__init__.py", "from pack._v import __version__\nfrom fx import _own\n"),
+        ("pack/_v.py", "__version__ = '1'\n"),
+        (
+            "shown.py",
+            "\"\"\"\n    >>> handlers.append(1)\n\"\"\"\nfrom registry import handlers\nfrom registry import register\n",
+        ),
+        (
+            "types_only.py",
+            "from typing import Callable, Iterable, NewType, Sequence, Set, TypeAlias, TypeVar, Dict\nA: TypeAlias = 'Callable[[], None]'\nB: TypeAlias = Iterable['Sequence']\nC = TypeVar('C', bound='Set')\nD = NewType('D', 'missing')\n",
+        ),
+        (
+            "kept.py",
+            "import quiet as quiet\nfrom fx import (  # noqa: E501,F401\n    plain,\n)\nfrom registry import (\n    register,  # noqa\n)\nimport registry  # noqa: E501\n",
+        ),
     ]);
     let certain = [
         r#"app.py ["quiet"] no -"#,
         r#"conftest.py ["plain"] no -"#,
+        r#"kept.py ["registry"] no -"#,
+        r#"kept2.py ["quiet"] no -"#,
+        r#"lint.py ["registry"] no -"#,
+        r#"pack/__init__.py ["_own"] no -"#,
         // The module is loaded anyway.
         r#"part.py ["on_start"] no -"#,
+        r#"shown.py ["register"] no -"#,
+        r#"test_gone.py ["lost"] no -"#,
+        r#"types_only.py ["Dict"] no -"#,
     ];
     let (rows, said) = unused_imports(&root, "in_file=");
     assert_eq!(rows, certain);
-    assert!(said.contains(r#""count":1,"why":{"runs_when_loaded":1}"#), "{said}");
+    let left_out = r#""count":2,"why":{"runs_when_loaded":1,"test_data":1}"#;
+    assert!(said.contains(left_out), "{said}");
     let (rows, _) = unused_imports(&root, "include_uncertain=1");
     assert_eq!(rows[0], r#"app.py ["effects"] possibly effects.py"#);
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 12);
+    assert_eq!(rows[10], r#"tests/fixtures/noqa.py ["quiet"] possibly -"#);
 }
 
 #[test]
