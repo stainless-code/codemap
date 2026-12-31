@@ -202,7 +202,7 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
         holds:
           "What a file loads without an import, such as a worker, a mock or the setup file of a test runner.",
         columns: {
-          kind: "`path`, `program-path`, `word`, `mock`, `setup`, `alias`, `condition` or `unknown`",
+          kind: '`path`, `program-path`, `word`, `mock`, `module` (a name in a text in Python, such as `"app.tasks:Send"`), `setup`, `alias`, `condition` or `unknown`',
           name: "What stands for the file: an alias, a name in `exports`, or a setting",
           target: "The path or name as the file has it",
           condition:
@@ -356,6 +356,11 @@ export const tableGroups: { title: string; tables: Record<string, Table> }[] = [
       env_file_variables: {
         holds:
           "The names of the variables in files such as `.env.example`, without their values. Codemap reads these files when a question asks for the table.",
+      },
+      kept_import_files: {
+        holds:
+          "Python files whose unused imports may stay, because the settings of a linter say so. Codemap fills it when a question reads it.",
+        columns: { said_in: "The file with those settings" },
       },
       uncertain_uses: {
         holds:

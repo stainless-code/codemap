@@ -494,6 +494,7 @@ dependencies = [
 name = "codemap_loads"
 version = "0.0.0"
 dependencies = [
+ "codemap_text",
  "regex",
  "rustc-hash 2.1.5",
  "serde_json",
