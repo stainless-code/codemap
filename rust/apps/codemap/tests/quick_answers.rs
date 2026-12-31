@@ -220,7 +220,7 @@ impl World {
             "./new/c",
         ]);
         let code = format!("import '{to}';\nexport const {name}{} = {n};\n", n % 5);
-        match dice.roll(53) {
+        match dice.roll(54) {
             0..=7 => {
                 self.write(&file, &code);
                 format!("write {file}")
@@ -528,6 +528,15 @@ impl World {
                 };
                 drop(fs::rename(self.at(from), self.at(to)));
                 format!("rename {from} to {to}")
+            }
+            52 => {
+                let path = format!("app/.codemap/recipes/{name}.md");
+                if n.is_multiple_of(4) {
+                    drop(fs::remove_file(self.at(&path)));
+                } else {
+                    self.write(&path, &code);
+                }
+                format!("write or delete {path}")
             }
             _ => {
                 drop(fs::remove_file(self.at("app/.codemap/index.db")));

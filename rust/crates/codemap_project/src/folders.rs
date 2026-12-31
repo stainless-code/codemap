@@ -31,7 +31,12 @@ pub fn look_at_folders(config: &Config, closed: &[String], known: Option<&Folder
             if known.has(&rules) {
                 codemap_disk::exists(&rules);
             }
-            inside.iter().map(|name| name.to_string_lossy().into_owned()).collect()
+            // Nobody remembers this one, because codemap writes there.
+            let state_dir = config.state_dir.file_name().filter(|_| {
+                config.state_dir.parent() == Some(&*place) && config.state_dir.is_dir()
+            });
+            let inside = inside.iter().copied().chain(state_dir);
+            inside.map(|name| name.to_string_lossy().into_owned()).collect()
         } else {
             read(&place, &rules)
         };

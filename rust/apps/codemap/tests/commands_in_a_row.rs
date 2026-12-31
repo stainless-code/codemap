@@ -197,6 +197,31 @@ fn a_look_after_a_look_finds_what_is_new() {
     assert!(last.contains("made/new.ts") && !last.contains("extra.ts"), "{last}");
 }
 
+/// The state folder isn't remembered itself, because codemap writes there. What people
+/// put below it counts all the same.
+#[test]
+fn a_new_file_below_the_state_folder_is_found_after_an_edit() {
+    let world = World::new(&TWO);
+    world.write("app/.codemap/recipes/one.md", "one\n");
+    world.commit();
+    for step in ["two", "three"] {
+        let look = || {
+            // The first command makes a run, and the second one writes down its look.
+            for _ in 0..2 {
+                thread::sleep(Duration::from_millis(30));
+                world.files_as_usual();
+            }
+            thread::sleep(Duration::from_millis(30));
+        };
+        look();
+        world.write("app/src/a.ts", &format!("export const {step} = 1;\n"));
+        // It goes by the one before it.
+        look();
+        world.write(&format!("app/.codemap/recipes/{step}.md"), "new\n");
+        assert!(world.files_as_usual().contains(&format!("recipes/{step}.md")), "{step}");
+    }
+}
+
 /// Somebody else's file must never be able to say that nothing has changed.
 #[test]
 fn a_state_folder_that_was_checked_in_says_nothing() {
