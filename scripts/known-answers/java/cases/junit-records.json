@@ -1,0 +1,28 @@
+{
+  "kind": "structure",
+  "question": "Which records does the engine of Jupiter have?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "SELECT s.file_path, COALESCE(s.parent_name || '.', '') || s.name AS name, s.line_start FROM symbols s WHERE s.kind = 'record' AND s.file_path LIKE 'junit-jupiter-engine/%'"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/DefaultDynamicTestInvocationContext.java#DefaultDynamicTestInvocationContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/descriptor/DefaultTestInstanceFactoryContext.java#DefaultTestInstanceFactoryContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/discovery/DeclaredMethodSelector.java#DeclaredMethodSelector",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/execution/DefaultParameterContext.java#DefaultParameterContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/execution/InvocationInterceptorChain.java#InvocationInterceptorChain.InterceptedInvocation",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/DefaultPreInterruptContext.java#DefaultPreInterruptContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/DefaultRepetitionInfo.java#DefaultRepetitionInfo",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TempDirectory.java#TempDirectory.FieldContext",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TempDirectory.java#TempDirectory.FailureTracker",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TempDirectory.java#TempDirectory.Cleanup",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TimeoutDuration.java#TimeoutDuration",
+    "junit-jupiter-engine/src/main/java/org/junit/jupiter/engine/extension/TimeoutInvocationParameters.java#TimeoutInvocationParameters"
+  ],
+  "found": "javac 17's parser"
+}

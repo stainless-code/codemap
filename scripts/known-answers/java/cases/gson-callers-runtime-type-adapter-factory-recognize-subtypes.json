@@ -1,0 +1,26 @@
+{
+  "kind": "callers",
+  "question": "Who calls `RuntimeTypeAdapterFactory.recognizeSubtypes` (extras/src/main/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactory.java), with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "RuntimeTypeAdapterFactory.recognizeSubtypes",
+      "--in",
+      "extras/src/main/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactory.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "extras/src/test/java/com/google/gson/typeadapters/RuntimeTypeAdapterFactoryTest.java#RuntimeTypeAdapterFactoryTest.testRuntimeTypeAdapterRecognizeSubtypes"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

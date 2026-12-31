@@ -1,0 +1,34 @@
+{
+  "kind": "callers",
+  "question": "Who calls `JsonStreamParser.next` (gson/src/main/java/com/google/gson/JsonStreamParser.java) or passes it on as `Type::method`, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "impact",
+      "JsonStreamParser.next",
+      "--in",
+      "gson/src/main/java/com/google/gson/JsonStreamParser.java",
+      "--direction",
+      "up",
+      "--depth",
+      "1",
+      "--limit",
+      "1000",
+      "--json"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testCallingNextBeyondAvailableInput",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testEmptyInput",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testIncompleteInput",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testIterator",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testMalformedInput",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testNoSideEffectForHasNext",
+    "gson/src/test/java/com/google/gson/JsonStreamParserTest.java#JsonStreamParserTest.testParseTwoStrings",
+    "gson/src/test/java/com/google/gson/functional/ReadersWritersTest.java#ReadersWritersTest.testReadWriteTwoObjects",
+    "gson/src/test/java/com/google/gson/functional/ReadersWritersTest.java#ReadersWritersTest.testReadWriteTwoStrings"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

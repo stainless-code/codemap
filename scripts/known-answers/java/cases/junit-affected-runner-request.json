@@ -1,0 +1,25 @@
+{
+  "kind": "tests",
+  "question": "Which files with tests does a change in junit-vintage-engine/src/main/java/org/junit/vintage/engine/descriptor/RunnerRequest.java reach, over any number of uses?",
+  "project": "junit",
+  "ask": {
+    "codemap": [
+      "affected",
+      "junit-vintage-engine/src/main/java/org/junit/vintage/engine/descriptor/RunnerRequest.java",
+      "--json"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/VintageLauncherIntegrationTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/VintageTestEngineBasicTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/VintageTestEngineDiscoveryTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/VintageTestEngineExecutionTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/discovery/RunnerTestDescriptorPostProcessorTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/discovery/VintageDiscovererTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/execution/ParallelExecutionIntegrationTests.java",
+    "junit-vintage-engine/src/test/java/org/junit/vintage/engine/execution/TestRunTests.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts. A file reaches another one if it names a type or a member of it",
+  "with_tests": true
+}

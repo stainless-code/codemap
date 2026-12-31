@@ -14,7 +14,7 @@ import type { ValueType } from "./value-type";
  * Raise it when an index of a released version would be wrong for this code.
  * See `docs/architecture.md` § Schema Versioning.
  */
-export const SCHEMA_VERSION = 67;
+export const SCHEMA_VERSION = 68;
 
 export const CALLS_AST_ONLY_SQL = "(provenance IS NULL OR provenance = 'ast')";
 
@@ -240,7 +240,9 @@ export function createTables(db: CodemapDatabase) {
       file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
       line INTEGER NOT NULL,
       column INTEGER NOT NULL,
-      message TEXT NOT NULL
+      message TEXT NOT NULL,
+      -- Where the part ends that can't be read, if the rest of the file is known.
+      line_end INTEGER
     ) STRICT;
     CREATE INDEX IF NOT EXISTS idx_parse_errors_file ON parse_errors(file_path);
 
@@ -1160,16 +1162,16 @@ built_in(path) AS (
 
     -- What they import comes from no package.json.
     CREATE VIEW IF NOT EXISTS other_language_files AS
-    SELECT path, language FROM files WHERE language IN ('python','go','rust');
+    SELECT path, language FROM files WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
     -- Every question asks for them, and most projects have none.
     CREATE INDEX IF NOT EXISTS idx_files_other_language ON files(language, path)
-    WHERE language IN ('python','go','rust');
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift');
 
     -- Nobody follows their imports and names yet, so what they use is unknown. The
     -- first condition is the one of the index.
     CREATE VIEW IF NOT EXISTS structure_only_files AS
     SELECT path FROM files
-    WHERE language IN ('python','go','rust') AND language <> 'python';
+    WHERE language IN ('python','go','rust','java','csharp','php','kotlin','c','cpp','ruby','swift') AND language <> 'python';
 
     CREATE VIEW IF NOT EXISTS import_only_files AS
     SELECT path FROM files WHERE language IN (${SCRIPT_PART_KINDS.map((kind) => `'${kind}'`).join()});

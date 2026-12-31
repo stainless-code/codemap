@@ -1,0 +1,22 @@
+{
+  "kind": "implementers",
+  "question": "Which types with a name extend or implement `FieldNamingStrategy` (gson/src/main/java/com/google/gson/FieldNamingStrategy.java) themselves, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "type-descendants",
+      "--params",
+      "symbol_name=FieldNamingStrategy,file_path=gson/src/main/java/com/google/gson/FieldNamingStrategy.java,kind=interface,max_depth=1,row_limit=-1"
+    ]
+  },
+  "unit": "functions",
+  "answer": [
+    "gson/src/main/java/com/google/gson/FieldNamingPolicy.java#FieldNamingPolicy",
+    "gson/src/test/java/com/google/gson/functional/NamingPolicyTest.java#UpperCaseNamingStrategy"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

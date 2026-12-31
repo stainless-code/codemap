@@ -1,0 +1,29 @@
+{
+  "kind": "imports",
+  "question": "Which files name a type or a member that gson/src/main/java/com/google/gson/ToNumberStrategy.java declares, in the same package or in another one, with tests?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "importers-of-file",
+      "--params",
+      "target=gson/src/main/java/com/google/gson/ToNumberStrategy.java,row_limit=-1"
+    ]
+  },
+  "unit": "files",
+  "answer": [
+    "gson/src/main/java/com/google/gson/Gson.java",
+    "gson/src/main/java/com/google/gson/GsonBuilder.java",
+    "gson/src/main/java/com/google/gson/ToNumberPolicy.java",
+    "gson/src/main/java/com/google/gson/internal/bind/NumberTypeAdapter.java",
+    "gson/src/main/java/com/google/gson/internal/bind/ObjectTypeAdapter.java",
+    "gson/src/test/java/com/google/gson/GsonTest.java",
+    "gson/src/test/java/com/google/gson/ToNumberPolicyTest.java",
+    "gson/src/test/java/com/google/gson/functional/NumberLimitsTest.java",
+    "gson/src/test/java/com/google/gson/functional/ToNumberPolicyFunctionalTest.java"
+  ],
+  "found": "javac's analysis (JDK 17.0.21, judge/Links.java), drawn by judge/draw.ts",
+  "with_tests": true
+}

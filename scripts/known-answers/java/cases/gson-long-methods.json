@@ -1,0 +1,27 @@
+{
+  "kind": "structure",
+  "question": "Which methods of the library have 80 lines or more?",
+  "project": "gson",
+  "ask": {
+    "codemap": [
+      "query",
+      "--json",
+      "--recipe",
+      "large-functions",
+      "--params",
+      "path_prefix=gson/src/main/,min_lines=80,row_limit=-1"
+    ]
+  },
+  "unit": "lines",
+  "answer": [
+    "gson/src/main/java/com/google/gson/internal/GsonTypes.java:348",
+    "gson/src/main/java/com/google/gson/internal/UnsafeAllocator.java:48",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:181",
+    "gson/src/main/java/com/google/gson/internal/bind/ReflectiveTypeAdapterFactory.java:341",
+    "gson/src/main/java/com/google/gson/internal/bind/util/ISO8601Utils.java:150",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:594",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:819",
+    "gson/src/main/java/com/google/gson/stream/JsonReader.java:1634"
+  ],
+  "found": "javac 17's parser, lines counted from the first annotation to the last bracket"
+}

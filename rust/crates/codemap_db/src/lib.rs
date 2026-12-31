@@ -9,6 +9,7 @@ pub mod rows;
 pub mod saved;
 mod store;
 pub mod unfollowed;
+pub mod unread_parts;
 
 use std::ffi::OsString;
 use std::fs::OpenOptions;

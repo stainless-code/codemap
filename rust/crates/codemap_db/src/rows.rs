@@ -35,7 +35,7 @@ macro_rules! tables {
 tables! {
     Files = "files", "path, content_hash, size, line_count, language, last_modified, \
         indexed_at, has_side_effects";
-    ParseErrors = "parse_errors", "file_path, line, column, message";
+    ParseErrors = "parse_errors", "file_path, line, column, message, line_end";
     Markers = "markers", "file_path, line_number, kind, content, column_start, column_end";
     Suppressions = "suppressions", "file_path, line_number, recipe_id";
     CssVariables = "css_variables", "file_path, name, value, scope, line_number";

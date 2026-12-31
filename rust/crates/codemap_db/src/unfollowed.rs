@@ -29,8 +29,15 @@ struct Language {
     is_moved: bool,
 }
 
-const LANGUAGES: [Language; 3] = [
+const LANGUAGES: [Language; 4] = [
     Language { name: "go", shown: "Go", endings: &["go"], is_followed: false, is_moved: false },
+    Language {
+        name: "java",
+        shown: "Java",
+        endings: &["java"],
+        is_followed: false,
+        is_moved: false,
+    },
     Language {
         name: "python",
         shown: "Python",

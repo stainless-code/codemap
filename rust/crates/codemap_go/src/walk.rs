@@ -288,7 +288,12 @@ impl<'a> Walk<'a> {
         if !is_right(before.kind, is_new_line) && self.facts.errors.len() < crate::MOST_ERRORS {
             let at = self.lines.position(self.places.byte(start));
             let message = format!("expected {expected}, found `{}`", self.token(start));
-            self.facts.errors.push(ParseError { line: at.line, column: at.column, message });
+            self.facts.errors.push(ParseError {
+                line: at.line,
+                column: at.column,
+                message,
+                line_end: None,
+            });
         }
     }
 
