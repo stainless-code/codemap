@@ -40,9 +40,6 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
     });
     static WORD: LazyLock<Regex> =
         LazyLock::new(|| pattern(r#"^["'\\\[]*([A-Za-z0-9_./*{@][^"'\\]*)"#));
-    static HANDLER: LazyLock<Regex> = LazyLock::new(|| {
-        pattern(r#"(?i)\bhandler["']?:\s*["']?([A-Za-z0-9_@./-]+)\.[A-Za-z0-9_]+"#)
-    });
     let mut places = Vec::new();
     for command in COMMAND.captures_iter(text) {
         let at = command.get(1).expect("it isn't optional").start();
@@ -57,12 +54,29 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
             }
         }
     }
-    for handler in HANDLER.captures_iter(text) {
-        let at = handler.get(0).expect("the whole match").start();
-        let paths = names.files_named(&format!("./{}", &handler[1]), named_in);
-        places.push(Place::new(at, paths));
+    for Handler { at, module, .. } in handlers(text) {
+        places.push(Place::new(at, names.files_named(&format!("./{module}"), named_in)));
     }
     places
+}
+
+/// `handler: src/jobs/clean.run`, as services write it that run one function.
+pub(crate) struct Handler<'a> {
+    pub at: usize,
+    /// Without an extension.
+    pub module: &'a str,
+    pub export: &'a str,
+}
+
+pub(crate) fn handlers(text: &str) -> impl Iterator<Item = Handler<'_>> {
+    static HANDLER: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(r#"(?i)\bhandler["']?:\s*["']?([A-Za-z0-9_@./-]+)\.([A-Za-z0-9_]+)"#)
+    });
+    HANDLER.captures_iter(text).map(|found| {
+        let at = found.get(0).map_or(0, |all| all.start());
+        let (_, [module, export]) = found.extract();
+        Handler { at, module, export }
+    })
 }
 
 pub(crate) fn uses(text: &str, named_in: &str, names: &Names) -> Vec<Place> {

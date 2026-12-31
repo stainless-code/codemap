@@ -1,6 +1,7 @@
 //! Texts that name an export of TypeScript or JavaScript without importing it:
 //! `["useEvent"]` in a list, a page of the documentation that shows how to import it,
-//! a template that makes such names, and the path of a file that has exports. Nobody
+//! a template that makes such names, the path of a file that has exports, and
+//! `handler: src/server.handler` in the config of a service. Nobody
 //! knows what comes of it, so only a text that can hardly mean something else counts.
 
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::comments::Comments;
 use crate::folders::own_paths;
 use crate::names::{is_script, stem_of};
+use crate::patterns::{Handler, handlers, has_commands};
 use crate::words::is_distinctive;
 use crate::{LineCounter, Problem, read_texts};
 
@@ -35,7 +37,7 @@ pub struct ScriptName {
 /// The one that says most comes first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Way {
-    /// `"useEvent"`
+    /// `"useEvent"`, and `handler: src/server.handler`
     Text,
     /// `` `create${kind}Component` ``
     Template,
@@ -89,12 +91,14 @@ pub fn find_script_names(
     if exports.all.is_empty() {
         return Ok(Vec::new());
     }
-    let is_read = |path: &str| is_documentation(path) || is_script(path);
+    let is_read = |path: &str| is_documentation(path) || is_script(path) || has_commands(path);
     let found = read_texts(config, given, is_read, |text, named_in| {
         let places = if is_documentation(named_in) {
             exports.imported_in(text, |_| true)
-        } else {
+        } else if is_script(named_in) {
             exports.named_in(text, named_in)
+        } else {
+            exports.run_by(text, named_in)
         };
         let mut lines = LineCounter { text, line: 1, start: 0 };
         let mut seen = FxHashSet::default();
@@ -195,6 +199,19 @@ impl Exports {
             let mut comments = Comments::new(named_in, text);
             found.sort_unstable();
             found.retain(|(at, _)| !comments.has(*at));
+        }
+        found
+    }
+
+    /// The exports that a config names as handlers. Its folder is where their paths begin.
+    fn run_by(&self, text: &str, named_in: &str) -> Vec<(usize, Thing<'_>)> {
+        let mut comments = Comments::new(named_in, text);
+        let mut found = Vec::new();
+        for Handler { at, module, export } in handlers(text).filter(|one| !comments.has(one.at)) {
+            let module = join(folder_of(named_in), module);
+            let same = self.exports_called(export).filter(|export| !export.is_type);
+            let there = same.filter(|export| stem_of(&export.path) == module);
+            found.extend(there.map(|export| (at, export.named(Way::Text))));
         }
         found
     }

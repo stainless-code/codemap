@@ -647,3 +647,60 @@ export const written = () => 1;
     let functions = list(&root, "exported-functions-without-callers", "", &["file_path", "name"]);
     assert!(!functions.iter().any(|row| row == "test/prepare.ts start"), "{functions:?}");
 }
+
+/// The service that runs it knows the file and the name. Its file is imported here, but
+/// nobody imports the function.
+#[test]
+fn a_handler_in_a_config_is_a_use_of_its_export() {
+    let handlers = "\
+functions:
+  hello:
+    handler: src/server.handler
+  # handler: src/server.late
+  other:
+    handler: src/other.handler
+    events: [\"src/server.quiet\"]
+";
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "api/serverless.yml": handlers,
+        "api/src/server.ts": "\
+export type Router = 1;
+export const handler = () => 1;
+export const late = () => 1;
+export const quiet = () => 1;
+",
+        "src/server.ts": "export type Router = 1;\nexport const handler = () => 1;\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport type { Router } from \"./api/src/server\";\nimport type { Router as R } from \"./src/server\";\ntest(\"a\", () => {});\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    let rows: Vec<String> = rows.into_iter().filter(|row| !row.contains(" Router ")).collect();
+    assert_eq!(
+        rows,
+        [
+            "api/src/server.ts handler possibly named_in_text api/serverless.yml:3",
+            "api/src/server.ts late no no_use_found -",
+            "api/src/server.ts quiet no no_use_found -",
+            "src/server.ts handler no no_use_found -",
+        ]
+    );
+}
+
+#[test]
+fn a_file_that_is_imported_as_text_is_used_as_a_whole() {
+    let (_folder, root) = project(&json!({
+        "package.json": r#"{"name":"shop","private":true}"#,
+        "src/script.ts": "export const start = () => 1;\nexport type Shape = 1;\n",
+        "src/part.ts": "export default 1;\nexport const other = () => 1;\n",
+        "a.test.ts": "import { test } from \"vitest\";\nimport text from \"./src/script.ts\" with { type: \"text\" };\nimport part from \"./src/part\";\ntest(text, () => part);\n",
+    }));
+    let rows = list(&root, "unimported-exports", "include_uncertain=1", &WORDS);
+    assert_eq!(
+        rows,
+        [
+            "src/part.ts other no no_use_found -",
+            "src/script.ts Shape no no_use_found -",
+            "src/script.ts start unknown handed_on a.test.ts:2",
+        ]
+    );
+}
