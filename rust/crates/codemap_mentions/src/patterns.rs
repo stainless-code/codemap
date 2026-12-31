@@ -99,13 +99,18 @@ fn may_have_patterns(code: &str) -> bool {
     static JOIN: LazyLock<Regex> = LazyLock::new(|| {
         pattern(r"\b(?:join|resolve)\([^()]*,\s*(?:[A-Za-z0-9_.]+\s*[,)+]|`[^`]*\$)")
     });
+    // `join(base, "workers", …)`
+    static BELOW: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(r#"\b(?:join|resolve)\(\s*[A-Za-z0-9_.]+\s*,\s*["'][A-Za-z0-9_./-]+["']\s*,"#)
+    });
     static LOAD: LazyLock<Regex> = LazyLock::new(|| {
         pattern(
             r#"\brequire\.context\(|\b(?:import|require)\(\s*(?:/\*[^*]*\*/\s*)?(?:`[^`]*\$|["'][^"'\n]*["']\s*\+)"#,
         )
     });
     code.contains("import.meta.") && META.is_match(code)
-        || JOIN.is_match(code)
+        || code.contains("__dirname") && JOIN.is_match(code)
+        || BELOW.is_match(code)
         || LOAD.is_match(code)
 }
 

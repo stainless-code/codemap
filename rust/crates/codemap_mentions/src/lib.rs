@@ -129,7 +129,7 @@ fn mentions_in(text: &str, named_in: &str, names: &Names) -> Vec<Mention> {
         places.extend(scan::names_with_variable(text, named_in, names));
         places.extend(patterns::uses(text, named_in, names));
     } else if is_config(named_in) {
-        places.extend(folders::uses_in_config(text, named_in, names));
+        places.extend(folders::uses_in_config(text, named_in, names, has_commands));
         places.extend(may_be::indexes(text, named_in, names));
         if has_commands {
             places.extend(patterns::uses_in_config(text, named_in, names));

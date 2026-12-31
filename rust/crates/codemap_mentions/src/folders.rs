@@ -67,7 +67,12 @@ fn is_alias(before: &str) -> bool {
 }
 
 /// In a config: `"rulesDirectory": ["./tools/rules/"]`, `run = "email dev --dir src/emails"`
-pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<Place> {
+pub(crate) fn uses_in_config(
+    text: &str,
+    named_in: &str,
+    names: &Names,
+    has_commands: bool,
+) -> Vec<Place> {
     static OPTION: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"--([\w-]*(?:dir|directory|folder))[= ]["']?([\w@./-]+/[\w@.-]+)"#)
             .expect("a valid pattern")
@@ -79,7 +84,8 @@ pub(crate) fn uses_in_config(text: &str, named_in: &str, names: &Names) -> Vec<P
         let key = key.trim_end_matches(['"', '\'']).rsplit(['"', '\'']).next().unwrap_or_default();
         !matches!(key, "path" | "rootDir" | "rootDirs" | "directory" | "workingDirectory")
     });
-    folders.extend(OPTION.captures_iter(text).filter_map(|option| {
+    let commands = if has_commands { text } else { "" };
+    folders.extend(OPTION.captures_iter(commands).filter_map(|option| {
         let path = option.get(2)?;
         let first = option[1].split('-').find(|part| !part.is_empty())?;
         (!is_left_out(first)).then(|| (path.start(), path.as_str().to_owned()))
