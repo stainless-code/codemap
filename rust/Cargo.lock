@@ -450,6 +450,7 @@ dependencies = [
  "codemap_project",
  "codemap_search",
  "codemap_text",
+ "memchr",
  "rayon",
  "regex",
  "rusqlite",
