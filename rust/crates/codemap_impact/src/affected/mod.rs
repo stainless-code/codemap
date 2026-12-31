@@ -37,7 +37,7 @@ pub use walk::{GoneImporters, MoreImporters, ReachedFile, importers_of, walk_wit
 
 const DEFAULT_MAX_DEPTH: u32 = 50;
 
-/// These alone are tests with `test_glob_only`.
+/// A file with such a name is a test, whatever is in it.
 const TEST_ENDINGS: [&str; 22] = [
     ".test.ts",
     ".test.tsx",
@@ -193,12 +193,7 @@ impl TestFilter<'_> {
         if self.is_glob_only {
             return Ok(self.takes_name(file));
         }
-        let is_named = match self.glob {
-            Some(glob) => glob::matches(glob, file),
-            // The endings with `c` and `m` count only with `test_glob_only`.
-            None => TEST_ENDINGS[..12].iter().any(|end| file.ends_with(end)),
-        };
-        Ok(is_named || has_suite()?)
+        Ok(self.takes_name(file) || has_suite()?)
     }
 
     /// For a test that `testReads` names, which needs no usual name.
@@ -729,7 +724,8 @@ mod tests {
         let has_suite = || Ok(true);
         let filter = TestFilter::default();
         assert!(filter.takes("a.test.ts", || Ok(false)).unwrap());
-        assert!(!filter.takes("a.test.mts", || Ok(false)).unwrap());
+        assert!(filter.takes("a.test.mts", || Ok(false)).unwrap());
+        assert!(!filter.takes("a.ts", || Ok(false)).unwrap());
         assert!(filter.takes("a.ts", has_suite).unwrap());
         let filter = TestFilter { glob: None, is_glob_only: true };
         assert!(filter.takes("a.test.mts", has_suite).unwrap());

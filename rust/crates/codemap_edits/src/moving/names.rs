@@ -1,5 +1,6 @@
 //! The names of modules that a move changes.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use rustc_hash::FxHashSet;
 use serde_json::{Value, json};
 
 use super::answer::{ChangedName, LeftAlone, MovedFile};
+use super::mentions::is_code;
 use super::plan::Plan;
 use super::read::{File, Name};
 use crate::ask::Ask;
@@ -34,6 +36,8 @@ pub(super) struct Found {
     pub(super) left_alone: Vec<LeftAlone>,
     /// Every name of a module in the files that were read: file, line, column.
     pub(super) known: FxHashSet<(String, u32, u32)>,
+    /// Names such as `@/lib/a` that led to a moved file, and lead there no more.
+    pub(super) lost: BTreeMap<String, String>,
 }
 
 /// What becomes of a name.
@@ -82,6 +86,15 @@ impl Names<'_> {
             Then::LeftAlone(reason) => return leave(&name.text, reason),
             Then::Becomes(new_name) => new_name,
         };
+        if let By::Import(kind) = name.by
+            && !is_way(&name.text)
+            && is_code(&file.path)
+            && let Some(target) = self.before.resolve(&file.path, &name.text, kind)
+            && self.plan.moves(&target)
+        {
+            let text = name.text.split('?').next().unwrap_or(&name.text);
+            found.lost.insert(text.to_owned(), target);
+        }
         let Some((written, quote)) = name.written.as_ref().filter(|_| file.is_utf8) else {
             let why = if file.is_utf8 { "it isn't one text" } else { "the file isn't UTF-8" };
             return leave(&name.text, format!("it should be {new_name}, but {why}"));

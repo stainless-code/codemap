@@ -3,6 +3,7 @@
 
 mod copied_imports;
 mod cut;
+mod in_components;
 mod member_calls;
 mod missing;
 pub(crate) mod uncertain;
@@ -49,7 +50,7 @@ impl Notices {
     /// For an answer that has no place for numbers.
     pub fn in_words(self) -> Vec<String> {
         let left_out = self.left_out.as_ref().map(LeftOut::in_words);
-        self.messages.into_iter().chain(left_out).collect()
+        left_out.into_iter().chain(self.messages).collect()
     }
 }
 
@@ -107,6 +108,7 @@ impl Prepared<'_> {
         if notices.wrong_setting != Some("params") {
             messages.extend(untied::uses(question, db)?);
         }
+        messages.extend(in_components::find(question, db, config)?);
         messages.extend(copied_imports::find(question, db)?);
         messages.extend(unmeasured::find(question, db)?);
         messages.extend(uncertain::open_loads(question, db)?);

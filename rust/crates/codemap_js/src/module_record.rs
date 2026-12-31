@@ -1,13 +1,15 @@
 //! The `import` and `export` statements, which oxc lists while it parses.
 
 use codemap_text::js;
-use oxc::ast::ast::{Expression, Program, Statement};
+use oxc::ast::ast::{
+    BindingIdentifier, Declaration, ExportDefaultDeclarationKind, Expression, Program, Statement,
+};
 use oxc::span::Span;
 use oxc::syntax::module_record::{
     ExportEntry, ExportExportName, ExportImportName, ExportLocalName, ImportEntry,
     ImportImportName, ModuleRecord, NameSpan, RequestedModule,
 };
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::context::{Context, columns};
 use crate::rows::{
@@ -37,7 +39,10 @@ impl<'a> Context<'a> {
             .chain(&record.star_export_entries)
             .collect();
         exports.sort_by_key(|entry| entry.statement_span.start);
+        let own_values = values_named_like_types(record, program);
         for entry in exports {
+            let own = own_entry(record, entry, &own_values);
+            let entry = own.as_ref().unwrap_or(entry);
             self.note_exported_name(entry);
             let row = self.export_row(entry, &default_imports);
             self.rows.exports.push(row);
@@ -254,6 +259,77 @@ impl<'a> Context<'a> {
             is_type_only: false,
         });
     }
+}
+
+/// `Shop` in `import type { Shop } from "./types"; export default function Shop() {}`,
+/// with the place of the function.
+fn values_named_like_types<'a>(
+    record: &ModuleRecord<'a>,
+    program: &'a Program<'a>,
+) -> FxHashMap<&'a str, Span> {
+    let imports = record.import_entries.iter().filter(|entry| entry.is_type);
+    let types: FxHashSet<&str> = imports.map(|entry| entry.local_name.name.as_str()).collect();
+    let mut values = FxHashMap::default();
+    if types.is_empty() {
+        return values;
+    }
+    let mut add = |id: &'a BindingIdentifier<'a>| {
+        if types.contains(id.name.as_str()) {
+            values.insert(id.name.as_str(), id.span);
+        }
+    };
+    for statement in &program.body {
+        let declaration = match statement {
+            Statement::ExportDeclaration(export) => Some(&export.declaration),
+            Statement::ExportDefaultDeclaration(export) => {
+                let id = match &export.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(it) => it.id.as_ref(),
+                    ExportDefaultDeclarationKind::ClassDeclaration(it) => it.id.as_ref(),
+                    _ => None,
+                };
+                id.into_iter().for_each(&mut add);
+                None
+            }
+            statement => statement.as_declaration(),
+        };
+        match declaration {
+            Some(Declaration::FunctionDeclaration(it)) => it.id.iter().for_each(&mut add),
+            Some(Declaration::ClassDeclaration(it)) => it.id.iter().for_each(&mut add),
+            Some(Declaration::VariableDeclaration(it)) => {
+                let names = it.declarations.iter().map(|one| one.id.get_binding_identifiers());
+                names.flatten().for_each(&mut add);
+            }
+            _ => {}
+        }
+    }
+    values
+}
+
+/// oxc takes an export for the import of the same name, also if that is only a type
+/// and the file has a value with the name.
+fn own_entry<'a>(
+    record: &ModuleRecord<'a>,
+    entry: &ExportEntry<'a>,
+    own_values: &FxHashMap<&'a str, Span>,
+) -> Option<ExportEntry<'a>> {
+    if own_values.is_empty() || entry.module_request.is_none() {
+        return None;
+    }
+    let ExportImportName::Name(imported) = &entry.import_name else { return None };
+    let import = record.import_entries.iter().find(|import| match &import.import_name {
+        ImportImportName::Name(name) => name.span == imported.span,
+        ImportImportName::Default(_) => import.local_name.span.start == imported.span.start,
+        ImportImportName::NamespaceObject => false,
+    })?;
+    let name = import.local_name.name;
+    let span = *own_values.get(name.as_str()).filter(|_| import.is_type)?;
+    Some(ExportEntry {
+        module_request: None,
+        import_name: ExportImportName::Null,
+        local_name: ExportLocalName::Name(NameSpan::new(name, span)),
+        is_type: false,
+        ..entry.clone()
+    })
 }
 
 fn shown_specifier(entry: &ImportEntry<'_>) -> String {

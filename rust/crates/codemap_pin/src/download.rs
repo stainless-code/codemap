@@ -3,6 +3,7 @@
 //! projects use, once for each version.
 
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -14,25 +15,29 @@ use codemap_text::js;
 const CHECKSUMS: &str = "checksums.txt";
 const LONGEST_MS: u64 = 300_000;
 
-/// The archive, once its checksum is the one of the release.
+/// The first of these files that the release has, once its checksum is right.
 pub(crate) fn verified_archive(
     release: &str,
-    file: &str,
+    files: &[String],
     folder: &Path,
 ) -> Result<PathBuf, String> {
-    let archive = folder.join(file);
-    get(&format!("{release}/{file}"), &archive)?;
     let list = folder.join(CHECKSUMS);
     get(&format!("{release}/{CHECKSUMS}"), &list)?;
     let list = fs::read_to_string(list).map_err(|error| format!("{CHECKSUMS}: {error}"))?;
-    let expected =
-        checksum_of(file, &list).ok_or_else(|| format!("{CHECKSUMS} has no entry for {file}"))?;
+    let (file, expected) = first_of(files, &list)
+        .ok_or_else(|| format!("{CHECKSUMS} has no entry for {}", files.join(" or ")))?;
+    let archive = folder.join(file);
+    get(&format!("{release}/{file}"), &archive)?;
     let bytes = fs::read(&archive).map_err(|error| format!("{file}: {error}"))?;
     let actual = codemap_text::hash_of_bytes(&bytes);
     if actual != expected {
         return Err(format!("checksum mismatch for {file} (expected {expected}, got {actual})"));
     }
     Ok(archive)
+}
+
+fn first_of<'a>(files: &'a [String], list: &str) -> Option<(&'a str, String)> {
+    files.iter().find_map(|file| Some((&**file, checksum_of(file, list)?)))
 }
 
 fn checksum_of(file: &str, list: &str) -> Option<String> {
@@ -65,6 +70,8 @@ enum Failed {
     TimedOut,
     Status(String),
     Network(String),
+    /// By wget, which may be unable to go through the proxy.
+    NoTunnel(String),
 }
 
 impl Failed {
@@ -72,15 +79,43 @@ impl Failed {
         match self {
             Self::NoProgram => format!("download failed for {url}"),
             Self::TimedOut => format!(
-                "download timed out after {longest}ms: {url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit)"
+                "download timed out after {longest}ms: {url} (set CODEMAP_DOWNLOAD_TIMEOUT_MS to change the limit); {}",
+                about_proxy(url)
             ),
             Self::Status(status) => format!("download failed for {url} (HTTP {status})"),
-            Self::Network(reason) => format!("download failed for {url} ({reason})"),
+            Self::Network(reason) => {
+                format!("download failed for {url} ({reason}); {}", about_proxy(url))
+            }
+            Self::NoTunnel(reason) => format!(
+                "download failed for {url} ({reason}); the wget of Alpine can't use HTTPS_PROXY, so install curl"
+            ),
         }
     }
 }
 
+/// Its address can hold a password, so nobody sees it.
+fn about_proxy(url: &str) -> String {
+    let name = if url.starts_with("https:") { "HTTPS_PROXY" } else { "HTTP_PROXY" };
+    if given(name).is_some() {
+        format!("{name} is set, so it went through that proxy, unless NO_PROXY names the host")
+    } else {
+        format!("behind a proxy, set {name}")
+    }
+}
+
+/// In lower case or in capitals.
+fn given(name: &str) -> Option<OsString> {
+    let of = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
+    of(&name.to_ascii_lowercase()).or_else(|| of(name))
+}
+
 fn run(command: &mut Command) -> Result<Output, Failed> {
+    // wget reads only the names in lower case, and curl reads only `http_proxy`.
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
+        if let Some(value) = given(name) {
+            command.env(name.to_ascii_lowercase(), value);
+        }
+    }
     command.stdin(Stdio::null()).output().map_err(|error| match error.kind() {
         ErrorKind::NotFound => Failed::NoProgram,
         _ => Failed::Network(error.to_string()),
@@ -113,7 +148,12 @@ fn with_curl(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
 fn with_wget(url: &str, to: &Path, longest: u64) -> Result<(), Failed> {
     let seconds = longest.div_ceil(1000).to_string();
     let done = run(program::command("wget").args(["-T", &seconds, "-O"]).arg(to).arg(url))?;
-    if done.status.success() { Ok(()) } else { Err(Failed::Network(first_line(&done, "wget: "))) }
+    if done.status.success() {
+        return Ok(());
+    }
+    let reason = first_line(&done, "wget: ");
+    let needs_tunnel = url.starts_with("https:") && given("HTTPS_PROXY").is_some();
+    Err(if needs_tunnel { Failed::NoTunnel(reason) } else { Failed::Network(reason) })
 }
 
 fn first_line(done: &Output, start: &str) -> String {
@@ -138,5 +178,15 @@ mod tests {
         assert_eq!(checksum_of("a.zip", &list), Some("ab".repeat(32)));
         assert_eq!(checksum_of("b.zip", &list), None);
         assert_eq!(checksum_of("zip", &list), None);
+    }
+
+    #[test]
+    fn takes_the_first_file_that_the_release_has() {
+        let files = ["arm64.zip", "amd64.zip"].map(str::to_owned);
+        let line = |file: &str| format!("{}  {file}\n", "0".repeat(64));
+        let name = |list: &str| first_of(&files, list).map(|(file, _)| file);
+        assert_eq!(name(&(line("amd64.zip") + &line("arm64.zip"))), Some("arm64.zip"));
+        assert_eq!(name(&line("amd64.zip")), Some("amd64.zip"));
+        assert_eq!(name(&line("other")), None);
     }
 }

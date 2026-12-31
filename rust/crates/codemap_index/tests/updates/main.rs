@@ -58,6 +58,11 @@ struct Project {
 
 impl Project {
     fn empty() -> Self {
+        // So few that there are copies in files this small.
+        Self::with_settings(r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#)
+    }
+
+    fn with_settings(settings: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let top = dunce::canonicalize(folder.path()).unwrap();
         let root = top.join("project");
@@ -65,9 +70,7 @@ impl Project {
         let config = |name: &str| {
             let state_dir = top.join(name);
             fs::create_dir(&state_dir).unwrap();
-            // So few that there are copies in files this small.
-            let copies = r#"{"python":true,"clones":{"enabled":true,"minTokens":4}}"#;
-            fs::write(state_dir.join("config.json"), copies).unwrap();
+            fs::write(state_dir.join("config.json"), settings).unwrap();
             Config::load(&root, &state_dir, None, &Overrides::default(), &mut |_| ()).unwrap()
         };
         Self { updated: config("updated"), new: config("new"), root, _folder: folder }
@@ -611,6 +614,49 @@ fn the_class_of_an_export_comes() {
     project.write("core/store.ts", "export class Store { engine!: Engine; }");
     project.run(Way::Update);
     project.assert_is_like_new("the class is there");
+}
+
+/// It says what is a package for others, also where the index doesn't hold it.
+#[test]
+fn the_list_of_the_packages_comes_and_goes() {
+    const LIST: &str = "pnpm-workspace.yaml";
+    let without_list = r#"{"include":["**/*.{ts,json}"]}"#;
+    let settings = ["{}", without_list];
+    each_at_once(
+        settings.into_iter().flat_map(|one| WAYS.map(|way| (one, way))),
+        |(settings, way)| {
+            let project = Project::with_settings(settings);
+            project.write("package.json", r#"{"name":"all","private":true}"#);
+            project.write("packages/ui/package.json", r#"{"name":"@w/ui","main":"./index.ts"}"#);
+            project.write("packages/ui/index.ts", "export const menu = 1;\n");
+            run_full(&project.updated, false, &mut |_| ()).unwrap();
+            let update = || match way {
+                Way::Update => project.run(way),
+                Way::Files if settings == without_list => project.update(&[]),
+                Way::Files => project.update(&[LIST]),
+            };
+            let is_private = || {
+                let sql = "SELECT is_private FROM package_entries WHERE package_name = '@w/ui'";
+                project.ask::<bool>(sql)
+            };
+            assert!(!is_private());
+
+            project.write(LIST, "onlyBuiltDependencies:\n  - esbuild\n");
+            update();
+            assert!(!is_private(), "it names no packages");
+            project.assert_is_like_new("a list of something else");
+
+            project.write(LIST, "packages:\n  - packages/*\n");
+            update();
+            assert!(is_private());
+            project.assert_is_like_new("a list of packages");
+
+            project.remove(LIST);
+            update();
+            assert!(!is_private());
+            project.assert_is_like_new("the list is gone");
+        },
+    );
 }
 
 #[test]

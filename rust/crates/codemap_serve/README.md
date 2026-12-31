@@ -12,7 +12,18 @@
 - **`call.stop`** is set when the client cancels, leaves, or the server ends. A running query ends by itself. Whatever else takes long asks `is_set()`.
 - **A tool without an arm** says that this version doesn't have it yet.
 
-`tools.json` is the answer to `tools/list`, compiled in and sent as it is. `src/serve-cases.test.ts` writes it, and the cases in `tests/`, from the TypeScript version. `own-tools.json` has those that only this version has: `move`.
+`tools.json` is the answer to `tools/list`, compiled in and sent as it is. Its texts are written there by hand. `src/serve-cases.test.ts` compares names, types and required arguments with the TypeScript version, and writes the cases in `tests/` from it. `own-tools.json` has the tools that only this version has: `move`.
+
+### The texts of the tools
+
+An agent chooses a tool by its text, and pays for the whole list in every session. So:
+
+- **The first sentence decides:** what the agent gets, in the words of a question about code. Many clients cut the rest. Then comes when to take another tool.
+- **Each argument has a sentence of its own,** with an example where the form isn't obvious. A test looks for that.
+- **No tool explains itself by a command,** which an agent over MCP doesn't know.
+- **All of it has less than 27 KB,** which the same test checks. It was 32 KB with the texts of the TypeScript version.
+
+`mcp-instructions.md` in `codemap_agents` is what the server sends at the start. It leads from a question to a tool, has at most 2,000 characters because clients cut more, and belongs together with this list.
 
 ## No MCP library, and no async
 
@@ -52,8 +63,6 @@ A worktree gets its watcher with the first question, and a new index starts with
 **Another one in the same place** is noticed by its `.git` file: when the settings were read, during a run, before the answer goes out, and with the next question. It gets settings, index and watcher of its own.
 
 **At most two index runs at once,** for all worktrees together (`runs.rs`). A run that a question waits for begins before one from a watcher.
-
-`tools.json` comes from the TypeScript version, which has no `root`. `tools/mod.rs` adds it to each tool.
 
 ## The watcher
 
