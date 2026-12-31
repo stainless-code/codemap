@@ -313,6 +313,11 @@ impl PythonModules {
         self.roots.sources_around(around(file))
     }
 
+    /// Whether the settings of pytest name the file as one with tests.
+    pub fn is_test_file(&self, file: &str) -> bool {
+        self.roots.is_test_file(file)
+    }
+
     fn child(&self, package: &Found, name: &str) -> Option<Found> {
         match package {
             Found::Module(_) => None,
